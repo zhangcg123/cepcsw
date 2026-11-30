@@ -68,6 +68,10 @@ require compatibility checks on frozen cards that explicitly select Persistent6D
    floating FSR. Iterated 7D explicitly failed that FSR fit. On 28/38,
    scan and iterated 7D accepted the full material fit; SIMPLEX retained 110.
    The FSR closure check rejected the 111 floating-FSR variant for all three.
+   A separate final run on event 179/track 10 did converge in iterated 7D
+   with the full floating-FSR 111 model (status 2, actual mask 7, fitted
+   collected FSR energy 25.018 GeV). This confirms that the rejection on
+   3/25 depends on the track; it does not establish a population success rate.
 
 ## Test environment
 
