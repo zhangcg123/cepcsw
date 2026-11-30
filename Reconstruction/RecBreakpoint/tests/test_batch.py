@@ -413,16 +413,28 @@ class BatchTest(unittest.TestCase):
         assignments = '\n'.join(line for line in template.splitlines() if line.startswith(
             ('fit.LossStateMode =', 'fit.DiffuseAugmentedRTS =')))
         fit = types.SimpleNamespace()
-        with patch.dict(os.environ, {'BP_LOSS_STATE_MODE': 'Persistent6D',
+        with patch.dict(os.environ, {'BP_LOSS_STATE_MODE': 'SingleKick7D',
                                      'BP_DIFFUSE_AUGMENTED_RTS': '0'}, clear=True):
             exec(card[:-len(template)] + '\n' + assignments, {'fit': fit, 'os': os})
-        expected = {'LossStateMode': 'Persistent6D',
-                    'DiffuseAugmentedRTS': True}
+        expected = {'LossStateMode': 'SingleKick7D',
+                    'DiffuseAugmentedRTS': False}
         header = (REPO/'Reconstruction/RecBreakpoint/src/RecBreakpoint.h').read_text()
         for name, value in expected.items():
             self.assertEqual(getattr(fit, name), value)
-            literal = 'true' if value is True else '"' + value + '"'
+            literal = str(value).lower() if isinstance(value, bool) else '"' + value + '"'
             self.assertRegex(header, r'"' + name + r'",\s*' + re.escape(literal) + r'\}')
+
+    def test_kick_solver_is_frozen_and_conflicting_locations_rejected(self):
+        for solver in ('FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
+            self.prepare(OUTPUT_TUPLEPATH=solver, BP_KICK_SOLVER=solver)
+            self.assertEqual(self.manifest(solver)['controls']['BP_KICK_SOLVER'], solver)
+        for controls in ({'BP_KICK_SOLVER': 'unknown'},
+                         {'BP_KICK_SOLVER': 'ContinuousSimplex', 'BP_INTERVALS': '3'},
+                         {'BP_KICK_SOLVER': 'Iterated7D', 'BP_INTERVAL_SELECTION_MODE': 'HitScanAll'},
+                         {'BP_DIFFUSE_AUGMENTED_RTS': '1'},
+                         {'BP_LOSS_STATE_MODE': 'Persistent6D'}):
+            with self.subTest(controls=controls), self.assertRaises(ValueError):
+                self.prepare(**controls)
 
     def test_retired_ecal_controls_are_rejected_before_outputs(self):
         import runpy
@@ -453,17 +465,17 @@ class BatchTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'LossPriorMode was removed'):
                     runpy.run_path(str(card))
 
-    def test_gaussian_prior_and_persistent_state_remain(self):
+    def test_physical_kick_model_and_compatibility_inputs(self):
         self.prepare()
         card = Path(self.manifest()['cards']['breakpoint']).read_text()
         assignments = '\n'.join(line for line in card.splitlines()
                                 if line.startswith(('fit.MeanLogLoss =', 'fit.SigmaLogLoss =', 'fit.LossStateMode =')))
-        for mode in (None, 'Persistent6D'):
+        for mode in (None, 'SingleKick7D'):
             fit = types.SimpleNamespace()
             overrides = {} if mode is None else {'BP_LOSS_STATE_MODE': mode}
             with self.subTest(mode=mode), patch.dict(os.environ, overrides, clear=True):
                 exec(assignments, {'fit':fit, 'os':os})
-            self.assertEqual(fit.LossStateMode, mode or 'Persistent6D')
+            self.assertEqual(fit.LossStateMode, mode or 'SingleKick7D')
             self.assertEqual(fit.MeanLogLoss, 0)
             self.assertEqual(fit.SigmaLogLoss, .001)
         self.assertNotIn('fit.LossPriorMode', card)
@@ -651,7 +663,7 @@ class BatchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.prepare(OUTPUT_TUPLEPATH='free_invalid', BP_FREE_LOSS_FIT='maybe')
 
-    def test_free_loss_shares_sigma_without_a_second_width_control(self):
+    def test_legacy_loss_width_is_still_accepted(self):
         self.assertIn('BP_SIGMA_LOG_LOSS', batch.BP_CONTROLS)
         self.assertFalse(any('SIGMA_LOG_LOSS' in name and name != 'BP_SIGMA_LOG_LOSS'
                              for name in batch.BP_CONTROLS))

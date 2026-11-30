@@ -22,7 +22,7 @@ void LocationFitScan::book(TTree& tree, const std::string& prefix) {
   branch("ip_parameters",&ipParameters); branch("ip_covariance",&ipCovariance);
   branch("ip_reference_point",&ipReferencePoint); branch("ip_time",&ipTime);
   branch("ip_location",&ipLocation);
-  branch("fitted_log_loss",&fittedLoss); branch("fitted_variance",&fittedVariance);
+  branch("kick_s_mm",&sMm); branch("fitted_log_loss",&fittedLoss); branch("fitted_variance",&fittedVariance);
   branch("error",&error);
 }
 

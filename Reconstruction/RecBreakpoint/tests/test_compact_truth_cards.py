@@ -32,6 +32,21 @@ class CompactTruthCardsTest(unittest.TestCase):
                 with patch.dict(sys.modules,ROOT=root):exec(text,context)
                 self.assertEqual(reader.collections,expected if present else [])
 
+    def test_floating_kick_reader_accepts_rec_without_simulation_truth(self):
+        import ast
+        repo = Path(__file__).resolve().parents[3]
+        card = ast.parse((repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py').read_text())
+        block = next(node for node in card.body if isinstance(node, ast.If)
+                     and 'fit.KickSolver !=' in ast.unparse(node.test)
+                     and '_in_memory_chain' in ast.unparse(node.test))
+        for truth in (set(), {'GsfG4MaterialSteps'}):
+            reader = types.SimpleNamespace(collections=['CompleteTracks', 'GsfG4MaterialSteps',
+                                                        'GsfG4BremsPhotons', 'MCParticle'])
+            context = {'reader': reader, 'fit': types.SimpleNamespace(KickSolver='Iterated7D'),
+                       '_truth_branches': {'CompleteTracks'} | truth}
+            exec(compile(ast.Module(body=[block], type_ignores=[]), '<card>', 'exec'), context)
+            self.assertEqual(set(reader.collections), {'CompleteTracks'} | truth)
+
     def test_optional_collections_for_each_reader(self):
         for reader in ('podioinput', 'inp'):
             for present in ((), batch.OPTIONAL_COMPACT_TRUTH):

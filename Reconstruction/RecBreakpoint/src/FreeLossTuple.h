@@ -16,8 +16,10 @@ public:
 private:
   bool m_enabled = false, m_applied = false, m_lower = false, m_upper = false;
   bool m_covarianceConditional = false;
-  std::string m_lossTreatment = "PriorCenter";
-  double m_priorSigmaLogLoss = 0;
+  std::string m_lossTreatment = "ConditionalPhysicalKick", m_solver;
+  double m_missingPrior = std::numeric_limits<double>::quiet_NaN(), m_sMm = 0;
+  bool m_locationActive = false;
+  int m_calls = 0, m_iterations = 0, m_attempts = 0, m_converged = 0;
   double m_maxLogLoss = 1, m_tolerance = .001;
   int m_maxCalls = 180;
   int m_status = 0, m_interval = -1, m_minuitStatus = -99;
@@ -29,7 +31,7 @@ private:
   std::vector<double> m_neutralPredictedState, m_neutralFilteredState, m_neutralSmoothedState;
   std::vector<double> m_neutralPredictedCov, m_neutralFilteredCov, m_neutralSmoothedCov;
   std::string m_error;
-  std::vector<double> m_trialB, m_trialNll2, m_trialObjectiveNll2;
+  std::vector<double> m_trialB, m_trialSMm, m_trialNll2, m_trialObjectiveNll2;
   std::vector<int> m_trialValid, m_trialPhase;
   std::vector<std::string> m_trialError;
 };

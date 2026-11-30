@@ -44,6 +44,19 @@ int main() {
       require(std::abs((p[i]-m[i])/(2*step)-nominal.derivative(i,j))<1.e-3,
               "Surface-aware Jacobian disagrees with finite differences");
   }
+  const auto displaced=projectPhotonToCalorimeter(source,faces,120.,3.);
+  require((displaced.origin-nominal.origin).Mag()>119.9,"Emission point stayed at owning hit");
+  require(displaced.direction.Angle(nominal.direction)>.001,"Ray direction did not follow incoming helix");
+  for (int j=0;j<5;++j) {
+    auto lo=source,hi=source;
+    const double step=(j==0 || j==3) ? .001 : .00001;
+    lo.mean(j,0)-=step; hi.mean(j,0)+=step;
+    const auto variation=(projectPhotonToCalorimeter(hi,faces,120.,3.).position-
+                          projectPhotonToCalorimeter(lo,faces,120.,3.).position)*(0.5/step);
+    for (int i=0;i<3;++i)
+      require(std::abs(variation[i]-displaced.derivative(i,j))<.003,
+              "Displaced ray conditional covariance lost the emission point derivative");
+  }
   // Validate the full correlated covariance independently with sampled rays.
   TMatrixDSym covariance(5);
   for(int i=0;i<5;++i) for(int j=0;j<5;++j) covariance(i,j)=source.covariance(i,j);

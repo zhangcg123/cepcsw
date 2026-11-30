@@ -1,4 +1,5 @@
 #include "PhotonCaloProjection.h"
+#include "MaterialKickGeometry.h"
 #include "kaltest/TStraightTrack.h"
 #include "kaltest/TVSurface.h"
 #include <cmath>
@@ -7,7 +8,9 @@
 
 namespace breakpoint {
 PhotonCaloProjection projectPhotonToCalorimeter(const TrackState& source,
-    const std::vector<const TVSurface*>& surfaces) {
+    const std::vector<const TVSurface*>& surfaces, double offsetMm, double bz) {
+  if (!std::isfinite(offsetMm) || offsetMm < 0 || !std::isfinite(bz))
+    throw std::invalid_argument("Invalid material photon source location or field");
   if (source.mean.GetNrows() != 5 || source.covariance.GetNrows() != 5 ||
       source.covariance.GetNcols() != 5)
     throw std::invalid_argument("Photon projection requires a full 5D track marginal");
@@ -19,7 +22,15 @@ PhotonCaloProjection projectPhotonToCalorimeter(const TrackState& source,
         throw std::runtime_error("Nonfinite photon source covariance");
   }
   const TVector3 pivot(source.pivot.x, source.pivot.y, source.pivot.z);
-  const TStraightTrack ray(source.mean, pivot);
+  auto emittedRay = [&](const TMatrixD& mean) {
+    if (offsetMm == 0.) return TStraightTrack(mean, pivot);
+    const THelicalTrack incoming(mean, pivot, bz);
+    const double angle = materialKickAngle(incoming, offsetMm);
+    const auto emission = incoming.CalcXAt(angle);
+    return TStraightTrack(0., mean(1,0) + angle, mean(2,0), 0., mean(4,0),
+                          emission.X(), emission.Y(), emission.Z());
+  };
+  const auto ray = emittedRay(source.mean);
   PhotonCaloProjection result;
   result.origin = ray.CalcXAt(0);
   const auto velocity = ray.CalcDxDphi(0);
@@ -40,7 +51,20 @@ PhotonCaloProjection projectPhotonToCalorimeter(const TrackState& source,
     }
   }
   if (!destination) throw std::runtime_error("No forward photon ECAL-face intersection");
-  const auto partial = ray.CalcDxDa(nearest);
+  auto partial = ray.CalcDxDa(nearest);
+  if (offsetMm > 0.) {
+    // At fixed s both the emission point and the tangent move with the helix.
+    for (int j = 0; j < 5; ++j) {
+      auto plus = source.mean, minus = source.mean;
+      double step = (j == 0 || j == 3) ? 1.e-4 : 1.e-6;
+      if (j == 2) step = std::min(step, 0.05 * std::abs(source.mean(j,0)));
+      if (!(step > 0.)) throw std::runtime_error("Undefined incoming curvature at emission");
+      plus(j,0) += step;
+      minus(j,0) -= step;
+      const auto difference = emittedRay(plus).CalcXAt(nearest) - emittedRay(minus).CalcXAt(nearest);
+      for (int i = 0; i < 3; ++i) partial(i,j) = difference[i] / (2.*step);
+    }
+  }
   const auto tangent = ray.CalcDxDphi(nearest);
   const auto normal = destination->CalcDSDx(result.position);
   const double slope = (normal * tangent)(0,0);

@@ -52,7 +52,7 @@ TRACKER_PASSTHROUGH = (
     'RecTofCollection', 'DndxTracks',
 )
 BP_CONTROLS = ('BP_INTERVALS', 'BP_INTERVAL_SELECTION_MODE', 'BP_LOSS_STATE_MODE', 'BP_TRUTH_OVERRIDE',
-               'BP_SELECT_TRUTH_PRODUCTION_ELECTRONS',
+               'BP_SELECT_TRUTH_PRODUCTION_ELECTRONS', 'BP_KICK_SOLVER',
                'BP_LOCATION_SCAN_SETUPS',
                'BP_DIFFUSE_AUGMENTED_RTS',
                'BP_NEUTRAL_THETA_MRAD', 'BP_NEUTRAL_PHI_MRAD',
@@ -163,9 +163,9 @@ def prepare():
         if retired in os.environ:
             raise ValueError(retired + ' was removed; RecBreakpoint is one-pass only')
     if 'BP_LOSS_PRIOR_MODE' in os.environ:
-        raise ValueError('BP_LOSS_PRIOR_MODE/LossPriorMode was removed; ordinary breakpoint fits use a Gaussian loss prior')
-    if os.environ.get('BP_LOSS_STATE_MODE', 'Persistent6D') != 'Persistent6D':
-        raise ValueError('BP_LOSS_STATE_MODE only accepts Persistent6D; LocalMarginal was removed')
+        raise ValueError('BP_LOSS_PRIOR_MODE/LossPriorMode was removed; material fits condition on physical kick parameters')
+    if os.environ.get('BP_LOSS_STATE_MODE', 'SingleKick7D') != 'SingleKick7D':
+        raise ValueError('BP_LOSS_STATE_MODE only accepts SingleKick7D; LocalMarginal was removed and Persistent6D is retired')
     for retired in ('BP_ABSOLUTE_NEUTRAL_RTS', 'BP_ABSOLUTE_NEUTRAL_DIFFUSE_REFERENCE',
                     'BP_ABSOLUTE_NEUTRAL_REFERENCE_SOURCE', 'BP_ECAL_LOSS_REFERENCE_MODE',
                     'BP_FREE_LOSS_ECAL'):
@@ -189,6 +189,12 @@ def prepare():
                        ('BP_CHARGED_ECAL_MEASUREMENT','1'), ('BP_NEUTRAL_ECAL_MEASUREMENT','0'),
                        ('BP_LOCATION_SCAN_SETUPS','')):
         controls.setdefault(key, value)
+    controls.setdefault('BP_KICK_SOLVER', 'FixedSite')
+    if controls['BP_KICK_SOLVER'] not in ('FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
+        raise ValueError('Invalid BP_KICK_SOLVER')
+    if controls['BP_KICK_SOLVER'] != 'FixedSite' and (controls.get('BP_INTERVALS') or
+            controls.get('BP_INTERVAL_SELECTION_MODE') == 'HitScanAll'):
+        raise ValueError('BP_INTERVALS and HitScanAll require FixedSite')
     controls.setdefault('BP_ECAL_CONSTRAINT_INPUT', 'PreReclustering')
     controls.setdefault('BP_CHARGED_ECAL_ENERGY_MODE', 'ElectronPhoton')
     controls.setdefault('BP_NEUTRAL_THETA_MRAD', '25')
@@ -208,6 +214,8 @@ def prepare():
                 'BP_FREE_LOSS_BACKWARD_FILTER',
                 'BP_TRUTH_BACKWARD_FILTER'):
         if key in controls: controls[key] = str(int(boolean(controls[key])))
+    if controls.get('BP_DIFFUSE_AUGMENTED_RTS') == '1':
+        raise ValueError('BP_DIFFUSE_AUGMENTED_RTS=1 is retired in SingleKick7D')
     if controls.get('BP_ECAL_CONSTRAINT_INPUT', 'PreReclustering') not in ('PreReclustering', 'FinalPFO'):
         raise ValueError('BP_ECAL_CONSTRAINT_INPUT must be PreReclustering or FinalPFO')
     if controls['BP_INCLUDE_HCAL'] == '1' and controls['BP_ECAL_CONSTRAINT_INPUT'] != 'PreReclustering':

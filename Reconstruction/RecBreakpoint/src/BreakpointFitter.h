@@ -15,11 +15,10 @@ struct BeamSpotFsrResult;
 struct FitSettings {
   std::vector<int> intervals; // i selects the outward transition hit[i] -> hit[i+1]
   double meanLogLoss = 0;
-  double sigmaLogLoss = 0.001;
+  double sigmaLogLoss = 0.001; // Historical tuple metadata; absent from the objective.
   double seedScale = 1;
   double backwardSeedScale = 100; // scales the full first-forward endpoint covariance
-  // Optional per-interval prior centers. All intervals retain sigmaLogLoss;
-  // the fitter does not distinguish truth-supplied from manually set centers.
+  // Overrides of the fixed physical loss on selected intervals.
   std::map<int, double> intervalMeanLogLoss;
   std::optional<std::pair<double, double>> chargedEcalEnergy; // measured E, sigma [GeV]; terminal RTS measurement
   ChargedEnergyMode chargedEcalEnergyMode = ChargedEnergyMode::ElectronPhoton;
@@ -56,9 +55,14 @@ inline bool combineResolvedEcalMeasurements(FitSettings& settings, bool allowNoB
   return true;
 }
 
+// A physical b has no conditional variance. ECAL projections therefore have
+// derivatives in the five stochastic helix coordinates only.
+ChargedEnergyProjection fixedEnergyProjection(const TrackState& state, double b, bool photonOnly,
+                                              ChargedEnergyMode mode);
+
 struct IntervalResult {
   int index = -1;
-  double priorLogLoss = 0;
+  double priorLogLoss = 0; // Historical field name; records the imposed physical b.
   double fittedLogLoss = 0;
   double fittedVariance = 0;
   double localLogLoss = 0;
@@ -67,6 +71,8 @@ struct IntervalResult {
 };
 
 struct FitResult {
+  double kickOffsetMm=std::numeric_limits<double>::quiet_NaN(); // Arc from upstream owning hit [mm].
+  double kickSMm=std::numeric_limits<double>::quiet_NaN(); // Reconstructed path from the first hit [mm].
   std::shared_ptr<BeamSpotFsrResult> beamFsr;
   std::vector<TMatrixD> fsrMeans, fsrCovariances, fsrGains;
   std::vector<int> fsrNodeHits;
@@ -78,7 +84,7 @@ struct FitResult {
   std::vector<double> backwardChi2;
   std::vector<double> localChi2;
   // Complete final-pass quadratic objective, indexed by receiving hit.
-  // Process includes the loss birth prior ONCE; no second b penalty is added.
+  // Conditional material trials carry only native transport noise.
   std::vector<double> smoothedChi2, smoothedMeasurementChi2, smoothedProcessChi2;
   std::vector<double> smoothedNativeMeasurementChi2;
   double smoothedSeedChi2 = 0, smoothedTotalChi2 = 0;
@@ -109,22 +115,23 @@ struct PairedFitResult {
 // Score the shared fit, including each enabled ECAL observation exactly once.
 TrackLikelihoodResult evaluateFitLikelihood(const FitResult& result);
 
-/// Persistent6D: one loss coordinate stays live through every downstream hit.
+/// Native conditional helix filter and RTS endpoint for a physical material kick.
 class BreakpointFitter {
 public:
   explicit BreakpointFitter(const KalmanAdapter& adapter) : m_adapter(adapter) {}
   PairedFitResult fit(const std::vector<edm4hep::TrackerHit>& hits,
                 const FitSettings& settings, bool runBackward = true) const;
-  /// One selected interval, exact rank-one diffuse loss initialization.
-  /// No Gaussian SigmaLogLoss prior is introduced or scored.
-  FitResult fitDiffuseRTS(const std::vector<edm4hep::TrackerHit>& hits,
-                         const FitSettings& settings) const;
+  // Condition the native helix trajectory on one deterministic material kick.
+  // Its covariance is conditional on the supplied b and s.
+  PairedFitResult fitConditional(const std::vector<edm4hep::TrackerHit>& hits,
+      const FitSettings& settings, double sMm, double b, bool runBackward=false) const;
 private:
-  FitResult fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& settings) const;
+  FitResult fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& settings,
+      double sMm=std::numeric_limits<double>::quiet_NaN(), double b=0.) const;
   FitResult fitNoBreakpointRTS(const std::vector<edm4hep::TrackerHit>& hits,
                        const FitSettings& settings) const;
-  FitResult fitPersistent(const std::vector<edm4hep::TrackerHit>& hits,
-                          const FitSettings& settings) const;
+  FitResult fitMaterialRTS(const std::vector<edm4hep::TrackerHit>& hits,
+                          const FitSettings& settings, double b, double offsetMm) const;
   void scoreSmoothed(const std::vector<edm4hep::TrackerHit>& hits, FitResult& result,
       const std::vector<TMatrixD>& predictedMeans, const std::vector<TMatrixD>& predictedCovs,
       const std::vector<TMatrixD>& smoothedMeans, const std::vector<TMatrixD>& noises,

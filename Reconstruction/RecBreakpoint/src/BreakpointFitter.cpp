@@ -1,7 +1,7 @@
 #include "BreakpointFitter.h"
+#include "MaterialKickPath.h"
 #include "BeamSpotFsrFitter.h"
 #include "ScalarMeasurementSite.h"
-#include "DiffuseLossState.h"
 #include "DelayedNeutralConditioning.h"
 
 #include <algorithm>
@@ -11,6 +11,14 @@
 #include <stdexcept>
 
 namespace breakpoint {
+ChargedEnergyProjection fixedEnergyProjection(const TrackState& state,double b,bool photonOnly,
+                                              ChargedEnergyMode mode) {
+  auto projection=chargedEnergyProjection(state,ChargedEnergyMode::ElectronOnly);
+  const double scale=photonOnly ? std::expm1(b) : mode==ChargedEnergyMode::ElectronPhoton ? std::exp(b) : 1.;
+  projection.energy*=scale;
+  projection.derivative*=scale;
+  return projection;
+}
 namespace {
 struct Transition {
   TrackState predicted;
@@ -19,21 +27,9 @@ struct Transition {
   TMatrixD noise{5, 5};
 };
 
-// Resolve a per-interval prior center through the same code for every fit.
-// The uncertainty and fit method are never changed by the center's origin.
-FitSettings intervalSettings(const FitSettings& settings, int interval) {
-  auto result = settings;
-  const auto found = settings.intervalMeanLogLoss.find(interval);
-  if (found != settings.intervalMeanLogLoss.end()) {
-    result.meanLogLoss = found->second;
-  }
-  return result;
-}
-
-// One terminal native KF update and RTS edge, for both 5D and 6D tracks.
-template<class State, class Step>
-State constrainChargedEnergy(FitResult& result, const State& live, Step ecalStep,
-                            const FitSettings& settings) {
+// One terminal native KF update and RTS edge for the conditional helix state.
+TrackState constrainChargedEnergy(FitResult& result,const TrackState& live,MeasurementStep ecalStep,
+                                 const FitSettings& settings,double b=0.) {
   const auto [measuredEnergy, sigmaEnergy] = *settings.chargedEcalEnergy;
   if (!std::isfinite(measuredEnergy) || measuredEnergy <= 0 ||
       !std::isfinite(sigmaEnergy) || sigmaEnergy <= 0)
@@ -41,7 +37,7 @@ State constrainChargedEnergy(FitResult& result, const State& live, Step ecalStep
   const auto& ecalPredicted = ecalStep.predicted;
   const auto& transport = ecalStep.transport;
   const auto& noise = ecalStep.noise;
-  const auto projection = chargedEnergyProjection(ecalPredicted, settings.chargedEcalEnergyMode);
+  const auto projection=fixedEnergyProjection(ecalPredicted,b,false,settings.chargedEcalEnergyMode);
   const double predictedEnergy = projection.energy;
   const auto& energyDerivative = projection.derivative;
   const double observationVariance = sigmaEnergy * sigmaEnergy;
@@ -62,7 +58,7 @@ State constrainChargedEnergy(FitResult& result, const State& live, Step ecalStep
   TMatrixD complement(live.mean.GetNrows(), live.mean.GetNrows());
   complement.UnitMatrix();
   complement -= smoothingGain * transport;
-  State terminalSmoothed;
+  TrackState terminalSmoothed;
   terminalSmoothed.pivot = live.pivot;
   terminalSmoothed.mean = live.mean + smoothingGain *
       stateDifference(ecalFiltered.mean, ecalPredicted.mean);
@@ -93,23 +89,11 @@ TrackLikelihoodResult evaluateFitLikelihood(const FitResult& result) {
     throw std::runtime_error("Complete RTS score unavailable: " + result.smoothedChi2Error);
   if (!result.gaussianModel)
     throw std::runtime_error("Gaussian model unavailable: " + result.gaussianModelError);
-  if (result.neutralEcal && result.neutralEcal->delayed) {
-    // The experimental model contains BOTH ECAL observations exactly once.
-    auto score = evaluateTrackLikelihood(*result.gaussianModel);
-    if (result.beamSpot) {
-      score.quadratic += result.beamSpot->chi2;
-      score.logDeterminant += std::log(result.beamSpot->innovationVariance);
-      score.nll2 += result.beamSpot->chi2 + std::log(2.*std::acos(-1.)*result.beamSpot->innovationVariance);
-      ++score.measurementDimensions;
-    }
-    if (std::abs(score.quadratic-result.smoothedTotalChi2)>1.e-4*std::max(1.,score.quadratic))
-      throw std::runtime_error("Delayed joint score does not match corrected trajectory");
-    return score;
-  }
+  if (std::isfinite(result.kickSMm)) return conditionalLikelihood(*result.gaussianModel);
   auto score = result.chargedEcalStep
       ? evaluateTrackLikelihood(*result.gaussianModel)
       : evaluateSmoothedTrackLikelihood(*result.gaussianModel, result.smoothedTotalChi2);
-  // The captured tracker model includes neutral, but not the terminal charged site.
+  // The independent no-kick reference captures tracker sites before its terminal ECAL update.
   if (result.chargedEcalStep) {
     score.nll2 += result.chargedEcalChi2 +
         std::log(2. * std::acos(-1.) * result.chargedEcalInnovationVariance);
@@ -134,39 +118,71 @@ TrackLikelihoodResult evaluateFitLikelihood(const FitResult& result) {
 PairedFitResult BreakpointFitter::fit(const std::vector<edm4hep::TrackerHit>& hits,
                                      const FitSettings& input, bool runBackward) const {
   auto settings=input;
+  if (!settings.intervals.empty()) {
+    if (settings.intervals.size()!=1) throw std::invalid_argument("One material kick required");
+    const int site=settings.intervals.front();
+    for (const auto& entry:settings.intervalMeanLogLoss)
+      if (entry.first!=site) throw std::invalid_argument("Loss value outside selected site");
+    const auto fixed=settings.intervalMeanLogLoss.find(site);
+    const double b=fixed==settings.intervalMeanLogLoss.end() ? settings.meanLogLoss : fixed->second;
+    return fitConditional(hits,settings,MaterialKickPath(hits).atHit(site),b,runBackward);
+  }
   if (settings.beamSpotFsrLoss) {
     if (runBackward) throw std::invalid_argument("Beam FSR experiment is RTS only");
     return {fitBeamSpotFsr(hits, settings), std::nullopt};
   }
   const bool resolvedSum=combineResolvedEcalMeasurements(settings);
-  if (settings.delayedNeutral && (runBackward || !settings.neutralEcalEnergy || settings.intervals.size()!=1))
-    throw std::runtime_error("Delayed experiment requires neutral, one breakpoint, RTS only");
-  if (!std::isfinite(settings.backwardSeedScale) || settings.backwardSeedScale <= 0)
+  if (settings.delayedNeutral)
+    throw std::invalid_argument("Delayed neutral requires a material breakpoint");
+  if (!(settings.backwardSeedScale>0.) || !std::isfinite(settings.backwardSeedScale))
     throw std::invalid_argument("BackwardSeedScale must be finite and positive");
-  if (settings.intervals.size() > 1)
-    throw std::invalid_argument("Persistent6D requires at most one breakpoint");
-  if (settings.chargedEcalEnergy && settings.neutralEcalEnergy &&
-      settings.chargedEcalEnergyMode == ChargedEnergyMode::ElectronPhoton)
-    throw std::invalid_argument("ElectronPhoton cannot reuse a separate neutral-energy measurement");
-  if (settings.intervals.empty() && (settings.neutralEcalEnergy ||
-      (settings.chargedEcalEnergy && settings.chargedEcalEnergyMode == ChargedEnergyMode::ElectronPhoton)))
+  if (settings.neutralEcalEnergy || (settings.chargedEcalEnergy &&
+      settings.chargedEcalEnergyMode==ChargedEnergyMode::ElectronPhoton))
     throw std::invalid_argument("No-breakpoint fit only supports electron-only charged energy");
-  if (hits.size() < 3) throw std::runtime_error("Insufficient hits");
-  for (int interval : settings.intervals)
-    if (interval < 0 || static_cast<std::size_t>(interval + 1) >= hits.size())
-      throw std::runtime_error("Configured breakpoint interval outside this track");
-  for (const auto& center : settings.intervalMeanLogLoss)
-    if (!std::isfinite(center.second) || center.second < 0 ||
-        std::find(settings.intervals.begin(), settings.intervals.end(), center.first) == settings.intervals.end())
-      throw std::invalid_argument("Invalid per-interval loss prior center");
+  if (hits.size()<3) throw std::runtime_error("Insufficient hits");
+  if (!settings.intervalMeanLogLoss.empty()) throw std::invalid_argument("Loss value without a selected site");
 
   // Share the first forward population. Neither continuation feeds the other.
-  auto first = settings.intervals.empty()
-      ? fitNoBreakpointRTS(hits, settings) : fitPersistent(hits, settings);
+  auto first=fitNoBreakpointRTS(hits, settings);
   first.resolvedEcalSum=resolvedSum;
   if (!runBackward) return {std::move(first), std::nullopt};
   auto inward = finishBackward(hits,settings,first);
   return {std::move(first), std::move(inward)};
+}
+
+PairedFitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::TrackerHit>& hits,
+    const FitSettings& input, double sMm, double b, bool runBackward) const {
+  if (hits.size()<3 || !std::isfinite(b) || b<0. || !std::isfinite(std::exp(b)))
+    throw std::invalid_argument("Invalid fixed material loss or insufficient hits");
+  if (!(input.backwardSeedScale>0.) || !std::isfinite(input.backwardSeedScale))
+    throw std::invalid_argument("Invalid inward seed covariance scale");
+  const MaterialKickPath path(hits);
+  const int site=path.owner(sMm);
+  auto settings=input;
+  settings.intervals={site};
+  settings.meanLogLoss=b;
+  settings.intervalMeanLogLoss.clear();
+  settings.captureGaussianModel=true;
+  const bool resolved=combineResolvedEcalMeasurements(settings);
+  if (settings.beamSpotFsrLoss) {
+    if (runBackward) throw std::invalid_argument("Beam FSR is RTS only");
+    auto fit=fitBeamSpotFsr(hits,settings,sMm,b);
+    fit.resolvedEcalSum=resolved;
+    return {std::move(fit),std::nullopt};
+  }
+  if (settings.delayedNeutral && (!settings.neutralEcalEnergy || runBackward))
+    throw std::invalid_argument("Delayed neutral requires one neutral measurement and RTS only");
+  if (settings.chargedEcalEnergy && settings.neutralEcalEnergy &&
+      settings.chargedEcalEnergyMode==ChargedEnergyMode::ElectronPhoton)
+    throw std::invalid_argument("Separate photon observation requires electron-only charged energy");
+  const double offset=path.offset(sMm);
+  auto first=fitMaterialRTS(hits,settings,b,offset);
+  first.kickSMm=sMm;
+  first.kickOffsetMm=offset;
+  first.resolvedEcalSum=resolved;
+  if (!runBackward) return {std::move(first),std::nullopt};
+  auto inward=finishBackward(hits,settings,first);
+  return {std::move(first),std::move(inward)};
 }
 
 FitResult BreakpointFitter::fitNoBreakpointRTS(const std::vector<edm4hep::TrackerHit>& hits,
@@ -287,71 +303,27 @@ FitResult BreakpointFitter::finishBackward(const std::vector<edm4hep::TrackerHit
     result.backwardFiltered.back() = backwardSeed;
     result.backwardPredicted.back() = backwardSeed; // seed, no hit update
 
-    struct PendingLoss {
-      IntervalResult result;
-      TMatrixD stateCross{1, 5};
-    };
-    std::vector<PendingLoss> pending;
-    for (int i = static_cast<int>(hits.size()) - 2; i >= 0; --i) {
-      const bool selected = std::find(settings.intervals.begin(), settings.intervals.end(), i)
-          != settings.intervals.end();
-      const auto configuredLoss = selected ? intervalSettings(settings, i) : settings;
-      const auto step = m_adapter.advanceBackward(result.backwardFiltered[i + 1],
-              hits[i + 1], hits[i], selected, configuredLoss.meanLogLoss, configuredLoss.sigmaLogLoss);
-      if (step.covarianceClosure > 1.e-3)
-        throw std::runtime_error("Inverse-breakpoint covariance closure failed");
-      result.backwardPredicted[i] = step.predicted;
-      result.backwardFiltered[i] = step.filtered;
-      result.backwardChi2[i] = step.chi2;
-      // Retain each already-crossed loss's covariance with the live state.
-      // Subsequent inner hits can refine that scalar without an RTS pass.
-      for (auto& loss : pending)
-        loss.stateCross = loss.stateCross * transpose(step.transport);
-      if (selected) {
-        PendingLoss loss;
-        loss.result.index = i;
-        loss.result.priorLogLoss = configuredLoss.meanLogLoss;
-        loss.result.fittedLogLoss = configuredLoss.meanLogLoss;
-        loss.result.fittedVariance = configuredLoss.sigmaLogLoss * configuredLoss.sigmaLogLoss;
-        loss.result.covarianceClosure = step.covarianceClosure;
-        loss.stateCross = step.lossTargetCross;
-        pending.push_back(loss);
-      }
-      const auto inversePrediction = inverseCovariance(step.predicted.covariance);
-      for (auto& loss : pending) {
-        const TMatrixD gain = loss.stateCross * inversePrediction;
-        const TMatrixD delta = gain * stateDifference(step.filtered.mean, step.predicted.mean);
-        const TMatrixD varianceDelta = gain *
-            (step.filtered.covariance - step.predicted.covariance) * transpose(gain);
-        loss.result.fittedLogLoss += delta(0, 0);
-        loss.result.fittedVariance += varianceDelta(0, 0);
-        if (!std::isfinite(loss.result.fittedLogLoss) ||
-            !std::isfinite(loss.result.fittedVariance) || loss.result.fittedVariance < -1.e-12)
-          throw std::runtime_error("Invalid backward loss posterior");
-        loss.result.fittedVariance = std::max(0.0, loss.result.fittedVariance);
-        loss.stateCross = gain * step.filtered.covariance;
-        if (loss.result.index == i) {
-          loss.result.localLogLoss = loss.result.fittedLogLoss;
-          loss.result.localVariance = loss.result.fittedVariance;
-        }
-      }
+    const int site=settings.intervals.empty() ? -1 : settings.intervals.front();
+    const double offset=site<0 ? 0. : MaterialKickPath(hits).offset(result.kickSMm);
+    for (int i=static_cast<int>(hits.size())-2;i>=0;--i) {
+      const auto step=m_adapter.advanceBackward(result.backwardFiltered[i+1],hits[i+1],hits[i],
+          i==site && settings.meanLogLoss!=0.,settings.meanLogLoss,offset);
+      result.backwardPredicted[i]=step.predicted;
+      result.backwardFiltered[i]=step.filtered;
+      result.backwardChi2[i]=step.chi2;
     }
-    for (auto it = pending.rbegin(); it != pending.rend(); ++it)
-      result.breakpoints.push_back(it->result);
+    if (site>=0) result.breakpoints.push_back({site,settings.meanLogLoss,settings.meanLogLoss,
+                                               0.,settings.meanLogLoss,0.,0.});
     result.endpoint = result.backwardFiltered;
     result.ip = m_adapter.propagateToIP(result.endpoint.front(), hits.front());
     return result;
 }
 
-FitResult BreakpointFitter::fitPersistent(const std::vector<edm4hep::TrackerHit>& hits,
-    const FitSettings& settings) const {
-  const int interval = settings.intervals.front();
-  const auto loss = intervalSettings(settings, interval);
-  const double priorMean = loss.meanLogLoss;
-  const double priorSigma = loss.sigmaLogLoss;
-  if (hits.size() < 3 || interval < 0 || interval + 1 >= static_cast<int>(hits.size()))
-    throw std::invalid_argument("Persistent6D breakpoint outside track");
+FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit>& hits,
+    const FitSettings& settings,double b,double offsetMm) const {
+  const int interval=settings.intervals.front();
   FitResult result;
+  result.breakpoints.push_back({interval,b,b,0.,b,0.,0.});
   const auto seed = m_adapter.seed(hits, settings.seedScale, settings.beamSpot);
   result.beamSpot = seed.beamSpot;
   result.predicted.push_back(seed.predicted);
@@ -360,128 +332,82 @@ FitResult BreakpointFitter::fitPersistent(const std::vector<edm4hep::TrackerHit>
   result.chi2 = seed.chi2;
   result.measurementDimensions = seed.dimension;
 
-  // State dimension changes ONCE: 5 before birth, then 6 at every later hit.
-  // Rectangular birth transport permits a genuine joint RTS pass back to 5D.
+  // Every covariance in this recursion is five-dimensional. The exact
+  // material coordinates only enter the displaced map and ECAL responses.
   std::vector<TMatrixD> predictedMean{seed.predicted.mean}, predictedCov{seed.predicted.covariance};
   std::vector<TMatrixD> filteredMean{seed.filtered.mean}, filteredCov{seed.filtered.covariance};
   std::vector<TMatrixD> transports, noises;
   std::vector<int> hitNodes{0}, nodeHits{0};
-  int neutralNode = -1;
-  std::optional<LossTrackState> delayedNeutralReference;
-  GaussianHitModel delayedChargedObservation;
-  LossTrackState live;
-  double closure = 0;
-  for (int i = 0; i + 1 < static_cast<int>(hits.size()); ++i) {
-    if (i < interval) {
-      const auto step = m_adapter.advance(result.filtered.back(), hits[i], hits[i + 1]);
-      result.predicted.push_back(step.predicted);
-      result.filtered.push_back(step.filtered);
-      result.localChi2.push_back(step.chi2);
-      result.chi2 += step.chi2;
-      result.measurementDimensions += step.dimension;
-      predictedMean.push_back(step.predicted.mean); predictedCov.push_back(step.predicted.covariance);
-      filteredMean.push_back(step.filtered.mean); filteredCov.push_back(step.filtered.covariance);
-      transports.push_back(step.transport); noises.push_back(step.noise);
-      hitNodes.push_back(filteredMean.size() - 1); nodeHits.push_back(i + 1);
-      continue;
+  int neutralNode=-1;
+  TrackState neutralReference;
+  GaussianHitModel chargedObservation{TMatrixD(1,5),TMatrixD(1,1),TMatrixD(1,1)};
+  auto append=[&](const TrackState& predicted,const TrackState& filtered,
+                  const TMatrixD& f,const TMatrixD& q,int hit) {
+    predictedMean.push_back(predicted.mean); predictedCov.push_back(predicted.covariance);
+    filteredMean.push_back(filtered.mean); filteredCov.push_back(filtered.covariance);
+    transports.push_back(f); noises.push_back(q); nodeHits.push_back(hit);
+  };
+  auto observeNeutral=[&](const TrackState& predicted) {
+    const auto [energy,sigma]=*settings.neutralEcalEnergy;
+    if (!(energy>0.) || !(sigma>0.) || !std::isfinite(energy) || !std::isfinite(sigma))
+      throw std::invalid_argument("Invalid neutral energy measurement");
+    NeutralEnergyMeasurement neutral;
+    neutral.predicted=LossTrackState::introduce(predicted,b,0.);
+    const auto p=neutralEnergyProjection(neutral.predicted);
+    neutral.energy=energy; neutral.sigma=sigma; neutral.predictedEnergy=p.energy;
+    neutral.observation={p.derivative,TMatrixD(1,1),TMatrixD(1,1)};
+    neutral.observation.noise(0,0)=sigma*sigma;
+    neutral.observation.residual(0,0)=neutral.residual=energy-p.energy;
+    auto observation=neutral.observation;
+    const auto h=p.derivative.GetSub(0,0,0,4);
+    observation.derivative.ResizeTo(h); observation.derivative=h;
+    const double variance=(h*predicted.covariance*transpose(h))(0,0);
+    neutral.predictedError=std::sqrt(std::max(0.,variance));
+    neutral.innovationVariance=variance+sigma*sigma;
+    neutral.chi2=neutral.residual*neutral.residual/neutral.innovationVariance;
+    // At b=0 this scalar is a constant observation with exactly zero gain.
+    auto filtered=b==0. ? predicted : updateScalarState(predicted,observation);
+    neutral.filtered=LossTrackState::introduce(filtered,b,0.);
+    const auto post=neutralEnergyProjection(neutral.filtered);
+    neutral.filteredEnergy=post.energy;
+    const auto hp=post.derivative.GetSub(0,0,0,4);
+    neutral.filteredError=std::sqrt(std::max(0.,(hp*filtered.covariance*transpose(hp))(0,0)));
+    result.neutralEcal=std::move(neutral);
+    return filtered;
+  };
+  for (int i=0;i+1<static_cast<int>(hits.size());++i) {
+    auto live=result.filtered.back();
+    TMatrixD kick(5,5); kick.UnitMatrix();
+    if (i==interval) {
+      live=m_adapter.displacedKick(live,b,offsetMm,kick);
+      if (settings.neutralEcalEnergy) {
+        neutralReference=live;
+        if (!settings.delayedNeutral) live=observeNeutral(live);
+        append(neutralReference,live,kick,TMatrixD(5,5),-1);
+        neutralNode=nodeHits.size()-1;
+        kick.UnitMatrix();
+      }
     }
-    const bool birth = i == interval;
-    if (birth) live = LossTrackState::introduce(result.filtered.back(),
-        priorMean, priorSigma * priorSigma);
-    if (birth && settings.neutralEcalEnergy) {
-      // Put the photon observation at the loss, before further material transport.
-      TMatrixD mapping(6, 6);
-      const auto mapped = applyBreakpointLoss(live, mapping);
-      if (settings.delayedNeutral) {
-        delayedNeutralReference = mapped;
-        live = mapped; // no neutral information enters the forward recursion
-      } else {
-        result.neutralEcal = updateNeutralEnergy(mapped, settings.neutralEcalEnergy->first,
-                                                settings.neutralEcalEnergy->second);
-        live = result.neutralEcal->filtered;
-      }
-      TMatrixD transport(6, 5), lossColumn(6, 1);
-      for (int row = 0; row < 6; ++row) {
-        lossColumn(row, 0) = mapping(row, 5);
-        for (int col = 0; col < 5; ++col) transport(row, col) = mapping(row, col);
-      }
-      transports.push_back(transport);
-      noises.push_back(priorSigma * priorSigma * lossColumn * transpose(lossColumn));
-      predictedMean.push_back(mapped.mean); predictedCov.push_back(mapped.covariance);
-      filteredMean.push_back(live.mean); filteredCov.push_back(live.covariance);
-      neutralNode = filteredMean.size() - 1;
-      nodeHits.push_back(-1);
-      if (!settings.delayedNeutral) {
-        result.chi2 += result.neutralEcal->chi2;
-        ++result.measurementDimensions;
-      }
-    }
-    const auto step = m_adapter.advancePersistent(live, hits[i], hits[i + 1],
-                                                 birth && !settings.neutralEcalEnergy);
-    live = step.filtered; // Entire six-dimensional posterior is the next input.
-    result.predicted.push_back(step.predicted.track());
-    result.filtered.push_back(step.filtered.track());
-    result.localChi2.push_back(step.chi2);
-    result.chi2 += step.chi2;
-    result.measurementDimensions += step.dimension;
-    predictedMean.push_back(step.predicted.mean); predictedCov.push_back(step.predicted.covariance);
-    filteredMean.push_back(step.filtered.mean); filteredCov.push_back(step.filtered.covariance);
-    hitNodes.push_back(filteredMean.size() - 1); nodeHits.push_back(i + 1);
-    if (birth && result.neutralEcal) result.localChi2.back() += result.neutralEcal->chi2;
-    result.persistentHits.push_back(i + 1);
-    result.persistentPredicted.push_back(step.predicted);
-    result.persistentFiltered.push_back(step.filtered);
-    result.persistentTransport.push_back(step.transport);
-    result.persistentNoise.push_back(step.noise);
-    if (birth && !settings.neutralEcalEnergy) {
-      TMatrixD transport(6, 5), lossColumn(6, 1);
-      for (int row = 0; row < 6; ++row) {
-        lossColumn(row, 0) = step.transport(row, 5);
-        for (int col = 0; col < 5; ++col) transport(row, col) = step.transport(row, col);
-      }
-      transports.push_back(transport);
-      noises.push_back(step.noise + priorSigma * priorSigma
-          * lossColumn * transpose(lossColumn));
-    } else {
-      transports.push_back(step.transport); noises.push_back(step.noise);
-    }
-    const TMatrixD reconstructed = transports.back() * filteredCov[filteredCov.size() - 2]
-        * transpose(transports.back()) + noises.back();
-    for (int row = 0; row < 6; ++row)
-      for (int col = 0; col < 6; ++col)
-        closure = std::max(closure, std::abs(reconstructed(row, col) - step.predicted.covariance(row, col))
-            / std::sqrt(step.predicted.covariance(row, row) * step.predicted.covariance(col, col)));
-    if (closure > 1.e-3) throw std::runtime_error("Persistent6D transition covariance closure failed");
+    const auto step=m_adapter.advance(live,hits[i],hits[i+1]);
+    result.predicted.push_back(step.predicted); result.filtered.push_back(step.filtered);
+    result.localChi2.push_back(step.chi2); result.chi2+=step.chi2;
+    result.measurementDimensions+=step.dimension;
+    append(step.predicted,step.filtered,step.transport*kick,step.noise,i+1);
+    hitNodes.push_back(nodeHits.size()-1);
   }
-
-  std::optional<LossTrackState> terminalSmoothed;
   if (settings.chargedEcalEnergy) {
-    terminalSmoothed = constrainChargedEnergy(result, live,
-        m_adapter.predictCalorimeter(live, hits.back()), settings);
-    if (settings.delayedNeutral) {
-      // Retain ECAL as an explicit node so the later neutral update also
-      // corrects its published state and covariance through correlations.
-      const auto& step = std::get<LossMeasurementStep>(*result.chargedEcalStep);
-      const auto projection = chargedEnergyProjection(step.predicted, settings.chargedEcalEnergyMode);
-      delayedChargedObservation.derivative.ResizeTo(projection.derivative);
-      delayedChargedObservation.derivative = projection.derivative;
-      delayedChargedObservation.noise.ResizeTo(1,1);
-      delayedChargedObservation.noise(0,0) = std::pow(settings.chargedEcalEnergy->second,2);
-      delayedChargedObservation.residual.ResizeTo(1,1);
-      delayedChargedObservation.residual(0,0) = result.chargedEcalResidual;
-      predictedMean.push_back(step.predicted.mean); predictedCov.push_back(step.predicted.covariance);
-      filteredMean.push_back(step.filtered.mean); filteredCov.push_back(step.filtered.covariance);
-      transports.push_back(step.transport); noises.push_back(step.noise); nodeHits.push_back(-2);
-      terminalSmoothed.reset();
-    }
+    const auto& live=result.filtered.back();
+    constrainChargedEnergy(result,live,m_adapter.predictCalorimeter(live,hits.back()),settings,b);
+    const auto& step=std::get<MeasurementStep>(*result.chargedEcalStep);
+    const auto p=fixedEnergyProjection(step.predicted,b,false,settings.chargedEcalEnergyMode);
+    chargedObservation={p.derivative,TMatrixD(1,1),TMatrixD(1,1)};
+    chargedObservation.noise(0,0)=std::pow(settings.chargedEcalEnergy->second,2);
+    chargedObservation.residual(0,0)=result.chargedEcalResidual;
+    append(step.predicted,step.filtered,step.transport,step.noise,-2);
   }
 
   auto smoothedMean = filteredMean;
   auto smoothedCov = filteredCov;
-  if (terminalSmoothed) {
-    smoothedMean.back() = terminalSmoothed->mean;
-    smoothedCov.back() = terminalSmoothed->covariance;
-  }
   std::vector<TMatrixD> delayedGains(transports.size());
   for (int i = static_cast<int>(filteredMean.size()) - 2; i >= 0; --i) {
     const auto& f = transports[i];
@@ -500,33 +426,31 @@ FitResult BreakpointFitter::fitPersistent(const std::vector<edm4hep::TrackerHit>
     result.fsrGains=delayedGains; result.fsrNodeHits=nodeHits;
   }
   if (settings.delayedNeutral) {
-    auto reference = *delayedNeutralReference;
-    reference.mean = smoothedMean[neutralNode]; reference.covariance = smoothedCov[neutralNode];
-    result.neutralEcal = updateNeutralEnergy(reference, settings.neutralEcalEnergy->first,
-                                            settings.neutralEcalEnergy->second);
-    result.neutralEcal->delayed = true;
-    conditionTrajectory(smoothedMean, smoothedCov, delayedGains, neutralNode,
-                        result.neutralEcal->observation);
+    auto reference=neutralReference;
+    reference.mean=smoothedMean[neutralNode]; reference.covariance=smoothedCov[neutralNode];
+    observeNeutral(reference);
+    result.neutralEcal->delayed=true;
+    auto obs=result.neutralEcal->observation;
+    const auto h=obs.derivative.GetSub(0,0,0,4);
+    obs.derivative.ResizeTo(h); obs.derivative=h;
+    if (b!=0.) conditionTrajectory(smoothedMean,smoothedCov,delayedGains,neutralNode,obs);
     result.chi2 += result.neutralEcal->chi2;
     result.localChi2.at(interval+1) += result.neutralEcal->chi2;
     ++result.measurementDimensions;
     if (result.chargedEcalStep) {
-      auto& step = std::get<LossMeasurementStep>(*result.chargedEcalStep);
+      auto& step = std::get<MeasurementStep>(*result.chargedEcalStep);
       step.filtered.mean = smoothedMean.back(); step.filtered.covariance = smoothedCov.back();
     }
   }
   auto nodeObservation = [&](std::size_t node) {
     const int hit = nodeHits[node];
-    auto observation = hit == -2 ? delayedChargedObservation : hit == -1
-        ? result.neutralEcal->observation : m_adapter.gaussianHitModel(hits[hit], result.predicted[hit]);
-    if (hit == -1 && settings.delayedNeutral)
-      observation.residual += observation.derivative *
-          stateDifference(result.neutralEcal->predicted.mean, predictedMean[node]);
-    if (predictedMean[node].GetNrows()==6 && hit>=0) {
-      TMatrixD h(observation.derivative.GetNrows(),6); h.Zero();
-      for (int r=0;r<h.GetNrows();++r) for (int c=0;c<5;++c) h(r,c)=observation.derivative(r,c);
-      observation.derivative.ResizeTo(h); observation.derivative=h;
-    }
+    if (hit==-2) return chargedObservation;
+    if (hit>=0) return m_adapter.gaussianHitModel(hits[hit],result.predicted[hit]);
+    auto observation=result.neutralEcal->observation;
+    const auto h=observation.derivative.GetSub(0,0,0,4);
+    observation.derivative.ResizeTo(h); observation.derivative=h;
+    if (settings.delayedNeutral)
+      observation.residual+=h*stateDifference(result.neutralEcal->predicted.track().mean,predictedMean[node]);
     return observation;
   };
   for (std::size_t i = 0; i < hits.size(); ++i) {
@@ -537,25 +461,20 @@ FitResult BreakpointFitter::fitPersistent(const std::vector<edm4hep::TrackerHit>
       for (int col = 0; col < 5; ++col) track.covariance(row, col) = smoothedCov[node](row, col);
     }
     result.smoothed.push_back(track);
-    if (static_cast<int>(i) > interval) {
-      LossTrackState joint;
-      joint.pivot = track.pivot;
-      joint.mean = smoothedMean[node]; joint.covariance = smoothedCov[node];
-      result.persistentSmoothed.push_back(joint);
-    }
   }
-  const auto& local = result.persistentFiltered.front();
-  // The final outward posterior has already used ALL downstream measurements.
-  result.breakpoints.push_back({interval, loss.meanLogLoss, smoothedMean.back()(5, 0),
-      smoothedCov.back()(5, 5), local.mean(5, 0), local.covariance(5, 5), closure});
   result.endpoint = result.smoothed;
   if (!settings.beamSpot) result.ip = m_adapter.propagateToIP(result.endpoint.front(), hits.front());
   if (result.neutralEcal) {
-    auto smoothed = result.neutralEcal->filtered;
-    smoothed.mean = smoothedMean[neutralNode]; smoothed.covariance = smoothedCov[neutralNode];
-    assignSmoothedNeutralEnergy(*result.neutralEcal, smoothed);
+    auto track=neutralReference;
+    track.mean=smoothedMean[neutralNode]; track.covariance=smoothedCov[neutralNode];
+    assignSmoothedNeutralEnergy(*result.neutralEcal,LossTrackState::introduce(track,b,0.));
+    if (!settings.delayedNeutral) {
+      result.chi2+=result.neutralEcal->chi2; ++result.measurementDimensions;
+      result.localChi2[interval+1]+=result.neutralEcal->chi2;
+    }
   }
-  if (!settings.delayedNeutral) {
+  // A zero kick gives the photon observation exactly zero gain in either order.
+  if (!settings.delayedNeutral || b==0.) {
     scoreSmoothed(hits,result,predictedMean,predictedCov,smoothedMean,noises,
                   result.predicted,hitNodes);
     result.smoothedTotalChi2 += result.chargedEcalPostfitChi2;
@@ -599,8 +518,14 @@ FitResult BreakpointFitter::fitPersistent(const std::vector<edm4hep::TrackerHit>
       auto model = std::make_shared<GaussianTrackModel>();
       model->seedCovariance.ResizeTo(predictedCov.front());
       model->seedCovariance = predictedCov.front();
+      if (result.beamSpot) {
+        const auto& beam=*result.beamSpot;
+        model->seedCovariance=beam.predicted.covariance;
+        model->hits.push_back(beam.observation);
+        model->transitions.push_back({beam.transport,beam.noise,
+            stateDifference(beam.predicted.mean,beam.filtered.mean)});
+      }
       for (std::size_t i = 0; i < nodeHits.size(); ++i) {
-        const int hit = nodeHits[i];
         auto hitModel = nodeObservation(i);
         model->hits.push_back(std::move(hitModel));
         if (i) model->transitions.push_back({transports[i - 1], noises[i - 1],
@@ -611,197 +536,6 @@ FitResult BreakpointFitter::fitPersistent(const std::vector<edm4hep::TrackerHit>
       result.gaussianModelError = error.what();
     }
   }
-  return result;
-}
-
-FitResult
-BreakpointFitter::fitDiffuseRTS(const std::vector<edm4hep::TrackerHit> &hits,
-                                const FitSettings &settings) const {
-  if (settings.intervals.size() != 1 || hits.size() < 3)
-    throw std::invalid_argument(
-        "DiffuseAugmentedRTS requires exactly one selected interval");
-  const int interval = settings.intervals.front();
-  if (interval < 0 || interval + 1 >= static_cast<int>(hits.size()))
-    throw std::invalid_argument("DiffuseAugmentedRTS interval outside track");
-  FitResult result;
-  result.freeLossParameterCount = 1;
-  const auto seed = m_adapter.seed(hits, settings.seedScale);
-  result.predicted.push_back(seed.predicted);
-  result.filtered.push_back(seed.filtered);
-  result.localChi2.push_back(seed.chi2);
-  result.chi2 = seed.chi2;
-  result.measurementDimensions = seed.dimension;
-  std::vector<TMatrixD> predictedMean{seed.predicted.mean},
-      predictedCov{seed.predicted.covariance};
-  std::vector<TMatrixD> filteredMean{seed.filtered.mean},
-      filteredCov{seed.filtered.covariance};
-  std::vector<TMatrixD> predictedDiffuse, filteredDiffuse, transports, noises;
-  TMatrixD zero5(5, 1);
-  zero5.Zero();
-  predictedDiffuse.push_back(zero5);
-  filteredDiffuse.push_back(zero5);
-  LossTrackState live;
-  TMatrixD liveDirection(6, 1);
-  liveDirection.Zero();
-  double firstHitB = 0, firstHitVariance = 0;
-
-  for (int i = 0; i + 1 < static_cast<int>(hits.size()); ++i) {
-    const char *stage = "prefix";
-    try {
-      if (i < interval) {
-        const auto step =
-            m_adapter.advance(result.filtered.back(), hits[i], hits[i + 1]);
-        result.predicted.push_back(step.predicted);
-        result.filtered.push_back(step.filtered);
-        result.localChi2.push_back(step.chi2);
-        result.chi2 += step.chi2;
-        result.measurementDimensions += step.dimension;
-        predictedMean.push_back(step.predicted.mean);
-        predictedCov.push_back(step.predicted.covariance);
-        filteredMean.push_back(step.filtered.mean);
-        filteredCov.push_back(step.filtered.covariance);
-        predictedDiffuse.push_back(zero5);
-        filteredDiffuse.push_back(zero5);
-        transports.push_back(step.transport);
-        noises.push_back(step.noise);
-        continue;
-      }
-      const bool birth = i == interval;
-      if (birth) {
-        // The finite variance 1 is ONLY a decomposition reference for P*.
-        // e_b carries the genuinely unbounded direction and is never replaced
-        // with a huge finite SigmaLogLoss.
-        live = LossTrackState::introduce(result.filtered.back(), 0., 1.);
-        liveDirection.Zero();
-        liveDirection(5, 0) = 1.;
-      }
-      LossMeasurementStep step;
-      TMatrixD targetDirection(6, 1);
-      targetDirection.Zero();
-      if (birth || liveDirection(5, 0) != 0.) {
-        // Native propagation owns geometry and process noise. Before the first
-        // informative hit, only the scalar Kalman measurement update is
-        // diffuse.
-        stage = "diffuse prediction";
-        step = m_adapter.predictPersistent(live, hits[i], hits[i + 1], birth);
-        targetDirection = step.transport * liveDirection;
-        auto model =
-            m_adapter.gaussianHitModel(hits[i + 1], step.predicted.track());
-        TMatrixD derivative(model.derivative.GetNrows(), 6);
-        derivative.Zero();
-        for (int row = 0; row < derivative.GetNrows(); ++row)
-          for (int col = 0; col < 5; ++col)
-            derivative(row, col) = model.derivative(row, col);
-        DiffuseLossState diffuse;
-        diffuse.mean = step.predicted.mean;
-        diffuse.finiteCovariance = step.predicted.covariance;
-        diffuse.diffuseDirection = targetDirection;
-        stage = "diffuse measurement";
-        const auto score =
-            updateDiffuseHit(diffuse, derivative, model.noise, model.residual);
-        step.filtered = step.predicted;
-        step.filtered.mean = diffuse.mean;
-        step.filtered.covariance = diffuse.finiteCovariance;
-        liveDirection = diffuse.diffuseDirection;
-        step.chi2 = score.finiteChi2;
-        step.dimension = derivative.GetNrows();
-      } else {
-        stage = "finite 6D measurement";
-        step = m_adapter.advancePersistent(live, hits[i], hits[i + 1], false);
-        liveDirection.Zero();
-      }
-      live = step.filtered;
-      result.predicted.push_back(step.predicted.track());
-      result.filtered.push_back(step.filtered.track());
-      result.localChi2.push_back(step.chi2);
-      result.chi2 += step.chi2;
-      result.measurementDimensions += step.dimension;
-      predictedMean.push_back(step.predicted.mean);
-      predictedCov.push_back(step.predicted.covariance);
-      filteredMean.push_back(step.filtered.mean);
-      filteredCov.push_back(step.filtered.covariance);
-      predictedDiffuse.push_back(targetDirection);
-      filteredDiffuse.push_back(liveDirection);
-      result.persistentHits.push_back(i + 1);
-      result.persistentPredicted.push_back(step.predicted);
-      result.persistentFiltered.push_back(step.filtered);
-      result.persistentPredictedDiffuse.push_back(targetDirection(5, 0) != 0.);
-      result.persistentFilteredDiffuse.push_back(liveDirection(5, 0) != 0.);
-      result.persistentTransport.push_back(step.transport);
-      result.persistentNoise.push_back(step.noise);
-      if (birth) {
-        TMatrixD rectangular(6, 5);
-        for (int row = 0; row < 6; ++row)
-          for (int col = 0; col < 5; ++col)
-            rectangular(row, col) = step.transport(row, col);
-        transports.push_back(rectangular);
-        firstHitB = step.filtered.mean(5, 0);
-        firstHitVariance = step.filtered.covariance(5, 5);
-      } else
-        transports.push_back(step.transport);
-      // P* at birth includes the arbitrary unit reference variance of b;
-      // retain it here so the Joseph RTS form closes the finite covariance.
-      noises.push_back(
-          birth ? TMatrixD(step.noise +
-                           targetDirection * transpose(targetDirection))
-                : step.noise);
-    } catch (const std::exception &error) {
-      throw std::runtime_error("Diffuse interval " + std::to_string(interval) +
-                               " transition " + std::to_string(i) + " " +
-                               stage + ": " + error.what());
-    }
-  }
-  if ((liveDirection * transpose(liveDirection))(5, 5) > 0.)
-    throw std::runtime_error(
-        "Diffuse loss is unidentifiable from downstream hits");
-
-  auto smoothedMean = filteredMean;
-  auto smoothedCov = filteredCov;
-  for (int i = static_cast<int>(hits.size()) - 2; i >= 0; --i) {
-    try {
-      const auto &map = transports[i];
-      const TMatrixD gain =
-          diffuseRtsGain(filteredCov[i], filteredDiffuse[i], map,
-                         predictedCov[i + 1], predictedDiffuse[i + 1]);
-      smoothedMean[i] =
-          filteredMean[i] +
-          gain * stateDifference(smoothedMean[i + 1], predictedMean[i + 1]);
-      smoothedCov[i] = diffuseRtsCovariance(filteredCov[i], gain, map,
-                                            noises[i], smoothedCov[i + 1]);
-    } catch (const std::exception &error) {
-      throw std::runtime_error("Diffuse RTS hit " + std::to_string(i) + ": " +
-                               error.what());
-    }
-  }
-  for (std::size_t i = 0; i < hits.size(); ++i) {
-    TrackState track = result.filtered[i];
-    for (int row = 0; row < 5; ++row) {
-      track.mean(row, 0) = smoothedMean[i](row, 0);
-      for (int col = 0; col < 5; ++col)
-        track.covariance(row, col) = smoothedCov[i](row, col);
-    }
-    result.smoothed.push_back(track);
-    if (static_cast<int>(i) > interval) {
-      LossTrackState joint;
-      joint.pivot = track.pivot;
-      joint.mean = smoothedMean[i];
-      joint.covariance = smoothedCov[i];
-      result.persistentSmoothed.push_back(joint);
-    }
-  }
-  const int first = interval + 1;
-  result.breakpoints.push_back({interval, 0., smoothedMean[first](5, 0),
-                                smoothedCov[first](5, 5), firstHitB,
-                                firstHitVariance, 0.});
-  result.endpoint = result.smoothed;
-  result.ip = m_adapter.propagateToIP(result.endpoint.front(), hits.front());
-  // A flat-prior rank-one filter has no normalized absolute NLL on b.
-  // Its finite innovation chi2 omits the diffuse-consuming scalar; do not
-  // compare that number with the Gaussian-prior ordinary chi2/NLL.
-  result.smoothedChi2Status = 0;
-  result.smoothedChi2Error =
-      "Absolute score undefined for flat diffuse b prior";
-  result.smoothedTotalChi2 = std::numeric_limits<double>::quiet_NaN();
   return result;
 }
 
@@ -853,8 +587,7 @@ void BreakpointFitter::scoreSmoothed(const std::vector<edm4hep::TrackerHit>& hit
         const TMatrixD u=inverseCovariance(predictedCovs[node])*delta;
         // At the RTS mean, w=Q*u, hence w^T Q^+ w = u^T Q u.
         // This exact conditional identity avoids inverting singular MS noise
-        // or adding artificial noise to the static loss coordinate. Birth Q
-        // contains its independent prior ONCE, also for rectangular 5->6 edges.
+        // or adding noise to the deterministic material jump.
         const double penalty=(transpose(u)*noises[node-1]*u)(0,0);
         if (!std::isfinite(penalty) || penalty < -1.e-8)
           throw std::runtime_error("Invalid smoothed process penalty");

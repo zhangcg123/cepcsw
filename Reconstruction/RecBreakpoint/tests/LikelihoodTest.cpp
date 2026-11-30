@@ -161,6 +161,12 @@ int main() {
     if (std::abs(smoothedPenalty-result.quadratic) > 1.e-10 ||
         std::abs(forwardPenalty-result.quadratic) > 1.e-10)
       throw std::runtime_error("Forward / full smoothed / marginal quadratic mismatch");
+    const auto conditional=breakpoint::conditionalLikelihood(model);
+    if (std::abs(conditional.logDeterminant-result.logDeterminant)>1.e-10 ||
+        std::abs(conditional.quadratic-smoothedPenalty)>1.e-10 ||
+        std::abs(conditional.nll2-expected)>1.e-10 || conditional.latentDimensions!=result.latentDimensions ||
+        conditional.measurementDimensions!=result.measurementDimensions)
+      throw std::runtime_error("Sequential square-root conditional likelihood disagrees with dense covariance");
     const auto smoothed = breakpoint::evaluateSmoothedTrackLikelihood(model, smoothedPenalty);
     if (smoothed.quadratic != smoothedPenalty || smoothed.logDeterminant != result.logDeterminant ||
         smoothed.measurementDimensions != 6 || smoothed.latentDimensions != result.latentDimensions ||
@@ -185,6 +191,16 @@ int main() {
     std::cout << "Q=" << noise << ": forward, full smoothed and marginal quadratics agree\n";
     std::cout << "Q=" << noise << ": independent dense reference passed\n";
   }
+  breakpoint::GaussianTrackModel fixedSeed;
+  fixedSeed.seedCovariance.ResizeTo(5,5);
+  fixedSeed.seedCovariance.Zero();
+  TMatrixD h(1,5),v(1,1),r(1,1);
+  h(0,0)=1.; v(0,0)=2.; r(0,0)=3.;
+  fixedSeed.hits.push_back({h,v,r});
+  const auto fixedScore=breakpoint::conditionalLikelihood(fixedSeed);
+  if (fixedScore.latentDimensions!=0 || std::abs(fixedScore.quadratic-4.5)>1.e-12 ||
+      std::abs(fixedScore.nll2-breakpoint::evaluateTrackLikelihood(fixedSeed).nll2)>1.e-12)
+    throw std::runtime_error("Conditional score for a deterministic seed disagrees with dense covariance");
   try {
     breakpoint::evaluateTrackLikelihood({});
     throw std::logic_error("Empty Gaussian model was accepted");

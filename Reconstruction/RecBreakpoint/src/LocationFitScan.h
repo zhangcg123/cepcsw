@@ -66,7 +66,7 @@ struct LocationFitScan {
   // Fixed strides per (point,setup): 5 helix parameters, 21 EDM covariances, 3 reference coordinates.
   std::vector<double> ipParameters, ipCovariance, ipReferencePoint, ipTime;
   std::vector<int> ipLocation;
-  std::vector<double> priorCenter, fittedLoss, fittedVariance;
+  std::vector<double> sMm, priorCenter, fittedLoss, fittedVariance;
   std::vector<std::string> error;
 
   void reset() { *this=LocationFitScan{}; }

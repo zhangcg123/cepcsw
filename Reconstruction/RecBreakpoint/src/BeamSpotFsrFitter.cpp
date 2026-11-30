@@ -1,5 +1,6 @@
 #include "BeamSpotFsrFitter.h"
 #include "BreakpointFitter.h"
+#include "MaterialKickPath.h"
 #include "ChargedEnergyMeasurement.h"
 #include "NeutralEnergyMeasurement.h"
 #include "DelayedNeutralConditioning.h"
@@ -112,7 +113,7 @@ ElectronFsrP4 electronAndFsrP4(const TrackState& electron,double energy,const TM
 }
 
 FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit>& hits,
-                                         const FitSettings& settings) const {
+                                         const FitSettings& settings,double sMm,double b) const {
   if (!settings.chargedEcalEnergy || !settings.beamSpot)
     throw std::invalid_argument("FSR requires ECAL and beam boundary; 000/100 are undetermined");
   if (settings.intervals.size()>1)
@@ -122,7 +123,7 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
   auto core=settings;core.beamSpotFsrLoss=false;core.captureFsrTrajectory=true;
   core.captureGaussianModel=true;core.chargedEcalEnergy.reset();core.neutralEcalEnergy.reset();
   core.resolvedEcalSum=false;core.delayedNeutral=false;
-  auto result=fit(hits,core,false).rts;
+  auto result=std::isfinite(sMm) ? fitConditional(hits,core,sMm,b,false).rts : fit(hits,core,false).rts;
   auto diagnostic=std::make_shared<BeamSpotFsrResult>();
   auto baseScore=evaluateFitLikelihood(result);
   auto means=result.fsrMeans,covs=result.fsrCovariances,gains=result.fsrGains;
@@ -133,24 +134,15 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
   const TMatrixD beamGain=beam.filtered.covariance*transpose(beam.transport)*inverseCovariance(beam.firstHitPredicted.covariance);
   means.insert(means.begin(),beam.smoothed.mean);covs.insert(covs.begin(),beam.smoothed.covariance);
   gains.insert(gains.begin(),beamGain);nodes.insert(nodes.begin(),-3);
-  LossTrackState terminal;
-  TMatrixD transport,noise;
-  if (core.intervals.empty()) {
-    const auto step=m_adapter.predictCalorimeter(result.smoothed.back(),hits.back());
-    terminal.mean.ResizeTo(step.predicted.mean);terminal.mean=step.predicted.mean;
-    terminal.covariance.ResizeTo(step.predicted.covariance);terminal.covariance=step.predicted.covariance;
-    terminal.pivot=step.predicted.pivot;transport.ResizeTo(step.transport);transport=step.transport;
-    noise.ResizeTo(step.noise);noise=step.noise;
-  } else {
-    const auto step=m_adapter.predictCalorimeter(result.persistentSmoothed.back(),hits.back());
-    terminal=step.predicted;transport.ResizeTo(step.transport);transport=step.transport;
-    noise.ResizeTo(step.noise);noise=step.noise;
-  }
+  const auto step=m_adapter.predictCalorimeter(result.smoothed.back(),hits.back());
+  auto terminal=step.predicted;
+  const auto& transport=step.transport;
   const TMatrixD terminalGain=covs.back()*transpose(transport)*inverseCovariance(terminal.covariance);
   gains.push_back(terminalGain);means.push_back(terminal.mean);covs.push_back(terminal.covariance);nodes.push_back(-2);
   const int d=terminal.mean.GetNrows(),m=settings.neutralEcalEnergy ? 2 : 1;
   const bool separate=m==2;
-  auto projection=chargedEnergyProjection(terminal,separate ? ChargedEnergyMode::ElectronOnly : settings.chargedEcalEnergyMode);
+  const auto mode=separate ? ChargedEnergyMode::ElectronOnly : settings.chargedEcalEnergyMode;
+  auto projection=fixedEnergyProjection(terminal,b,false,mode);
   TMatrixD h(m,d),r(m,1),v(m,m);h.Zero();v.Zero();
   for(int j=0;j<d;++j)h(0,j)=projection.derivative(0,j);
   r(0,0)=settings.chargedEcalEnergy->first-projection.energy;
@@ -158,8 +150,8 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
   std::vector<double> prediction{projection.energy};
   if(separate) {
     double energy=0;
-    if(d==6) {
-      const auto neutral=neutralEnergyProjection(terminal);energy=neutral.energy;
+    if(std::isfinite(sMm)) {
+      const auto neutral=fixedEnergyProjection(terminal,b,true,mode);energy=neutral.energy;
       for(int j=0;j<d;++j)h(1,j)=neutral.derivative(0,j);
     }
     prediction.push_back(energy);r(1,0)=settings.neutralEcalEnergy->first-energy;
@@ -189,30 +181,23 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
   diagnostic->post=toEDM(post,m_adapter.bz(),edm4hep::TrackState::AtIP);
   for(int i=0;i<6;++i)for(int j=0;j<6;++j)diagnostic->jointIpEnergyCovariance.push_back(joint(i,j));
   terminal.mean=means.back();terminal.covariance=covs.back();
-  const auto finalCharged=chargedEnergyProjection(terminal,separate ? ChargedEnergyMode::ElectronOnly : settings.chargedEcalEnergyMode);
+  const auto finalCharged=fixedEnergyProjection(terminal,b,false,mode);
   diagnostic->nonlinearClosure=std::abs(finalCharged.energy-prediction[0]-(h*displacement)(0,0));
-  if(separate && d==6)diagnostic->nonlinearClosure=std::max(diagnostic->nonlinearClosure,std::abs(neutralEnergyProjection(terminal).energy-prediction[1]-(h*displacement)(1,0)));
+  if(separate && std::isfinite(sMm))diagnostic->nonlinearClosure=std::max(diagnostic->nonlinearClosure,std::abs(fixedEnergyProjection(terminal,b,true,mode).energy-prediction[1]-(h*displacement)(1,0)));
   if(diagnostic->nonlinearClosure>std::max(.005,1.e-4*settings.chargedEcalEnergy->first))
     throw std::runtime_error("FSR affine/full-energy closure failed");
   for(std::size_t i=0;i<nodes.size();++i)if(nodes[i]>=0) {
     auto& state=result.smoothed.at(nodes[i]);for(int j=0;j<5;++j)state.mean(j,0)=means[i](j,0);
     for(int a=0;a<5;++a)for(int b=0;b<5;++b)state.covariance(a,b)=covs[i](a,b);
-    if(means[i].GetNrows()==6) {
-      const int position=nodes[i]-core.intervals.front()-1;
-      auto& persistent=result.persistentSmoothed.at(position);persistent.mean=means[i];persistent.covariance=covs[i];
-    }
   }
-  if(!result.breakpoints.empty()) {
-    result.breakpoints.front().fittedLogLoss=means.back()(5,0);
-    result.breakpoints.front().fittedVariance=covs.back()(5,5);
-  }
-  if(!core.intervals.empty()) {
-    const auto momentum=[](const TMatrixD& state) {return std::hypot(1.,state(4,0))/std::abs(state(2,0));};
-    const double before=momentum(result.smoothed.at(core.intervals.front()).mean);
-    const double after=momentum(result.persistentSmoothed.front().mean);
-    diagnostic->materialClosure=std::abs(before-after*std::exp(result.breakpoints.front().fittedLogLoss));
-    if(diagnostic->materialClosure>std::max(.01,1.e-4*before))
-      throw std::runtime_error("FSR material-loss nonlinear closure failed");
+  if (std::isfinite(sMm)) {
+    const auto& incoming=result.smoothed.at(core.intervals.front());
+    TMatrixD f(5,5);
+    const auto after=m_adapter.displacedKick(incoming,b,MaterialKickPath(hits).offset(sMm),f);
+    const auto momentum=[](const TrackState& state) {
+      return std::hypot(1.,state.mean(4,0))/std::abs(state.mean(2,0));
+    };
+    diagnostic->materialClosure=std::abs(momentum(incoming)-momentum(after)*std::exp(b));
   }
   result.endpoint=result.smoothed;result.ip=diagnostic->post;
   beam.smoothed=post;beam.smoothedDrho=post.mean(0,0);

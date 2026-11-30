@@ -7,9 +7,11 @@ import os
 
 # Reject retired steering before loading Gaudi or opening any input/output.
 if "BP_LOSS_PRIOR_MODE" in os.environ:
-    raise ValueError("BP_LOSS_PRIOR_MODE/LossPriorMode was removed; ordinary breakpoint fits use a Gaussian loss prior")
-if os.environ.get("BP_LOSS_STATE_MODE", "Persistent6D") != "Persistent6D":
-    raise ValueError("BP_LOSS_STATE_MODE only accepts Persistent6D; LocalMarginal was removed")
+    raise ValueError("BP_LOSS_PRIOR_MODE/LossPriorMode was removed; material fits condition on physical kick parameters")
+if os.environ.get("BP_LOSS_STATE_MODE", "SingleKick7D") != "SingleKick7D":
+    raise ValueError("BP_LOSS_STATE_MODE only accepts SingleKick7D; LocalMarginal was removed and Persistent6D is retired")
+if os.environ.get("BP_KICK_SOLVER", "FixedSite") not in ("FixedSite", "DiscreteScan", "ContinuousSimplex", "Iterated7D"):
+    raise ValueError("Invalid BP_KICK_SOLVER")
 for _retired in ("BP_ABSOLUTE_NEUTRAL_RTS", "BP_ABSOLUTE_NEUTRAL_DIFFUSE_REFERENCE",
                  "BP_ABSOLUTE_NEUTRAL_REFERENCE_SOURCE", "BP_ECAL_LOSS_REFERENCE_MODE",
                  "BP_FREE_LOSS_ECAL"):
@@ -142,17 +144,12 @@ if "LocationScanSetups" in fit.getDefaultProperties():
     fit.LocationScanSetups = location_scan_setups
 elif location_scan_setups:
     raise ValueError("LocationScanSetups requires the updated RecBreakpoint runtime")
-# b = log(p_before/p_after). Fractional loss is 1-exp(-b).
-# MeanLogLoss is the center of the Gaussian prior on b at each selected edge.
-# The default 0 represents the no-loss hypothesis; hits may update b.
-# This first implementation uses one linearized Gaussian at each selected edge.
+# FixedSite uses the Truth/Manual location. Other solvers locate the material
+# kick from reconstructed hits and fit its physical log momentum loss.
+fit.KickSolver = os.environ.get("BP_KICK_SOLVER", "FixedSite")
+# FixedSite ordinary and truth controls evaluate an exact physical b.
 fit.MeanLogLoss = float(os.environ.get("BP_MEAN_LOG_LOSS", "0.0"))
-# SigmaLogLoss is the standard deviation OF b, not log(sigma) and not the
-# energy error itself. The prior variance used by the fitter is SigmaLogLoss**2.
-# Batch value is set in subbreakpointjobs.sh and frozen into the generated card.
-# The fallback below is for direct standalone use, without the submission script.
-# This SAME prior sigma is used by ordinary, free-loss and truth-centred fits.
-# Minuit varies the free-loss prior center; each trial/final refit retains sigma.
+# Retained solely to read the numerical steering on frozen cards.
 fit.SigmaLogLoss = float(os.environ.get("BP_SIGMA_LOG_LOSS", "0.001"))
 fit.SeedScale = 1.0
 # Scale the full copied first-forward endpoint covariance for BackwardFilter
@@ -172,19 +169,9 @@ fit.SeedHitSelection = os.environ.get("BP_SEED_HIT_SELECTION", "FirstMiddleLast"
 # Reject the retired environment control rather than silently ignoring it.
 if "BP_BACKWARD_MODE" in os.environ:
     raise ValueError("BP_BACKWARD_MODE/BackwardMode was removed; use the three backward-filter switches")
-# Compatibility property for previously generated cards; only Persistent6D
-# remains supported. The backward continuation retains its local-joint fit.
-fit.LossStateMode = "Persistent6D"
-# Independent exact-diffuse augmented 6D KF/RTS experiment (compiled/card on).
-# Off or NoReference; the diffuse output then copies ordinary RTS.
-# At the one selected interval, b=log(p_before/p_after) starts with no finite
-# Gaussian prior. Downstream hits identify b; SigmaLogLoss is NOT used here.
-# 0: disabled ordinary-RTS copy; 1: no-interval ordinary copy;
-# 2: diffuse fitted; -1: underidentified/failed input-KF copy.
-# Negative fitted b is retained as a diagnostic, not silently clipped to 0.
-# Its finite innovation chi2 excludes the diffuse-consuming coordinate; it is
-# NOT an absolute likelihood comparable with Gaussian-prior fits.
-fit.DiffuseAugmentedRTS = os.environ.get("BP_DIFFUSE_AUGMENTED_RTS", "1") == "1"
+fit.LossStateMode = "SingleKick7D"
+# The rank-one diffuse 6D prior is retired. Enabling it is an error.
+fit.DiffuseAugmentedRTS = os.environ.get("BP_DIFFUSE_AUGMENTED_RTS", "0") == "1"
 # Angular half-windows: theta +/-25 mrad (50 mrad total), phi +/-200 mrad.
 fit.NeutralLossThetaWindowMrad = float(os.environ.get("BP_NEUTRAL_THETA_MRAD", "25"))
 fit.NeutralLossPhiWindowMrad = float(os.environ.get("BP_NEUTRAL_PHI_MRAD", "200"))
@@ -192,25 +179,8 @@ fit.NeutralLossPhiWindowMrad = float(os.environ.get("BP_NEUTRAL_PHI_MRAD", "200"
 # variances are added. These are provisional resolution assumptions.
 fit.NeutralLossStochasticError = float(os.environ.get("BP_NEUTRAL_STOCHASTIC", "0.011"))
 fit.NeutralLossConstantError = float(os.environ.get("BP_NEUTRAL_CONSTANT", "0.004"))
-# The ordinary fit uses the MeanLogLoss/SigmaLogLoss Gaussian prior;
-# the separate diffuse output above does not.
-# The optional Minuit pair below optimizes the prior center with the SAME sigma;
-# it remains separate from the ordinary fit and the truth-centred pair.
-# Optional outer prior-center fit: normalized full-track likelihood, not chi2 alone.
-# Ordinary RTS is always retained. True adds optimized results in
-# the FreeLoss RTS/backward collections on one selected interval, using
-# Persistent6D for every trial/refit;
-# their covariances include the loss posterior variance and correlations.
-# Minuit's error on the chosen prior center is NOT another SigmaLogLoss.
-# False copies ordinary RTS and, only if enabled, its backward result into
-# the corresponding extra outputs, without another fit.
-# Empty lists copy ordinary results. Manual multiple intervals
-# or failed optimization copy the INPUT CompleteTracks KF into both free outputs.
-# Success requires a converged, valid Minuit minimum (not just a finite scan).
-# free_loss_result_status: 0 absent, 1 ordinary copy, 2 optimized pair, 3 KF fallback.
-# KF fallback has IP parameters/covariance and free_loss_kf_chi2; unavailable
-# per-hit refit diagnostics remain empty/NaN. Ordinary/truth pairs stay separate.
-# Maintained standalone/batch card default is ON; set BP_FREE_LOSS_FIT=0 to disable.
+# FreeLossFit optimizes actual b at the selected site with FixedSite.
+# A floating-location solver always optimizes both physical parameters.
 fit.FreeLossFit = os.environ.get("BP_FREE_LOSS_FIT", "1") == "1"
 # FSR families for 110/111 plus independent no-material fsr_only_110_* (H_F).
 # 000/100 keep FSR undetermined; this switch controls H_F too.
@@ -287,7 +257,7 @@ if "BP_RESOLVED_ECAL_ENERGY_MODE" in os.environ:
 fit.ExperimentalDelayedNeutral = os.environ.get("BP_EXPERIMENTAL_DELAYED_NEUTRAL", "0") == "1"
 fit.ChargedEcalStochasticError = float(os.environ.get("BP_CHARGED_ECAL_STOCHASTIC", "0.011"))
 fit.ChargedEcalConstantError = float(os.environ.get("BP_CHARGED_ECAL_CONSTANT", "0.004"))
-fit.FreeLossMaxLogLoss = float(os.environ.get("BP_FREE_LOSS_MAX_LOG_LOSS", "1.0"))  # bounds prior center, not fitted b
+fit.FreeLossMaxLogLoss = float(os.environ.get("BP_FREE_LOSS_MAX_LOG_LOSS", "1.0"))  # upper bound on the physical b
 fit.FreeLossMaxCallsPerStart = int(os.environ.get("BP_FREE_LOSS_MAX_CALLS", "180"))
 fit.FreeLossTolerance = float(os.environ.get("BP_FREE_LOSS_TOLERANCE", "0.001"))
 # Separate beam-only ordinary/free-loss RTS families; original endpoints unchanged.
@@ -305,20 +275,8 @@ fit.BeamSpotX = float(os.environ.get("BP_BEAM_SPOT_X", "0.0"))  # mm
 fit.BeamSpotY = float(os.environ.get("BP_BEAM_SPOT_Y", "0.0"))  # mm
 fit.BeamSpotSigmaX = float(os.environ.get("BP_BEAM_SPOT_SIGMA_X", "0.0145"))  # mm
 fit.BeamSpotSigmaY = float(os.environ.get("BP_BEAM_SPOT_SIGMA_Y", "3.6e-5"))  # mm
-# HOW MUCH, for the extra pair only: True (default) sets the b PRIOR CENTERS
-# to layer-owned G4 values at the SAME selected breakpoints. SigmaLogLoss is the SAME
-# as in the ordinary fit; hits can still update b and its posterior variance.
-# Both pairs use the same one-pass fitting code.
-# It neither changes the interval selection nor corrects unselected intervals.
-# Example: Manual=[5], actual eBrem only in interval 7 -> prior center at 5 is
-# b=0 (z=1), but the fitted b may move. Interval 7 is not added automatically.
-# Primary RTS and enabled backward use MeanLogLoss/SigmaLogLoss. FreeLossFit changes
-# only the additional FreeLoss pair. The truth pair STILL uses the configured
-# positive sigma and truth prior center, not Minuit or a fixed-loss oracle.
-# FreeLossFit uses that same sigma but an optimized prior center instead.
-# False, or an empty effective interval list: save an ordinary RTS copy and
-# only the separately enabled backward copy. Truth selection still reads truth.
-# The truth-prior pair changes only the loss-prior center.
+# The truth control fixes physical b at the layer-owned Geant4 loss.
+# It runs independently after reconstructed-location families.
 fit.TruthOverride = os.environ.get("BP_TRUTH_OVERRIDE", "1") == "1"
 # Repeated relinearization was retired; enabled endpoints use one pass.
 for retired in ("BP_MAX_ITERATIONS", "BP_ITERATION_TOLERANCE"):
@@ -361,11 +319,22 @@ if fit.ChargedEcalMeasurement:
     _charged_source = str(fit.ChargedEcalInputClusters)
     if _charged_source and _charged_source not in reader.collections:
         reader.collections.append(_charged_source)
-if fit.IntervalSelectionMode in ("Truth", "HitScanAll") or (fit.TruthOverride and fit.BreakpointIntervals):
+if fit.IntervalSelectionMode in ("Truth", "HitScanAll") or (fit.TruthOverride and (fit.KickSolver != "FixedSite" or fit.BreakpointIntervals)):
     reader.collections += [
         "VXDTrackerHitAssociation", "ITKBarrelTrackerHitAssociation", "ITKEndcapTrackerHitAssociation",
         "TPCTrackerHitAss", "OTKBarrelTrackerHitAssociation", "OTKEndcapTrackerHitAssociation",
     ]
+
+# Floating-location reconstruction does not require simulated hits or truth labels.
+if fit.KickSolver != "FixedSite" and not globals().get("_in_memory_chain", False):
+    _optional_truth = {"MCParticle", "CompleteTracksParticleAssociation", "GsfG4BremsPhotons",
+                       "GsfG4BremsPhotonSteps", "GsfG4MaterialSteps", "GsfSimTrackerHitG4StepLinks",
+                       "VXDCollection", "ITKBarrelCollection", "ITKEndcapCollection",
+                       "TPCCollection", "OTKBarrelCollection", "OTKEndcapCollection",
+                       "VXDTrackerHitAssociation", "ITKBarrelTrackerHitAssociation", "ITKEndcapTrackerHitAssociation",
+                       "TPCTrackerHitAss", "OTKBarrelTrackerHitAssociation", "OTKEndcapTrackerHitAssociation"}
+    reader.collections = [name for name in reader.collections
+                          if name not in _optional_truth or name in _truth_branches]
 
 # The flat tuple is written by RecBreakpoint. To persist the event collections:
 # from Configurables import PodioOutput

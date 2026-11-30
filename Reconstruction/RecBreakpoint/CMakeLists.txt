@@ -22,7 +22,7 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     SOURCES src/RecBreakpoint.cpp src/TrackState.cpp src/KalmanAdapter.cpp
             src/RecBreakpointIdentification.cpp src/BaselineKFDiagnostics.cpp
             src/BreakpointFitter.cpp src/BeamSpotFsrFitter.cpp src/DiffuseLossState.cpp
-            src/FreeLossFitter.cpp src/FreeLossTuple.cpp src/FitPairTuple.cpp src/LocationFitScan.cpp
+            src/SevenDimensionalFit.cpp src/FreeLossFitter.cpp src/FreeLossTuple.cpp src/FitPairTuple.cpp src/LocationFitScan.cpp
             src/LocationScanTuple.cpp
             src/CaloStateTuple.cpp src/RecoAssociationTuple.cpp src/TruthElectronSelector.cpp
             src/PhotonCaloProjection.cpp src/PhotonCaloTuple.cpp
@@ -63,6 +63,16 @@ if(BUILD_TESTING)
   target_link_libraries(RecBreakpointTransportTest PRIVATE RecBreakpointHelpers)
   add_test(NAME RecBreakpointTransport COMMAND RecBreakpointTransportTest)
   if(TARGET RecBreakpointLikelihood)
+    add_executable(RecBreakpointSevenDimensionalFitTest tests/SevenDimensionalFitTest.cpp)
+    target_compile_features(RecBreakpointSevenDimensionalFitTest PRIVATE cxx_std_17)
+    target_compile_options(RecBreakpointSevenDimensionalFitTest PRIVATE -UNDEBUG)
+    target_include_directories(RecBreakpointSevenDimensionalFitTest PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/include
+      ${PROJECT_SOURCE_DIR}/Service/TrackSystemSvc/include ${LCIO_INCLUDE_DIRS})
+    target_link_libraries(RecBreakpointSevenDimensionalFitTest PRIVATE
+      $<TARGET_FILE:RecBreakpoint> EDM4HEP::edm4hep ROOT::Matrix ${LCIO_LIBRARIES})
+    add_dependencies(RecBreakpointSevenDimensionalFitTest RecBreakpoint)
+    add_test(NAME RecBreakpointSevenDimensionalFit COMMAND RecBreakpointSevenDimensionalFitTest)
     foreach(fsr_test IN ITEMS FsrJoint FsrFamilyTuple)
       add_executable(RecBreakpoint${fsr_test}Test tests/${fsr_test}Test.cpp)
       target_compile_features(RecBreakpoint${fsr_test}Test PRIVATE cxx_std_17)

@@ -1,9 +1,12 @@
 # RecBreakpoint
 
-Experimental electron breakpoint Kalman refitter on branch `breakpoint`
-(renamed from `test_breakpoint`).
-Reads `CompleteTracks`. GSF/shared KF sources and maintained batch cards are
-unchanged. This is not a physics-validated replacement.
+The `breakpoint-7d` development branch fits a single material emission with
+five electron helix coordinates, physical log loss `b`, and location `s` in mm.
+The three reconstruction solvers share the normalized likelihood conditional
+on the same physical pair. The fixed-site truth/manual control, H₀ and Hꜰ
+remain available. See [the single-kick model, solver steering and tuple fields](docs/single-kick-7d.md)
+for this branch. Older descriptions of Persistent6D, loss-prior-center
+optimization and diffuse fits below document earlier code and existing files.
 
 For the separate baseline-KF dataset producer (no breakpoint or ECAL fit), see
 [interval-identification tuple](docs/interval-identification-tuple.md) and

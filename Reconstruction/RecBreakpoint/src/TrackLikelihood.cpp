@@ -128,6 +128,55 @@ TrackLikelihoodResult normalizedLikelihood(const WhitenedModel& whitened,
 
 } // namespace
 
+TrackLikelihoodResult conditionalLikelihood(const GaussianTrackModel& model) {
+  if (model.hits.empty() || model.transitions.size()+1!=model.hits.size())
+    throw std::invalid_argument("Incomplete conditional trajectory");
+  const Matrix seed=supportedCovarianceRoot(toEigen(model.seedCovariance));
+  const int d=seed.rows();
+  Matrix root=Matrix::Zero(d,d);
+  root.leftCols(seed.cols())=seed;
+  Vector mean=Vector::Zero(d);
+  TrackLikelihoodResult result;
+  result.latentDimensions=seed.cols();
+  for (std::size_t i=0;i<model.hits.size();++i) {
+    if (i) {
+      const auto& edge=model.transitions[i-1];
+      const Matrix f=toEigen(edge.transport);
+      const Matrix q=supportedCovarianceRoot(toEigen(edge.noise));
+      mean=f*(mean+toEigen(edge.sourceShift));
+      Matrix next(d,root.cols()+q.cols());
+      next.leftCols(root.cols())=f*root;
+      next.rightCols(q.cols())=q;
+      root=std::move(next);
+      result.latentDimensions+=q.cols();
+    }
+    const auto& observation=model.hits[i];
+    const Matrix h=toEigen(observation.derivative);
+    const int m=h.rows();
+    Eigen::LLT<Matrix> noise(toEigen(observation.noise));
+    if (noise.info()!=Eigen::Success || h.cols()!=d)
+      throw std::runtime_error("Invalid conditional observation covariance or dimension");
+    // Joint root of (measurement, state). Orthogonal elimination exposes
+    // both the innovation root and the remaining state root in one array.
+    Matrix array=Matrix::Zero(m+d,m+root.cols());
+    array.topLeftCorner(m,m)=noise.matrixL();
+    array.topRightCorner(m,root.cols())=h*root;
+    array.bottomRightCorner(d,root.cols())=root;
+    Eigen::HouseholderQR<Matrix> qr(array.transpose());
+    const Matrix lower=qr.matrixQR().topLeftCorner(m+d,m+d).triangularView<Eigen::Upper>().transpose();
+    const auto innovation=lower.topLeftCorner(m,m);
+    const Vector pull=innovation.triangularView<Eigen::Lower>().solve(toEigen(observation.residual)-h*mean);
+    result.quadratic+=pull.squaredNorm();
+    result.logDeterminant+=2.*innovation.diagonal().array().abs().log().sum();
+    result.measurementDimensions+=m;
+    mean+=lower.bottomLeftCorner(d,m)*pull;
+    root=lower.bottomRightCorner(d,d);
+  }
+  result.nll2=result.quadratic+result.logDeterminant+result.measurementDimensions*std::log(2.*std::acos(-1.));
+  if (!std::isfinite(result.nll2)) throw std::runtime_error("Nonfinite conditional likelihood");
+  return result;
+}
+
 TrackLikelihoodResult evaluateTrackLikelihood(const GaussianTrackModel& model) {
   const auto whitened = whitenModel(model);
   const Matrix upper = factorJointCovariance(whitened.response);

@@ -23,8 +23,6 @@ struct MeasurementStep {
   TMatrixD noise{5, 5};
   double chi2 = 0;
   int dimension = 0;
-  TMatrixD lossTargetCross{1, 5};
-  double covarianceClosure = 0;
 };
 struct MeasurementScore {
   double affine = 0;
@@ -51,17 +49,13 @@ public:
                                    const TrackState& reference) const;
   MeasurementStep advance(const TrackState& source, edm4hep::TrackerHit sourceHit,
                           edm4hep::TrackerHit targetHit) const;
-  /// Full 6D prediction and native 6D hit update. Apply the selected loss
-  /// mapping only at birth; coordinate 5 persists through downstream hits.
-  LossMeasurementStep advancePersistent(const LossTrackState& source,
-      edm4hep::TrackerHit sourceHit, edm4hep::TrackerHit targetHit, bool applyLoss) const;
-  /// Native geometry/material prediction without a hit update. Diffuse b uses
-  /// this same transition, then its own exact-rank-one update until identified.
-  LossMeasurementStep predictPersistent(const LossTrackState& source,
-      edm4hep::TrackerHit sourceHit, edm4hep::TrackerHit targetHit, bool applyLoss) const;
+  // Move along the incoming helix, change curvature at the emission point,
+  // then express the result again at the original pivot.
+  TrackState displacedKick(const TrackState& source, double b, double offsetMm,
+                           TMatrixD& jacobian, bool inverse=false) const;
   /// Propagate inward first, undo the selected upstream loss before its hit.
   MeasurementStep advanceBackward(const TrackState& source, edm4hep::TrackerHit sourceHit,
-      edm4hep::TrackerHit targetHit, bool breakpoint, double meanLoss, double sigmaLoss) const;
+      edm4hep::TrackerHit targetHit, bool breakpoint, double meanLoss, double offsetMm=0.) const;
   // One native, material-aware IP operation for every endpoint family.
   edm4hep::TrackState propagateToIP(const TrackState& state, edm4hep::TrackerHit hit) const;
   // The same native ECAL-face extrapolation used by CompleteTracks. It starts
@@ -73,8 +67,6 @@ public:
   /// Native detector transport with its F/Q retained for the terminal RTS edge.
   MeasurementStep predictCalorimeter(const TrackState& state,
                                     edm4hep::TrackerHit lastHit) const;
-  LossMeasurementStep predictCalorimeter(const LossTrackState& state,
-                                        edm4hep::TrackerHit lastHit) const;
   /// Independent, unbroken MarlinTrk fit and its native smoother. Diagnostic
   /// reference for the empty-breakpoint limit, with exactly the same seed/hits.
   edm4hep::TrackState referenceKF(const std::vector<edm4hep::TrackerHit>& hits, double scale,

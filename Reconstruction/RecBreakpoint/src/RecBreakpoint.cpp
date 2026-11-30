@@ -1,5 +1,6 @@
 #include "RecBreakpoint.h"
 #include "BreakpointFitter.h"
+#include "SevenDimensionalFit.h"
 #include "BreakpointTrackSystem.h"
 #include "TruthBHLossEventData.h"
 #include "DD4hep/Detector.h"
@@ -40,31 +41,9 @@ constexpr const char* constraintOutputProperties[] = {
   "OutputTracksChargedEcalRTS", "OutputTracksChargedEcalFreeLossRTS",
   "OutputTracksNeutralEcalRTS", "OutputTracksNeutralEcalFreeLossRTS"
 };
-// At the first hit after the breakpoint, the joint RTS state still carries
-// both the post-loss momentum and b=log(p_before/p_after). Keep their
-// covariance: treating b and momentum as independent misstates the error.
-std::pair<double, double> diffuseMomentumLoss(const breakpoint::LossTrackState& state) {
-  const double nan = std::numeric_limits<double>::quiet_NaN();
-  const double kappa = state.mean(2, 0);
-  const double tanLambda = state.mean(4, 0);
-  const double b = state.mean(5, 0);
-  if (!std::isfinite(kappa) || kappa == 0 || !std::isfinite(tanLambda) || !std::isfinite(b))
-    return {nan, nan};
-  const double after = std::hypot(1.0, tanLambda) / std::abs(kappa);
-  const double fraction = std::expm1(b);
-  const double loss = after * fraction;
-  const double gradient[] = {
-      -loss / kappa,
-      loss * tanLambda / (1.0 + tanLambda * tanLambda),
-      after * std::exp(b)};
-  constexpr int coordinate[] = {2, 4, 5};
-  double variance = 0;
-  for (int i = 0; i < 3; ++i)
-    for (int j = 0; j < 3; ++j)
-      variance += gradient[i] * state.covariance(coordinate[i], coordinate[j]) * gradient[j];
-  if (!std::isfinite(loss) || !std::isfinite(variance) || variance < -1.e-12)
-    return {loss, nan};
-  return {loss, std::sqrt(std::max(0.0, variance))};
+void assignFsrMaterial(breakpoint::FsrFamilyTuple& family, const breakpoint::FitResult& fit) {
+  family.kickSMm = fit.kickSMm;
+  family.materialB = fit.breakpoints.empty() ? 0. : fit.breakpoints.front().fittedLogLoss;
 }
 std::optional<edm4hep::TrackState> recordCalorimeterState(const breakpoint::FitResult& fit,
     const std::vector<edm4hep::TrackerHit>& hits,double bz,
@@ -120,7 +99,7 @@ RecBreakpoint::RecBreakpoint(const std::string& name, ISvcLocator* locator)
   declareProperty("OutputTracksFreeLossBackwardFilter", m_freeBackwardOutput, "Free-loss backward; ordinary copy when off, input KF copy on failure");
   declareProperty("OutputTracksTruthOverrideRTS", m_truthRTSOutput, "Oracle RTS, or ordinary RTS copy when disabled");
   declareProperty("OutputTracksDiffuseAugmentedRTS", m_diffuseRTSOutput,
-                  "Exact-diffuse augmented RTS; ordinary copy when disabled or no interval");
+                  "Ordinary RTS compatibility copy for the retired rank-one diffuse fit");
   declareProperty("OutputTracksTruthOverrideBackwardFilter", m_truthBackwardOutput, "Oracle backward filter, or ordinary copy when disabled");
   declareProperty("OutputStatus", m_status, "Per-input fit status");
   declareProperty("OutputIndex", m_outputIndex, "Per-input RTS index");
@@ -139,6 +118,7 @@ RecBreakpoint::~RecBreakpoint() = default;
 StatusCode RecBreakpoint::initialize() {
   if (Algorithm::initialize().isFailure()) return StatusCode::FAILURE;
   try {
+    breakpoint::parseKickSolver(m_kickSolver.value());
     breakpoint::parseSeedHitSelection(m_seedHitSelection.value());
     breakpoint::parseChargedEnergyMode(m_chargedEcalEnergyMode.value());
   } catch (const std::exception& exception) {
@@ -147,6 +127,15 @@ StatusCode RecBreakpoint::initialize() {
   }
   m_seedSelectionName = m_seedHitSelection.value();
   m_lossStateModeName = m_lossStateMode.value();
+  m_kickSolverName = m_kickSolver.value();
+  if (m_diffuseAugmentedRTS) {
+    error() << "DiffuseAugmentedRTS is retired in SingleKick7D; set it to false" << endmsg;
+    return StatusCode::FAILURE;
+  }
+  if (m_kickSolverName != "FixedSite" && (m_intervalSelection.value()=="HitScanAll" || !m_intervals.value().empty())) {
+    error() << "BreakpointIntervals and HitScanAll require KickSolver=FixedSite" << endmsg;
+    return StatusCode::FAILURE;
+  }
   m_intervalSelectionName = m_intervalSelection.value();
   m_recordEcalConstraintInput = m_ecalConstraintInput.value();
   if (m_recordEcalConstraintInput != "PreReclustering" && m_recordEcalConstraintInput != "FinalPFO") {
@@ -226,8 +215,8 @@ StatusCode RecBreakpoint::initialize() {
     error() << "BreakpointIntervals is a Manual-only list; clear it for Truth selection" << endmsg;
     return StatusCode::FAILURE;
   }
-  if (m_lossStateModeName != "Persistent6D" || m_intervals.value().size() > 1) {
-    error() << "LossStateMode only accepts Persistent6D (at most one breakpoint)."
+  if (m_lossStateModeName != "SingleKick7D" || m_intervals.value().size() > 1) {
+    error() << "LossStateMode only accepts SingleKick7D (one material kick)."
             << " TruthOverride is a separate switch." << endmsg;
     return StatusCode::FAILURE;
   }
@@ -314,6 +303,7 @@ StatusCode RecBreakpoint::initialize() {
   m_neutralPfoTuple.book(*m_neutralTree);
   m_preEcalTuple.book(*m_neutralTree);
   m_fsrPfoTuple.book(*m_neutralTree,"fsr_photon_",false);
+  m_neutralTree->Branch("brems_truth_available",&m_bremsTruthAvailable);
   m_neutralTree->Branch("fsr_truth_available",&m_fsrTruthAvailable);
   for (auto* tree : {m_tree, m_neutralTree}) {
     tree->Branch("production_electron_selection_status", &m_electronSelection.status);
@@ -474,6 +464,9 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("backward_fitted_log_loss_variance", &m_backwardLossVariance);
   m_tree->Branch("reference_backward_kf_pt", &m_backwardReferencePt);
   m_tree->Branch("reference_backward_kf_pt_error", &m_backwardReferencePtError);
+  m_tree->Branch("kick_solver", &m_kickSolverName);
+  m_tree->Branch("rts_kick_s_mm", &m_kickSMm);
+  m_tree->Branch("truth_override_rts_kick_s_mm", &m_truthKickSMm);
   m_tree->Branch("loss_state_mode", &m_lossStateModeName);
   m_tree->Branch("interval_selection_mode", &m_intervalSelectionName);
   m_truthOwnership.book(*m_tree);
@@ -593,12 +586,16 @@ StatusCode RecBreakpoint::execute() {
   const bool selected = m_selected.value().empty() ||
       std::find(m_selected.value().begin(), m_selected.value().end(), m_event) != m_selected.value().end();
   const double nan = std::numeric_limits<double>::quiet_NaN();
-  const auto* trackTruthAssociations = selected ? m_trackTruthAssociations.get() : nullptr;
+  const edm4hep::MCRecoTrackParticleAssociationCollection emptyAssociations;
+  const edm4hep::MCRecoTrackParticleAssociationCollection* trackTruthAssociations=nullptr;
+  if (selected) {
+    try { trackTruthAssociations=m_trackTruthAssociations.get(); } catch (const std::exception&) {}
+  }
   m_electronSelection = {};
   if (selected && m_selectTruthElectrons) {
     try {
       const auto* particles = m_mcParticles.get();
-      if (!particles) throw std::runtime_error("MCParticle unavailable for production-electron selection");
+      if (!particles || !trackTruthAssociations) throw std::runtime_error("Production-electron selection requires MCParticle and track associations");
       m_electronSelection = breakpoint::TruthElectronSelector{}.select(
           *particles, *tracks, *trackTruthAssociations);
     } catch (const std::exception& failure) {
@@ -650,8 +647,9 @@ StatusCode RecBreakpoint::execute() {
       ? (m_recordChargedEcalInput == m_recordEcalConstraintClusters
           ? constraintClusters : m_chargedEcalClusters.get()) : nullptr;
   if (selected) {
-    m_neutralPfoTuple.assign(m_event, *pidPfos, *ecalClusters,
-                             *m_bremsPhotons.get(), *m_bremsPhotonSteps.get());
+    const gsftruth::G4BremsPhotonCollection* brems=nullptr;
+    const gsftruth::G4BremsPhotonStepCollection* bremsSteps=nullptr;
+    try { brems=m_bremsPhotons.get(); bremsSteps=m_bremsPhotonSteps.get(); } catch (const std::exception&) {}
     const gsftruth::G4BremsPhotonCollection* fsr=nullptr;
     const gsftruth::G4BremsPhotonStepCollection* fsrSteps=nullptr;
     const gsftruth::GeneratorPhotonLinkCollection* origins=nullptr;
@@ -659,6 +657,10 @@ StatusCode RecBreakpoint::execute() {
     m_fsrTruthAvailable=fsr && fsrSteps && origins;
     const gsftruth::G4BremsPhotonCollection emptyPhotons;
     const gsftruth::G4BremsPhotonStepCollection emptySteps;
+    m_bremsTruthAvailable=brems && bremsSteps;
+    m_neutralPfoTuple.assign(m_event,*pidPfos,*ecalClusters,
+        m_bremsTruthAvailable ? *brems : emptyPhotons,
+        m_bremsTruthAvailable ? *bremsSteps : emptySteps);
     m_fsrPfoTuple.assign(m_event,*pidPfos,*ecalClusters,
         fsr ? *fsr : emptyPhotons,fsrSteps ? *fsrSteps : emptySteps);
     m_fsrPfoTuple.assignOrigins(origins);
@@ -679,11 +681,13 @@ StatusCode RecBreakpoint::execute() {
       static_cast<unsigned>(m_freeLossMaxCalls.value()), m_freeLossTolerance.value(),
       std::nullopt, std::nullopt, std::nullopt};
   freeLossControls.chargedEcalEnergyMode = settings.chargedEcalEnergyMode;
+  freeLossControls.kickSolver = m_kickSolverName;
+  const bool searchLocation = m_kickSolverName != "FixedSite";
   const std::array<bool,3> constraintEnabled{{m_beamSpotConstraint.value(),
       m_chargedEcalMeasurement.value(), m_neutralEcalMeasurement.value()}};
   const bool needTruthData = selected && (m_intervalSelectionName == "Truth" ||
       m_intervalSelectionName == "HitScanAll" ||
-      (m_enableTruthOverride && !settings.intervals.empty()));
+      (m_enableTruthOverride && (searchLocation || !settings.intervals.empty())));
   TruthBHLossEventData truthReader; // event-local maps, released after this event
   bool truthPrepared = false;
   std::string truthEventError;
@@ -720,7 +724,7 @@ StatusCode RecBreakpoint::execute() {
       diffuseStatuses->push_back(0); diffuseIndices->push_back(-1);
       continue;
     }
-    m_trackRecoTuple.assign(track, *trackTruthAssociations, *pidPfos, *ecalClusters,
+    m_trackRecoTuple.assign(track, trackTruthAssociations ? *trackTruthAssociations : emptyAssociations, *pidPfos, *ecalClusters,
                             truthSteps, truthLinks);
     m_chargedEcalMeasurementStatus = 0;
     m_chargedEcalMeasurementClusterCount = 0;
@@ -821,7 +825,7 @@ StatusCode RecBreakpoint::execute() {
     m_diffuseFilteredMean.clear(); m_diffuseFilteredCovariance.clear();
     m_diffuseSmoothedMean.clear(); m_diffuseSmoothedCovariance.clear();
     m_diffuseTransport.clear(); m_diffuseNoise.clear();
-    m_truthLossTreatment = "PriorCenter";
+    m_truthLossTreatment = "FixedPhysicalLoss";
     m_truthResultCode = 0;
     m_truthRTSPt = m_truthRTSPtError = m_truthBackwardPt = m_truthBackwardPtError = nan;
     m_truthForwardChi2 = m_truthBackwardChi2 = m_truthSmoothedChi2 = nan;
@@ -831,7 +835,7 @@ StatusCode RecBreakpoint::execute() {
     m_truthSmoothedSeed = nan;
     m_truthRTSParameters.clear(); m_truthRTSCovariance.clear();
     m_truthBackwardParameters.clear(); m_truthBackwardCovariance.clear();
-    m_truthPriorSigma = settings.sigmaLogLoss;
+    m_truthPriorSigma = m_kickSMm = m_truthKickSMm = nan;
     m_truthRTSLoss.clear(); m_truthRTSLossVariance.clear();
     m_truthBackwardLoss.clear(); m_truthBackwardLossVariance.clear();
     m_fitStatus = -1;
@@ -1000,6 +1004,7 @@ StatusCode RecBreakpoint::execute() {
           if (!fit.beamFsr || !fit.breakpoints.empty() || !fit.persistentHits.empty())
             throw std::runtime_error("FSR-only110 requires a 5D fit without material breakpoints");
           calo.fsrOnly110.assign(*fit.beamFsr,3);
+          assignFsrMaterial(calo.fsrOnly110, fit);
           calo.fsrOnlyDimensions=fit.beamFsr->likelihood.measurementDimensions;
           if (m_verbose) {
             info()<<std::setprecision(17)<<"FsrOnly110 mode="<<(ecalOnly ? "ECAL" : "primary")<<" event="<<m_event<<" track="<<m_trackIndex
@@ -1024,7 +1029,9 @@ StatusCode RecBreakpoint::execute() {
       };
       if (m_runBothCalo) runCaloReferences(m_ecalOnly,true);
       runCaloReferences(m_calo,false);
-      if (m_intervalSelectionName == "Truth") {
+      if (searchLocation) {
+        m_intervalSelectionStatus = 7; // material location reconstructed by the selected solver
+      } else if (m_intervalSelectionName == "Truth") {
         if (!truthPrepared) {
           m_intervalSelectionStatus = -1;
           m_intervalSelectionError = truthEventError;
@@ -1070,13 +1077,13 @@ StatusCode RecBreakpoint::execute() {
         m_intervalSelectionStatus = 1;
       }
       m_selectedIntervals = settings.intervals;
-      needTruthLoss = m_enableTruthOverride && !settings.intervals.empty();
+      needTruthLoss = m_enableTruthOverride && (searchLocation || !settings.intervals.empty());
       if (m_verbose) {
         std::ostringstream selection;
         selection << "event=" << m_event << " track=" << m_trackIndex
                   << " intervalSelection=" << m_intervalSelectionName << " intervals=[";
         for (int i : settings.intervals) selection << i << ' ';
-        selection << "] ordinary prior b=" << settings.meanLogLoss << " sigma=" << settings.sigmaLogLoss;
+        selection << "] kickSolver=" << m_kickSolverName << " configured fixed b=" << settings.meanLogLoss;
         info() << selection.str() << endmsg;
       }
       const auto seedIndices = adapter.seedHitIndices(hits);
@@ -1085,14 +1092,33 @@ StatusCode RecBreakpoint::execute() {
           << " seed=" << m_seedSelectionName << " ordered-hit indices="
           << seedIndices[0] << ',' << seedIndices[1] << ',' << seedIndices[2] << endmsg;
       // Baseline families never inherit optional observations.
-      const auto paired = fitter.fit(hits, settings, m_ordinaryBackwardFilter);
+      auto optimize = [&](const breakpoint::FitSettings& variant, bool backward) {
+        auto controls = freeLossControls;
+        controls.beamSpot = variant.beamSpot;
+        controls.chargedEcalEnergy = variant.chargedEcalEnergy;
+        controls.chargedEcalEnergyMode = variant.chargedEcalEnergyMode;
+        controls.neutralEcalEnergy = variant.neutralEcalEnergy;
+        return breakpoint::FreeLossFitter(fitter).fit(hits, variant, controls, backward);
+      };
+      std::optional<breakpoint::FreeLossFitResult> primarySearch;
+      if (searchLocation) {
+        primarySearch = optimize(settings, m_ordinaryBackwardFilter || m_freeLossBackwardFilter);
+        if (!primarySearch->fitted) {
+          m_intervalSelectionStatus = -3;
+          m_intervalSelectionError = primarySearch->diagnostics.error;
+          if (m_freeLossFit) m_freeLossTuple.assign(primarySearch->diagnostics);
+          throw std::runtime_error(m_intervalSelectionError);
+        }
+      }
+      const auto paired = searchLocation ? *primarySearch->fitted :
+          fitter.fit(hits, settings, m_ordinaryBackwardFilter);
+      const bool material = searchLocation || !settings.intervals.empty();
       std::optional<breakpoint::PairedFitResult> freePair;
       std::optional<breakpoint::TrackLikelihoodResult> optimizedLikelihood;
       bool freeKFFallback = false;
       if (m_freeLossFit) {
-        const breakpoint::FreeLossFitter optimizer(fitter);
-        auto freeFit = optimizer.fit(hits, settings, freeLossControls,
-                                     m_freeLossBackwardFilter);
+        auto freeFit = searchLocation ? std::move(*primarySearch) :
+            optimize(settings, m_freeLossBackwardFilter);
         m_freeLossTuple.assign(freeFit.diagnostics);
         if (freeFit.diagnostics.status == breakpoint::FreeLossStatus::Applied)
           optimizedLikelihood = freeFit.diagnostics.likelihood;
@@ -1103,12 +1129,14 @@ StatusCode RecBreakpoint::execute() {
           warning() << "FreeLossFit: " << freeFit.diagnostics.error << "; free outputs use input KF" << endmsg;
         if (m_verbose) info() << std::setprecision(17) << "FreeLossFit event=" << m_event
             << " track=" << m_trackIndex << " status=" << int(freeFit.diagnostics.status)
-            << " prior_mean=" << freeFit.diagnostics.b << " prior_sigma=" << settings.sigmaLogLoss
+            << " fitted_b=" << freeFit.diagnostics.b << " s_mm=" << freeFit.diagnostics.sMm
             << " nll2=" << freeFit.diagnostics.likelihood.nll2
             << " minuit_status=" << freeFit.diagnostics.minuitStatus << endmsg;
       }
       const auto& fit=paired.rts;
-      const auto* inward=paired.backward ? &*paired.backward : nullptr;
+      m_kickSMm = fit.kickSMm;
+      if (searchLocation && !fit.breakpoints.empty()) m_selectedIntervals = {fit.breakpoints.front().index};
+      const auto* inward=m_ordinaryBackwardFilter && paired.backward ? &*paired.backward : nullptr;
       m_ordinaryLikelihood.assign(fit);
       if (!std::isfinite(fit.ip.omega) || fit.ip.omega == 0)
         throw std::runtime_error("Invalid IP curvature");
@@ -1140,7 +1168,7 @@ StatusCode RecBreakpoint::execute() {
         }
         m_referencePt = std::abs(m_bz * 2.99792458e-4 / reference.omega);
         m_referencePtError = breakpoint::transverseMomentumError(reference, m_bz);
-        if (settings.intervals.empty() &&
+        if (!material &&
             (std::abs(m_fitPt / m_referencePt - 1) > 1.e-4 ||
              (inward && m_backwardSeedScale == 1.0 &&
               std::abs(m_backwardPt / m_backwardReferencePt - 1) > 1.e-4)))
@@ -1169,7 +1197,7 @@ StatusCode RecBreakpoint::execute() {
               {"filtered6D", &fit.persistentFiltered[j]},
               {"smoothed6D", &fit.persistentSmoothed[j]}}) {
             std::ostringstream dump;
-            dump << std::setprecision(17) << named.first << " owner=" << settings.intervals.front()
+            dump << std::setprecision(17) << named.first << " owner=" << fit.breakpoints.front().index
                  << " hit=" << fit.persistentHits[j] << " mean=[";
             for (int row = 0; row < 6; ++row) dump << named.second->mean(row, 0) << ' ';
             dump << "] covariance(row-major)=[";
@@ -1223,13 +1251,13 @@ StatusCode RecBreakpoint::execute() {
       }
       for (const auto& loss : fit.breakpoints) {
         m_breakpointIndex.push_back(loss.index);
-        m_priorLoss.push_back(loss.priorLogLoss);
+        m_priorLoss.push_back(nan);
         m_localLoss.push_back(loss.localLogLoss);
         m_localVariance.push_back(loss.localVariance);
         m_fittedLoss.push_back(loss.fittedLogLoss);
         m_lossVariance.push_back(loss.fittedVariance);
         m_closure.push_back(loss.covarianceClosure);
-        if (m_verbose) info() << "breakpoint=" << loss.index << " prior=" << loss.priorLogLoss
+        if (m_verbose) info() << "breakpoint=" << loss.index << " s_mm=" << fit.kickSMm
             << " local=" << loss.localLogLoss << " fitted=" << loss.fittedLogLoss
             << " variance=" << loss.fittedVariance << " closure=" << loss.covarianceClosure << endmsg;
       }
@@ -1243,83 +1271,14 @@ StatusCode RecBreakpoint::execute() {
                                                     m_caloStates[OrdinaryBackward]) : -1);
       m_fitStatus = 1;
 
-      // Independent flat-prior experiment. A failed or underidentified fit
-      // never changes the ordinary pair and is explicitly an input-KF copy.
-      if (!m_diffuseAugmentedRTS || settings.intervals.empty()) {
-        m_diffuseStatus = settings.intervals.empty() ? 1 : 0;
-        m_diffuseIndex = publishTrack(*diffuseRTSOutput, fit, hits, m_bz,
-                                      fit.smoothedTotalChi2, adapter, m_caloStates[DiffuseRTS]);
-        m_diffusePt = m_fitPt;
-        m_diffusePtError = m_fitPtError;
-        m_diffuseIPParameters = {fit.ip.D0, fit.ip.phi, fit.ip.omega, fit.ip.Z0, fit.ip.tanLambda};
-        m_diffuseIPCovariance.assign(fit.ip.covMatrix.begin(), fit.ip.covMatrix.end());
-      } else try {
-        const auto diffuse = fitter.fitDiffuseRTS(hits, settings);
-        if (!std::isfinite(diffuse.ip.omega) || diffuse.ip.omega == 0 ||
-            diffuse.breakpoints.empty() || !std::isfinite(diffuse.breakpoints.front().fittedVariance))
-          throw std::runtime_error("Invalid diffuse endpoint or loss posterior");
-        m_diffuseStatus = 2;
-        m_diffuseIndex = publishTrack(*diffuseRTSOutput, diffuse, hits, m_bz,
-                                      diffuse.chi2, adapter, m_caloStates[DiffuseRTS]);
-        m_diffusePt = std::abs(m_bz * 2.99792458e-4 / diffuse.ip.omega);
-        m_diffusePtError = breakpoint::transverseMomentumError(diffuse.ip, m_bz);
-        m_diffuseB = diffuse.breakpoints.front().fittedLogLoss;
-        m_diffuseBVariance = diffuse.breakpoints.front().fittedVariance;
-        if (!diffuse.persistentSmoothed.empty()) {
-          const auto loss = diffuseMomentumLoss(diffuse.persistentSmoothed.front());
-          m_diffuseEloss = loss.first;
-          m_diffuseElossError = loss.second;
-        }
-        m_diffuseIPParameters = {diffuse.ip.D0, diffuse.ip.phi, diffuse.ip.omega,
-                                 diffuse.ip.Z0, diffuse.ip.tanLambda};
-        m_diffuseIPCovariance.assign(diffuse.ip.covMatrix.begin(), diffuse.ip.covMatrix.end());
-        m_diffuseLocalChi2 = diffuse.localChi2;
-        m_diffuseHitIndex = diffuse.persistentHits;
-        m_diffusePredictedUnresolved = diffuse.persistentPredictedDiffuse;
-        m_diffuseFilteredUnresolved = diffuse.persistentFilteredDiffuse;
-        for (std::size_t j = 0; j < diffuse.persistentHits.size(); ++j) {
-          const auto& predicted = diffuse.persistentPredicted[j];
-          const auto& filtered = diffuse.persistentFiltered[j];
-          const auto& smoothed = diffuse.persistentSmoothed[j];
-          m_diffuseFilteredB.push_back(filtered.mean(5, 0));
-          m_diffuseSmoothedB.push_back(smoothed.mean(5, 0));
-          appendMatrix(m_diffusePredictedMean, predicted.mean);
-          appendMatrix(m_diffusePredictedCovariance, predicted.covariance);
-          appendMatrix(m_diffuseFilteredMean, filtered.mean);
-          appendMatrix(m_diffuseFilteredCovariance, filtered.covariance);
-          appendMatrix(m_diffuseSmoothedMean, smoothed.mean);
-          appendMatrix(m_diffuseSmoothedCovariance, smoothed.covariance);
-          appendMatrix(m_diffuseTransport, diffuse.persistentTransport[j]);
-          appendMatrix(m_diffuseNoise, diffuse.persistentNoise[j]);
-          if (m_verbose) {
-            std::ostringstream dump;
-            dump << std::setprecision(17) << "diffuse6D hit=" << diffuse.persistentHits[j]
-                 << " filtered=[";
-            for (int row = 0; row < 6; ++row) dump << filtered.mean(row, 0) << ' ';
-            dump << "] smoothed=[";
-            for (int row = 0; row < 6; ++row) dump << smoothed.mean(row, 0) << ' ';
-            dump << "] filteredCov=[";
-            for (int row = 0; row < 6; ++row)
-              for (int col = 0; col < 6; ++col) dump << filtered.covariance(row, col) << ' ';
-            dump << "] smoothedCov=[";
-            for (int row = 0; row < 6; ++row)
-              for (int col = 0; col < 6; ++col) dump << smoothed.covariance(row, col) << ' ';
-            info() << dump.str() << endmsg;
-          }
-        }
-        if (m_verbose) info() << "diffuse event=" << m_event << " track=" << m_trackIndex
-          << " interval=" << settings.intervals.front() << " b=" << m_diffuseB
-          << " variance=" << m_diffuseBVariance << " pt=" << m_diffusePt << endmsg;
-      } catch (const std::exception& error) {
-        m_diffuseStatus = -1;
-        m_diffuseError = error.what();
-        m_diffuseIndex = diffuseRTSOutput->size();
-        diffuseRTSOutput->push_back(track.clone());
-        m_caloStates[DiffuseRTS].assignFromTrack(track, m_bz, 2);
-        m_diffusePt = m_kfPt;
-        m_diffusePtError = m_kfPtError;
-        warning() << "DiffuseAugmentedRTS input-KF fallback: " << m_diffuseError << endmsg;
-      }
+      // Retain the disabled collection's historical ordinary-copy convention.
+      m_diffuseStatus = material ? 0 : 1;
+      m_diffuseIndex = publishTrack(*diffuseRTSOutput, fit, hits, m_bz,
+                                    fit.smoothedTotalChi2, adapter, m_caloStates[DiffuseRTS]);
+      m_diffusePt = m_fitPt;
+      m_diffusePtError = m_fitPtError;
+      m_diffuseIPParameters = {fit.ip.D0, fit.ip.phi, fit.ip.omega, fit.ip.Z0, fit.ip.tanLambda};
+      m_diffuseIPCovariance.assign(fit.ip.covMatrix.begin(), fit.ip.covMatrix.end());
 
       // Never replace ordinary results. A failed/unsupported optimization
       // copies CompleteTracks itself, not a breakpoint or fresh KF refit.
@@ -1376,10 +1335,10 @@ StatusCode RecBreakpoint::execute() {
       const double neutralEnergy=ecalOnly ? m_collectedNeutral.energy : m_neutralCaloEnergy;
       const double neutralError=ecalOnly ? m_collectedNeutral.sigmaEnergy : m_neutralCaloError;
       std::array<breakpoint::FitSettings, 2> cumulative{{settings, settings}};
-      const auto chargedMode = settings.intervals.empty() ? breakpoint::ChargedEnergyMode::ElectronOnly
+      const auto chargedMode = !material ? breakpoint::ChargedEnergyMode::ElectronOnly
           : settings.chargedEcalEnergyMode;
       const bool resolvedSum = breakpoint::useResolvedEcalSum(chargedMode,
-          settings.intervals.size() == 1, m_collectedNeutralStatus == 2);
+          material, m_collectedNeutralStatus == 2);
       m_recordChargedEcalEffectiveMode = chargedMode == breakpoint::ChargedEnergyMode::ElectronPhoton
           ? "ElectronPhoton" : "ElectronOnly";
       for (auto& variant : cumulative) variant.chargedEcalEnergyMode = chargedMode;
@@ -1414,7 +1373,7 @@ StatusCode RecBreakpoint::execute() {
                     neutralEnergy, neutralError);
               }
               available = true;
-            } else if (kind == 2 && settings.intervals.size() == 1 && m_collectedNeutralStatus == 2) {
+            } else if (kind == 2 && material && m_collectedNeutralStatus == 2) {
               // Refit the separate observations; never add neutral on top of the sum.
               variant.resolvedEcalSum = false;
               variant.chargedEcalEnergyMode = breakpoint::ChargedEnergyMode::ElectronOnly;
@@ -1429,19 +1388,17 @@ StatusCode RecBreakpoint::execute() {
           bool optimized = false;
           try {
             if (available) {
-              // Inherit observations, never an earlier posterior or optimized prior center.
-              if (method == 0) constrained[i] = fitter.fit(hits, variant, false);
-              else if (!m_freeLossFit || settings.intervals.empty()) {
-                if (constrained[2*kind]) constrained[i] = constrained[2*kind];
-                else throw std::runtime_error("Constrained ordinary fit unavailable");
+              if (!searchLocation && method == 0) {
+                constrained[i] = fitter.fit(hits, variant, false);
+              } else if (method == 1 && (!m_freeLossFit || !material ||
+                         (searchLocation && !(kind==2 && variant.delayedNeutral)))) {
+                if (!constrained[2*kind]) throw std::runtime_error("Constrained ordinary fit unavailable");
+                constrained[i] = constrained[2*kind];
+                optimized = searchLocation && m_freeLossFit;
               } else {
-                auto controls = freeLossControls;
-                controls.beamSpot = variant.beamSpot;
-                controls.chargedEcalEnergy = variant.chargedEcalEnergy;
-                controls.chargedEcalEnergyMode = variant.chargedEcalEnergyMode;
-                controls.neutralEcalEnergy = variant.neutralEcalEnergy;
-                auto optimizedFit = breakpoint::FreeLossFitter(fitter).fit(hits, variant, controls, false);
-                calo.optimization[kind].assign(optimizedFit.diagnostics);
+                auto optimizedFit = optimize(variant, false);
+                if (method == 1 || (searchLocation && m_freeLossFit))
+                  calo.optimization[kind].assign(optimizedFit.diagnostics);
                 if (!optimizedFit.fitted) throw std::runtime_error(optimizedFit.diagnostics.error);
                 constrained[i] = std::move(optimizedFit.fitted);
                 optimized = true;
@@ -1480,8 +1437,11 @@ StatusCode RecBreakpoint::execute() {
       }
       if (m_beamFsrLoss) {
         if (!sharedBeam) {
-        if (!freeKFFallback) calo.fsr.assignElectron(0,freeResult.rts.ip);
-        if (constrained[1]) {calo.fsr.assignElectron(1,constrained[1]->rts.ip);calo.fsr.families[1].mask=1;}
+        if (!freeKFFallback) {
+          calo.fsr.assignElectron(0,freeResult.rts.ip);
+          assignFsrMaterial(calo.fsr.families[0], freeResult.rts);
+        }
+        if (constrained[1]) {calo.fsr.assignElectron(1,constrained[1]->rts.ip);assignFsrMaterial(calo.fsr.families[1], constrained[1]->rts);calo.fsr.families[1].mask=1;}
         calo.fsr.families[0].error=calo.fsr.families[1].error="FSR undetermined without ECAL; tracker-only endpoint retained";
         }
         std::shared_ptr<breakpoint::BeamSpotFsrResult> previousFsr;
@@ -1493,14 +1453,15 @@ StatusCode RecBreakpoint::execute() {
               throw std::runtime_error("Separate neutral stage disabled");
             if(stage==3 && m_collectedNeutralStatus!=2) {
               if(!previousFsr)throw std::runtime_error("No neutral or previous FSR result");
-              calo.fsr.assign(stage,*previousFsr,3,3);
+              calo.fsr.families[stage]=calo.fsr.families[stage-1];
+              calo.fsr.families[stage].status=3;
               calo.fsr.families[stage].error="No neutral observation; retained110 without another update";continue;
             }
             auto variant=settings;variant.beamSpot=m_recordBeamSpotSettings;
             variant.beamSpotFsrLoss=true;variant.resolvedEcalSum=false;variant.delayedNeutral=false;
             variant.chargedEcalEnergy=std::make_pair(chargedEnergy,chargedError);
             variant.neutralEcalEnergy.reset();
-            variant.chargedEcalEnergyMode=stage==2 && !settings.intervals.empty()
+            variant.chargedEcalEnergyMode=stage==2 && material
                 ? breakpoint::ChargedEnergyMode::ElectronPhoton : breakpoint::ChargedEnergyMode::ElectronOnly;
             if(m_collectedNeutralStatus==2) {
               if(stage==2) {
@@ -1509,12 +1470,9 @@ StatusCode RecBreakpoint::execute() {
               } else variant.neutralEcalEnergy=std::make_pair(neutralEnergy,neutralError);
             }
             breakpoint::PairedFitResult experiment;
-            if(!m_freeLossFit || settings.intervals.empty()) experiment=fitter.fit(hits,variant,false);
+            if(!material || (!searchLocation && !m_freeLossFit)) experiment=fitter.fit(hits,variant,false);
             else {
-              auto controls=freeLossControls;controls.beamSpot=variant.beamSpot;
-              controls.chargedEcalEnergy=variant.chargedEcalEnergy;controls.chargedEcalEnergyMode=variant.chargedEcalEnergyMode;
-              controls.neutralEcalEnergy=variant.neutralEcalEnergy;
-              auto fitted=breakpoint::FreeLossFitter(fitter).fit(hits,variant,controls,false);
+              auto fitted=optimize(variant,false);
               if(!fitted.fitted) {
                 std::map<std::string,int> failures;
                 for(const auto& trial:fitted.diagnostics.trials)if(!trial.valid)++failures[trial.error];
@@ -1527,6 +1485,7 @@ StatusCode RecBreakpoint::execute() {
             previousFsr=experiment.rts.beamFsr;
             if(!previousFsr)throw std::runtime_error("Missing FSR diagnostics");
             calo.fsr.assign(stage,*previousFsr,stage==2 ? 3 : 7);
+            assignFsrMaterial(calo.fsr.families[stage], experiment.rts);
             if(m_verbose) {
               info()<<std::setprecision(17)<<"BeamSpotFSR mode="<<(ecalOnly ? "ECAL" : "primary")<<" event="<<m_event<<" track="<<m_trackIndex
                     <<" setup="<<(stage==2 ? 110 : 111)<<" energy="<<previousFsr->energy
@@ -1655,14 +1614,9 @@ StatusCode RecBreakpoint::execute() {
         }
       }
 
-      // The ordinary pair is complete before assigning truth prior centers. Failure of the
-      // diagnostic oracle must not discard or silently replace ordinary tracks.
+      // A truth-oracle failure leaves the reconstructed material solution intact.
       try {
         auto oracleSettings = settings;
-        // Truth-prior results remain independent of the optional free pair.
-        // When disabled, they copy the ordinary pair, never the optimized one.
-        // Only the per-interval b prior centers differ. Keep the same sigma_b,
-        // loss-state implementation, seeds and native one-pass updates.
         if (needTruthLoss) {
           if (!truthPrepared) {
             m_truthOverrideStatus = -1;
@@ -1676,6 +1630,10 @@ StatusCode RecBreakpoint::execute() {
           if (!matched) {
             m_truthOverrideStatus = -2;
             throw std::runtime_error("TruthOverride track association: " + m_truthOverrideError);
+          }
+          if (searchLocation) {
+            oracleSettings.intervals.clear();
+            if (const auto* owner = largestOwnedBreakpoint()) oracleSettings.intervals = {owner->hitIndex};
           }
           for (int interval : oracleSettings.intervals) {
             if (interval < 0 || interval >= static_cast<int>(match.materialIntervals.size())) {
@@ -1701,8 +1659,7 @@ StatusCode RecBreakpoint::execute() {
             m_truthStartFraction.push_back(truth.startHookFraction); m_truthEndFraction.push_back(truth.endHookFraction);
             if (m_verbose) info() << std::setprecision(17) << "TruthOverride event=" << m_event
                 << " track=" << m_trackIndex << " interval=" << interval << " g4Track=" << match.g4TrackID
-                << " z=" << retained << " prior_b=" << b
-                << " prior_sigma_b=" << oracleSettings.sigmaLogLoss
+                << " z=" << retained << " fixed_b=" << b
                 << " steps=" << truth.firstStepNumber << ':' << truth.startHookFraction
                 << "->" << truth.lastStepNumber << ':' << truth.endHookFraction << endmsg;
           }
@@ -1759,6 +1716,7 @@ StatusCode RecBreakpoint::execute() {
           parameters = {ip.D0, ip.phi, ip.omega, ip.Z0, ip.tanLambda};
           covariance.assign(ip.covMatrix.begin(), ip.covMatrix.end());
         };
+        m_truthKickSMm = truthRTS.kickSMm;
         saveIP(truthRTS.ip, m_truthRTSParameters, m_truthRTSCovariance);
         if (truthBackward) saveIP(truthBackward->ip, m_truthBackwardParameters, m_truthBackwardCovariance);
         truthRTSIndex = publishTrack(*truthRTSOutput, truthRTS, hits, m_bz,
@@ -1803,7 +1761,12 @@ StatusCode RecBreakpoint::execute() {
       }
       if (!m_locationScanSetups.value().empty()) {
         try {
-          const int owner=settings.intervals.empty() ? -1 : settings.intervals.front();
+          std::optional<int> owner;
+          if (!searchLocation) owner=settings.intervals.empty() ? -1 : settings.intervals.front();
+          else if (truthPrepared && matchTruth()) {
+            const auto* largest=largestOwnedBreakpoint();
+            owner=largest ? largest->hitIndex : -1;
+          }
           m_locationScan.run(fitter,hits,locationObservations(),freeLossControls,m_bz,owner,
                             m_neutralEcalMeasurement.value(),m_locationScanSetups.value());
           if (m_verbose) info() << "Truth endpoints retained; additional location scan event=" << m_event

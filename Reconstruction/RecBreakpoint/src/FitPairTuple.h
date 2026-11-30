@@ -21,7 +21,7 @@ public:
   int backwardIndex() const { return m_backwardIndex; }
 private:
   struct Endpoint {
-    double pt = 0, ptError = 0;
+    double pt = 0, ptError = 0, kickSMm = std::numeric_limits<double>::quiet_NaN();
     bool resolvedEcalSum = false;
     std::vector<double> parameters, covariance, loss, lossVariance;
     void book(TTree& tree, const std::string& prefix);

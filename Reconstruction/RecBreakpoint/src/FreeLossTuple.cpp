@@ -16,9 +16,16 @@ void FreeLossTuple::book(TTree& tree, const std::string& prefix) {
   branch("status", &m_status);
   branch("interval", &m_interval);
   branch("b", &m_b);
+  branch("s_mm", &m_sMm);
+  branch("solver", &m_solver);
+  branch("location_active", &m_locationActive);
+  branch("calls", &m_calls);
+  branch("attempts", &m_attempts);
+  branch("converged", &m_converged);
+  branch("iterations", &m_iterations);
   branch("treatment", &m_lossTreatment);
-  branch("prior_mean_log_loss", &m_b);
-  branch("prior_sigma_log_loss", &m_priorSigmaLogLoss);
+  branch("prior_mean_log_loss", &m_missingPrior);
+  branch("prior_sigma_log_loss", &m_missingPrior);
   branch("b_error", &m_errorB);
   branch("minuit_status", &m_minuitStatus);
   branch("edm", &m_edm);
@@ -54,6 +61,7 @@ void FreeLossTuple::book(TTree& tree, const std::string& prefix) {
   branch("upper_bound", &m_upper);
   branch("covariance_conditional", &m_covarianceConditional);
   branch("error", &m_error);
+  branch("trial_s_mm", &m_trialSMm);
   branch("trial_b", &m_trialB);
   branch("trial_nll2", &m_trialNll2); // includes all enabled KF measurements
   branch("trial_objective_nll2", &m_trialObjectiveNll2);
@@ -62,23 +70,25 @@ void FreeLossTuple::book(TTree& tree, const std::string& prefix) {
   branch("trial_error", &m_trialError);
 }
 
-void FreeLossTuple::reset(bool enabled, const FreeLossSettings& controls, double sigmaLogLoss) {
+void FreeLossTuple::reset(bool enabled, const FreeLossSettings& controls, double) {
   m_enabled = enabled;
-  m_priorSigmaLogLoss = sigmaLogLoss;
+  m_solver = controls.kickSolver;
+  m_locationActive = false;
+  m_calls = m_iterations = m_attempts = m_converged = 0;
   m_maxLogLoss = controls.maxLogLoss;
   m_maxCalls = controls.maxCallsPerStart;
   m_tolerance = controls.tolerance;
   m_applied = m_lower = m_upper = m_covarianceConditional = false;
   m_status = 0; m_interval = -1; m_minuitStatus = -99;
   const double nan = std::numeric_limits<double>::quiet_NaN();
-  m_b = m_errorB = m_edm = m_nll2 = m_quadratic = m_logdet = nan;
+  m_sMm = m_b = m_errorB = m_edm = m_nll2 = m_quadratic = m_logdet = nan;
   m_objectiveNll2 = nan;
   m_chargedEcalPredicted = m_chargedEcalResidual = m_chargedEcalVariance = m_chargedEcalChi2 = nan;
   m_neutral = NeutralEnergyMeasurement{};
   m_neutralPredictedState.clear(); m_neutralFilteredState.clear(); m_neutralSmoothedState.clear();
   m_neutralPredictedCov.clear(); m_neutralFilteredCov.clear(); m_neutralSmoothedCov.clear();
   m_error.clear();
-  m_trialB.clear(); m_trialNll2.clear(); m_trialObjectiveNll2.clear();
+  m_trialSMm.clear(); m_trialB.clear(); m_trialNll2.clear(); m_trialObjectiveNll2.clear();
   m_trialValid.clear(); m_trialPhase.clear(); m_trialError.clear();
 }
 
@@ -86,11 +96,14 @@ void FreeLossTuple::assign(const FreeLossDiagnostics& diagnostic) {
   m_status = int(diagnostic.status);
   m_interval = diagnostic.interval;
   m_applied = applied();
-  // Legacy flag meant conditional on an EXACT fixed b. The new output includes
-  // posterior loss variance, but still conditions on the optimized prior center.
-  m_covarianceConditional = false;
-  if (std::isfinite(diagnostic.priorSigmaLogLoss))
-    m_priorSigmaLogLoss = diagnostic.priorSigmaLogLoss;
+  m_covarianceConditional = m_applied;
+  m_solver = diagnostic.solver;
+  m_sMm = diagnostic.sMm;
+  m_locationActive = diagnostic.locationActive;
+  m_calls = diagnostic.calls;
+  m_iterations = diagnostic.iterations;
+  m_attempts = diagnostic.attempts;
+  m_converged = diagnostic.converged;
   m_minuitStatus = diagnostic.minuitStatus;
   m_b = diagnostic.b; m_errorB = diagnostic.bError; m_edm = diagnostic.edm;
   m_lower = diagnostic.lowerBound; m_upper = diagnostic.upperBound;
@@ -118,6 +131,7 @@ void FreeLossTuple::assign(const FreeLossDiagnostics& diagnostic) {
     m_chargedEcalChi2 = diagnostic.chargedEcalChi2;
   }
   for (const auto& trial : diagnostic.trials) {
+    m_trialSMm.push_back(trial.sMm);
     m_trialB.push_back(trial.b); m_trialNll2.push_back(trial.likelihood.nll2);
     m_trialObjectiveNll2.push_back(trial.objectiveNll2);
     m_trialValid.push_back(trial.valid); m_trialPhase.push_back(int(trial.phase));

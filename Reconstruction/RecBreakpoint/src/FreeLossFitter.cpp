@@ -1,168 +1,70 @@
 #include "FreeLossFitter.h"
-#include "Math/Factory.h"
-#include "Math/Functor.h"
-#include "Math/Minimizer.h"
-
-#include <algorithm>
-#include <cmath>
-#include <map>
-#include <memory>
-#include <stdexcept>
+#include "MaterialKickPath.h"
+#include "SevenDimensionalFit.h"
 
 namespace breakpoint {
-
 FreeLossFitResult FreeLossFitter::fit(const std::vector<edm4hep::TrackerHit>& hits,
     const FitSettings& ordinary, const FreeLossSettings& controls, bool runBackward) const {
   FreeLossFitResult result;
   auto& diagnostic = result.diagnostics;
-  if (ordinary.intervals.empty()) {
-    diagnostic.status = FreeLossStatus::NoInterval;
-    return result;
-  }
-  if (ordinary.intervals.size() != 1) {
-    diagnostic.status = FreeLossStatus::Unsupported;
-    diagnostic.error = "FreeLossFit requires one selected breakpoint interval";
-    return result;
-  }
-  diagnostic.interval = ordinary.intervals.front();
-  diagnostic.priorSigmaLogLoss = ordinary.sigmaLogLoss;
+  diagnostic.solver = controls.kickSolver;
   try {
-    if (!std::isfinite(controls.maxLogLoss) || controls.maxLogLoss <= 0 || controls.maxLogLoss > 5 ||
-        !controls.maxCallsPerStart || !std::isfinite(controls.tolerance) || controls.tolerance <= 0)
-      throw std::invalid_argument("Invalid free-loss optimization settings");
-    if (!std::isfinite(ordinary.sigmaLogLoss) || ordinary.sigmaLogLoss <= 0)
-      throw std::invalid_argument("FreeLossFit requires a finite positive SigmaLogLoss");
-
-    // Minuit varies the loss PRIOR CENTER, not a fixed loss. Every trial and
-    // the final refit retain the SAME sigma as the ordinary/truth-prior fits.
-    // Clear per-interval centers so no external/truth amount overrides Minuit.
+    const auto solver = parseKickSolver(controls.kickSolver);
+    if (ordinary.intervals.size() > 1) {
+      diagnostic.status = FreeLossStatus::Unsupported;
+      diagnostic.error = "The material hypothesis has one kick";
+      return result;
+    }
+    std::optional<double> fixedS;
+    if (solver == KickSolver::FixedSite) {
+      if (ordinary.intervals.empty()) {
+        diagnostic.status = FreeLossStatus::NoInterval;
+        return result;
+      }
+      fixedS = MaterialKickPath(hits).atHit(ordinary.intervals.front());
+    }
     auto settings = ordinary;
     settings.intervalMeanLogLoss.clear();
     settings.chargedEcalEnergy = controls.chargedEcalEnergy;
     settings.chargedEcalEnergyMode = controls.chargedEcalEnergyMode;
     settings.neutralEcalEnergy = controls.neutralEcalEnergy;
     settings.beamSpot = controls.beamSpot;
-    settings.captureGaussianModel = true;
-    std::map<double, FreeLossTrial> cache; // scalar records only, never cached trajectories
-    FreeLossTrialPhase phase = FreeLossTrialPhase::Scan;
-    auto evaluate = [&](double priorMean, bool force = false) {
-      if (!force && cache.count(priorMean)) return cache.at(priorMean);
-      FreeLossTrial trial;
-      trial.b = priorMean;
-      trial.phase = phase;
-      trial.likelihood.nll2 = 1.e20;
-      trial.objectiveNll2 = 1.e20;
-      try {
-        settings.meanLogLoss = priorMean;
-        const auto pair = m_fitter.fit(hits, settings, false);
-        const auto& rts = pair.rts;
-        if ((rts.smoothedChi2Status != 1 && !rts.beamFsr) || rts.breakpoints.size() != 1 ||
-            rts.breakpoints.front().priorLogLoss != priorMean ||
-            !std::isfinite(rts.breakpoints.front().fittedLogLoss) ||
-            !std::isfinite(rts.breakpoints.front().fittedVariance) ||
-            rts.breakpoints.front().fittedVariance < 0 || !rts.gaussianModel)
-          throw std::runtime_error("Gaussian-prior free-loss fit invariant failed");
-        // Shared likelihood dispatch uses the complete RTS score without charged
-        // ECAL, or the captured marginal plus terminal innovation with it.
-        // No extra filter pass, reference iteration, or backward chi2 is added.
-        trial.likelihood = evaluateFitLikelihood(rts);
-        if (controls.chargedEcalEnergy) {
-          trial.chargedEcalPredictedEnergy = rts.chargedEcalPredictedEnergy;
-          trial.chargedEcalResidual = rts.chargedEcalResidual;
-          trial.chargedEcalInnovationVariance = rts.chargedEcalInnovationVariance;
-          trial.chargedEcalChi2 = rts.chargedEcalChi2;
-        }
-        trial.objectiveNll2 = trial.likelihood.nll2;
-        trial.valid = std::isfinite(trial.objectiveNll2) &&
-                      std::isfinite(rts.ip.omega) && rts.ip.omega != 0;
-        if (!trial.valid) throw std::runtime_error("Nonfinite free-loss candidate");
-      } catch (const std::exception& error) {
-        trial.error = error.what();
-        trial.likelihood.nll2 = 1.e20;
-        trial.objectiveNll2 = 1.e20;
-      }
-      cache[priorMean] = trial;
-      diagnostic.trials.push_back(trial);
-      return trial;
-    };
-
-    // Preserve the tested blind scan and multistart MIGRAD strategy. The grid
-    // is scaled only when the user changes the upper b bound from one.
-    FreeLossTrial best;
-    best.objectiveNll2 = 1.e20;
-    for (double fraction : {0., .0005, .001, .002, .005, .01, .02, .04, .08, .15, .3, .5, .75, 1.}) {
-      const auto trial = evaluate(fraction * controls.maxLogLoss);
-      if (trial.valid && trial.objectiveNll2 < best.objectiveNll2) best = trial;
+    auto best = fitMaterialKick(m_fitter, hits, settings, controls, solver, fixedS, runBackward);
+    diagnostic.attempts = best.attempts;
+    diagnostic.converged = best.converged;
+    diagnostic.calls = best.calls;
+    diagnostic.iterations = best.iterations;
+    diagnostic.trials = std::move(best.trials);
+    diagnostic.minuitStatus = best.minuitStatus;
+    if (best.status != 2 || !best.fitted) {
+      diagnostic.status = FreeLossStatus::Failed;
+      diagnostic.error = best.error;
+      return result;
     }
-    if (!best.valid) throw std::runtime_error("No valid free-loss trial");
-    const double scanBest = best.b;
-    // The coarse scan seeds Minuit; it is not a successful optimization.
-    best.valid = false;
-    best.objectiveNll2 = 1.e20;
-    for (double start : {scanBest, std::min(.005, controls.maxLogLoss),
-                         std::min(.05, controls.maxLogLoss)}) {
-      std::unique_ptr<ROOT::Math::Minimizer> minimizer(ROOT::Math::Factory::CreateMinimizer("Minuit2", "Migrad"));
-      if (!minimizer) throw std::runtime_error("Minuit2 is unavailable");
-      ROOT::Math::Functor objective([&](const double* b) { return evaluate(b[0]).objectiveNll2; }, 1);
-      phase = FreeLossTrialPhase::Minimize;
-      minimizer->SetFunction(objective);
-      minimizer->SetMaxFunctionCalls(controls.maxCallsPerStart);
-      minimizer->SetTolerance(controls.tolerance);
-      minimizer->SetPrecision(1.e-8);
-      minimizer->SetErrorDef(1.);
-      minimizer->SetPrintLevel(0);
-      minimizer->SetLimitedVariable(0, "mean_log_loss", start, std::min(.002, .02 * controls.maxLogLoss), 0., controls.maxLogLoss);
-      const bool converged = minimizer->Minimize();
-      const auto trial = evaluate(minimizer->X()[0]);
-      if (converged && minimizer->Status() == 0 && std::isfinite(minimizer->Edm()) &&
-          trial.valid && trial.objectiveNll2 <= best.objectiveNll2) {
-        best = trial;
-        diagnostic.minuitStatus = minimizer->Status();
-        diagnostic.edm = minimizer->Edm();
-        diagnostic.bError = minimizer->Errors() ? minimizer->Errors()[0]
-                                               : std::numeric_limits<double>::quiet_NaN();
-      }
-    }
-    if (!best.valid) throw std::runtime_error("No converged valid Minuit minimum");
-    phase = FreeLossTrialPhase::Repeat;
-    const auto repeated = evaluate(best.b, true);
-    if (!repeated.valid ||
-        std::abs(repeated.objectiveNll2 - best.objectiveNll2) > 1.e-7 ||
-        std::abs(repeated.likelihood.nll2 - best.likelihood.nll2) > 1.e-7)
-      throw std::runtime_error("Free-loss minimum is not reproducible");
-
-    // Diagnostic scan only: it must not silently replace the Minuit result.
-    phase = FreeLossTrialPhase::LocalScan;
-    for (int step = -10; step <= 10; ++step) {
-      const double b = best.b + step * .001;
-      if (b >= 0 && b <= controls.maxLogLoss) evaluate(b);
-    }
+    const auto& endpoint = best.fitted->rts;
+    if (!std::isfinite(best.b) || !std::isfinite(best.likelihood.nll2) ||
+        !std::isfinite(endpoint.ip.omega) || endpoint.ip.omega == 0)
+      throw std::runtime_error("Invalid accepted material solution");
+    diagnostic.interval = MaterialKickPath(hits).owner(best.sMm);
     diagnostic.b = best.b;
+    diagnostic.sMm = best.sMm;
+    diagnostic.locationActive = best.locationActive;
+    diagnostic.lowerBound = best.b == 0.;
+    diagnostic.upperBound = best.b == controls.maxLogLoss;
     diagnostic.likelihood = best.likelihood;
-    diagnostic.chargedEcalPredictedEnergy = best.chargedEcalPredictedEnergy;
-    diagnostic.chargedEcalResidual = best.chargedEcalResidual;
-    diagnostic.chargedEcalInnovationVariance = best.chargedEcalInnovationVariance;
-    diagnostic.chargedEcalChi2 = best.chargedEcalChi2;
-    diagnostic.objectiveNll2 = best.objectiveNll2;
-    diagnostic.lowerBound = best.b <= 1.e-6;
-    diagnostic.upperBound = best.b >= controls.maxLogLoss - 1.e-6;
-
-    // Refit with the optimized center AND configured sigma. The shared fitter
-    // supplies posterior loss variance and track/loss correlations. The Minuit
-    // error on the center is a different quantity and is not added again.
-    settings.meanLogLoss = best.b;
-    settings.captureGaussianModel = false;
-    result.fitted.emplace(m_fitter.fit(hits, settings, runBackward));
-    diagnostic.neutralEcal = result.fitted->rts.neutralEcal;
-    if (!std::isfinite(result.fitted->rts.ip.omega) || result.fitted->rts.ip.omega == 0 ||
-        (result.fitted->backward &&
-         (!std::isfinite(result.fitted->backward->ip.omega) || result.fitted->backward->ip.omega == 0)))
-      throw std::runtime_error("Invalid free-loss endpoint curvature");
+    diagnostic.objectiveNll2 = best.likelihood.nll2;
+    diagnostic.neutralEcal = endpoint.neutralEcal;
+    if (settings.chargedEcalEnergy) {
+      diagnostic.chargedEcalPredictedEnergy = endpoint.chargedEcalPredictedEnergy;
+      diagnostic.chargedEcalResidual = endpoint.chargedEcalResidual;
+      diagnostic.chargedEcalInnovationVariance = endpoint.chargedEcalInnovationVariance;
+      diagnostic.chargedEcalChi2 = endpoint.chargedEcalChi2;
+    }
+    result.fitted = std::move(best.fitted);
     diagnostic.status = FreeLossStatus::Applied;
   } catch (const std::exception& error) {
     diagnostic.status = FreeLossStatus::Failed;
     diagnostic.error = error.what();
-    result.fitted.reset();
   }
   return result;
 }

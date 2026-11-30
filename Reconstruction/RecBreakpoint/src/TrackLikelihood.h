@@ -13,6 +13,10 @@ struct TrackLikelihoodResult {
   int latentDimensions = 0;
 };
 
+// Sequential square-root factorization of the same captured affine measurement
+// covariance as the dense QR reference, with bounded workspace per observation.
+TrackLikelihoodResult conditionalLikelihood(const GaussianTrackModel& model);
+
 /// Marginalize the Gaussian seed/process variables for the frozen native
 /// model. QR computes the normalized full-track likelihood.
 TrackLikelihoodResult evaluateTrackLikelihood(const GaussianTrackModel& model);

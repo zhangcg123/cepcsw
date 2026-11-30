@@ -8,6 +8,7 @@ namespace breakpoint {
 struct FsrFamilyTuple {
   static constexpr double missing=std::numeric_limits<double>::quiet_NaN();
   int status=0,mask=0,active=0,direction=0;
+  double kickSMm=missing, materialB=missing;
   double energy=missing,variance=missing,px=missing,py=missing,pz=missing;
   double primary=missing,neutral=missing,closure=missing,materialClosure=missing,nll2=missing;
   std::vector<double> electronIp,electronP4,jointIpEnergy,jointP4;
@@ -16,6 +17,7 @@ struct FsrFamilyTuple {
     auto branch=[&](const char* suffix,auto* value){tree.Branch((prefix+suffix).c_str(),value);};
     branch("status",&status);branch("constraint_mask",&mask);branch("active_boundary_mask",&active);
     branch("direction_mode",&direction);
+    branch("kick_s_mm",&kickSMm);branch("material_b",&materialB);
     branch("energy",&energy);branch("energy_variance",&variance);
     branch("px",&px);branch("py",&py);branch("pz",&pz);
     branch("primary_ecal_energy",&primary);branch("neutral_ecal_energy",&neutral);

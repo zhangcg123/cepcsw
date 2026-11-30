@@ -24,7 +24,7 @@ struct PhotonCaloProjection {
 // Collinear photon from the fitted breakpoint, with no material interactions.
 // Its geometry is independent of b: the full smoothed 5D marginal is sufficient.
 PhotonCaloProjection projectPhotonToCalorimeter(const TrackState& source,
-    const std::vector<const TVSurface*>& surfaces);
+    const std::vector<const TVSurface*>& surfaces, double offsetMm = 0., double bz = 0.);
 
 class PhotonCaloTuple {
 public:

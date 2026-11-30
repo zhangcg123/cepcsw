@@ -7,12 +7,12 @@
 #include "kaltest/TKalTrackState.h"
 
 namespace breakpoint {
-/// One scalar observation of a 5D/6D state; the update itself is native KalTest.
+/// Affine observation at the supplied reference. The measurement update is native KalTest.
 class ScalarMeasurementSite final : public TKalTrackSite {
 public:
   template<class State>
   ScalarMeasurementSite(const State& predicted, const GaussianHitModel& observation)
-      : TKalTrackSite(1, predicted.mean.GetNrows()), m_reference(predicted.mean),
+      : TKalTrackSite(observation.residual.GetNrows(), predicted.mean.GetNrows()), m_reference(predicted.mean),
         m_derivative(observation.derivative), m_dimensions(predicted.mean.GetNrows()) {
     SetOwner();
     SetPivot(TVector3(predicted.pivot.x, predicted.pivot.y, predicted.pivot.z));

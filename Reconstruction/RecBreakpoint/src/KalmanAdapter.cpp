@@ -1,6 +1,6 @@
+#include "MaterialKickGeometry.h"
 #include "KalmanAdapter.h"
 #include "BreakpointTrackSystem.h"
-#include "RecBreakpoint/AugmentedTransport.h"
 #include "TrackSystemSvc/MarlinTrkUtils.h"
 #include "UTIL/BitSet32.h"
 #include "UTIL/BitField64.h"
@@ -35,40 +35,6 @@ public:
   }
 private:
   double m_maximum;
-};
-
-/// Native KalTest Filter() operates on all SIX coordinates/covariances.
-/// Only the measurement projection is specialized: b is NOT native t0.
-class LossMeasurementSite : public TKalTrackSite {
-public:
-  explicit LossMeasurementSite(const TVTrackHit& hit)
-      : TKalTrackSite(hit, 6) {}
-  Int_t CalcExpectedMeasVec(const TVKalState& state, TKalMatrix& expected) override {
-    const auto helix = trackOnly(state);
-    return TKalTrackSite::CalcExpectedMeasVec(helix, expected);
-  }
-  Int_t CalcMeasVecDerivative(const TVKalState& state, TKalMatrix& derivative) override {
-    const auto helix = trackOnly(state);
-    TKalMatrix h(GetDimension(), 5);
-    if (!TKalTrackSite::CalcMeasVecDerivative(helix, h)) return 0;
-    derivative.Zero();
-    for (int i = 0; i < GetDimension(); ++i)
-      for (int j = 0; j < 5; ++j) derivative(i, j) = h(i, j);
-    return 1; // H_b=0, but the full Kalman gain has a nonzero b row via P_bx.
-  }
-private:
-  TKalTrackState trackOnly(const TVKalState& state) const {
-    TKalMatrix mean(5, 1);
-    for (int i = 0; i < 5; ++i) mean(i, 0) = state(i, 0);
-    return TKalTrackState(mean, *this, TVKalSite::kPredicted, 5);
-  }
-  TVKalState& CreateState(const TKalMatrix& mean, Int_t type) override {
-    return *new TKalTrackState(mean, *this, type, 6);
-  }
-  TVKalState& CreateState(const TKalMatrix& mean, const TKalMatrix& covariance,
-                          Int_t type) override {
-    return *new TKalTrackState(mean, covariance, *this, type, 6);
-  }
 };
 
 std::unique_ptr<TKalTrackSite> makeSite(BreakpointTrackSystem& system,
@@ -118,10 +84,79 @@ std::unique_ptr<TKalTrackSite> sourceSite(BreakpointTrackSystem& system, double 
   return source;
 }
 
+TMatrixD displacedMean(const TrackState& source, double b, double offset, double bz) {
+  TMatrixD mapped(source.mean);
+  if (b == 0. || offset == 0.) {
+    mapped(2,0) *= std::exp(b);
+    return mapped;
+  }
+  const TVector3 pivot(source.pivot.x, source.pivot.y, source.pivot.z);
+  THelicalTrack before(source.mean, pivot, bz);
+  const double angle = materialKickAngle(before, offset);
+  const auto point = before.CalcXAt(angle);
+  double shift = 0.;
+  before.MoveTo(point, shift);
+  mapped(0,0)=before.GetDrho(); mapped(1,0)=before.GetPhi0();
+  mapped(2,0)=before.GetKappa()*std::exp(b); mapped(3,0)=before.GetDz();
+  mapped(4,0)=before.GetTanLambda();
+  THelicalTrack after(mapped, point, bz);
+  after.MoveTo(pivot, shift);
+  mapped(0,0)=after.GetDrho(); mapped(1,0)=after.GetPhi0(); mapped(2,0)=after.GetKappa();
+  mapped(3,0)=after.GetDz(); mapped(4,0)=after.GetTanLambda();
+  return mapped;
+}
+
+TMatrixD displacedJacobian(const TrackState& source, double b, double offset, double bz) {
+  TMatrixD f(5,5);
+  f.UnitMatrix();
+  if (b == 0. || offset == 0.) {
+    f(2,2)=std::exp(b);
+    return f;
+  }
+  const double steps[] = {1.e-4, 1.e-7, std::min(.01*std::abs(source.mean(2,0)),
+      std::max(1.e-8,std::abs(source.mean(2,0))*1.e-5)), 1.e-4, 1.e-6};
+  for (int j=0;j<5;++j) {
+    auto plus=source, minus=source;
+    plus.mean(j,0)+=steps[j]; minus.mean(j,0)-=steps[j];
+    const auto difference=stateDifference(displacedMean(plus,b,offset,bz),displacedMean(minus,b,offset,bz));
+    for (int k=0;k<5;++k) f(k,j)=difference(k,0)/(2.*steps[j]);
+  }
+  return f;
+}
+
+TrackState mapKick(const TrackState& input, double b, double offset, double bz,
+                   bool inverse, TMatrixD& f) {
+  if (!std::isfinite(b) || b<0. || !std::isfinite(offset) || offset<0. ||
+      !std::isfinite(input.mean(2,0)) || input.mean(2,0)==0.)
+    throw std::invalid_argument("Invalid displaced breakpoint");
+  TrackState result=input;
+  if (!inverse || b==0. || offset==0.) {
+    const double exponent=inverse ? -b : b;
+    result.mean=displacedMean(input,exponent,offset,bz);
+    f=displacedJacobian(input,exponent,offset,bz);
+  } else {
+    // The path offset is defined on the incoming helix. Invert that same
+    // outward map at the upstream pivot before updating the inward hit.
+    result.mean=displacedMean(input,-b,offset,bz);
+    for (int i=0;;++i) {
+      auto residual=stateDifference(displacedMean(result,b,offset,bz),input.mean);
+      f=displacedJacobian(result,b,offset,bz);
+      double determinant=0.; f.Invert(&determinant);
+      if (!std::isfinite(determinant) || determinant==0.)
+        throw std::runtime_error("Singular inverse displaced breakpoint");
+      if (residual.NormInf()<1.e-8) break;
+      if (i==8) throw std::runtime_error("Inverse displaced breakpoint did not close");
+      result.mean-=f*residual;
+    }
+  }
+  result.covariance=f*input.covariance*transpose(f);
+  validateCovariance(result.covariance);
+  return result;
+}
+
 MeasurementStep nativeStep(BreakpointTrackSystem& system, double bz, double maximum,
     const TrackState& input, edm4hep::TrackerHit sourceHit, edm4hep::TrackerHit targetHit,
-    bool inverseLoss = false, double meanLoss = 0, double sigmaLoss = 0,
-    bool predictionOnly = false) {
+    bool inverseLoss = false, double meanLoss = 0, double offsetMm = 0.) {
   TKalTrack track;
   track.SetOwner();
   TMatrixD pivotJacobian;
@@ -133,9 +168,8 @@ MeasurementStep nativeStep(BreakpointTrackSystem& system, double bz, double maxi
   HitAcceptance acceptance(maximum);
   target->SetFilterCond(&acceptance);
   MeasurementStep result;
-  TMatrixD lossMap(5, 5), lossNoise(5, 5);
+  TMatrixD lossMap(5, 5);
   lossMap.UnitMatrix();
-  lossNoise.Zero();
   if (inverseLoss) {
     // Same physical owner as outward: propagation reaches hit i with the
     // post-loss curvature, then exp(-b) restores the pre-loss state at i.
@@ -146,47 +180,21 @@ MeasurementStep nativeStep(BreakpointTrackSystem& system, double bz, double maxi
       throw std::runtime_error("Inverse breakpoint requires its own active native track");
     sourcePointer->GetState(TVKalSite::kFiltered).Propagate(*target);
     auto& prediction = target->GetState(TVKalSite::kPredicted);
-    lossMap(2, 2) = std::exp(-meanLoss);
-    TKalMatrix lossMean(prediction), lossCovariance(prediction.GetCovMat());
-    lossMean(2, 0) *= lossMap(2, 2);
-    const double derivative = -lossMean(2, 0);
-    const double variance = sigmaLoss * sigmaLoss;
-    lossNoise(2, 2) = derivative * derivative * variance;
-    result.lossTargetCross(0, 2) = variance * derivative;
-    TKalMatrix transformed(lossMap * lossCovariance * transpose(lossMap) + lossNoise);
-    Matrix6 joint{};
-    Matrix5 jacobian{};
-    Vector5 d{};
-    d[2] = derivative;
-    for (int i = 0; i < 5; ++i)
-      for (int j = 0; j < 5; ++j) {
-        joint[i * 6 + j] = lossCovariance(i, j);
-        jacobian[i * 5 + j] = lossMap(i, j);
-      }
-    joint[35] = variance;
-    const auto mapped = AugmentedTransport::covariance(
-        joint, AugmentedTransport::jacobian(jacobian, d), {});
-    for (int i = 0; i < 5; ++i)
-      for (int j = 0; j < 5; ++j)
-        result.covarianceClosure = std::max(result.covarianceClosure,
-            std::abs(mapped[i * 6 + j] - transformed(i, j)) /
-            std::sqrt(transformed(i, i) * transformed(j, j)));
-    prediction.SetStateVec(lossMean);
-    prediction.SetCovMat(transformed);
+    const auto incoming=readNative(*target,TVKalSite::kPredicted);
+    const auto restored=mapKick(incoming,meanLoss,offsetMm,bz,true,lossMap);
+    prediction.SetStateVec(TKalMatrix(restored.mean));
+    prediction.SetCovMat(TKalMatrix(restored.covariance));
     if (!target->Filter()) throw std::runtime_error("KalTest rejected inverse-breakpoint hit update");
-    track.Add(target.get());
-  } else if (predictionOnly) {
-    sourcePointer->GetState(TVKalSite::kFiltered).Propagate(*target);
     track.Add(target.get());
   } else if (!track.AddAndFilter(*target)) {
     throw std::runtime_error("KalTest rejected propagation/hit update");
   }
   auto* targetPointer = target.release(); // track now owns the accepted site
   result.predicted = readNative(*targetPointer, TVKalSite::kPredicted);
-  result.filtered = predictionOnly ? result.predicted : readNative(*targetPointer, TVKalSite::kFiltered);
+  result.filtered = readNative(*targetPointer, TVKalSite::kFiltered);
   result.transport = lossMap * sourcePointer->GetState(TVKalSite::kFiltered).GetPropMat() * pivotJacobian;
   result.noise = lossMap * sourcePointer->GetState(TVKalSite::kFiltered).GetProcNoiseMat()
-      * transpose(lossMap) + lossNoise;
+      * transpose(lossMap);
   result.chi2 = targetPointer->GetDeltaChi2();
   result.dimension = targetPointer->GetDimension();
   return result;
@@ -368,66 +376,16 @@ MeasurementScore KalmanAdapter::measurementScore(edm4hep::TrackerHit hit,
   return {score(referenceExpected+h*stateDifference(state.mean,reference.mean)),score(finalExpected)};
 }
 
+TrackState KalmanAdapter::displacedKick(const TrackState& source, double b, double offsetMm,
+    TMatrixD& jacobian, bool inverse) const {
+  return mapKick(source,b,offsetMm,m_bz,inverse,jacobian);
+}
+
 MeasurementStep KalmanAdapter::advanceBackward(const TrackState& source,
     edm4hep::TrackerHit sourceHit, edm4hep::TrackerHit targetHit,
-    bool breakpoint, double meanLoss, double sigmaLoss) const {
+    bool breakpoint, double meanLoss, double offsetMm) const {
   return nativeStep(*m_system, m_bz, m_maxChi2, source, sourceHit, targetHit,
-                    breakpoint, meanLoss, sigmaLoss);
-}
-
-LossMeasurementStep KalmanAdapter::advancePersistent(const LossTrackState& source,
-    edm4hep::TrackerHit sourceHit, edm4hep::TrackerHit targetHit, bool applyLoss) const {
-  auto result = predictPersistent(source, sourceHit, targetHit, applyLoss);
-  const auto* layer = m_system->layer(targetHit);
-  if (!layer) throw std::runtime_error("No persistent-6D measurement layer");
-  std::unique_ptr<ILDVTrackHit> hit(layer->ConvertLCIOTrkHit(targetHit));
-  if (!hit) throw std::runtime_error("Cannot convert persistent-6D hit");
-  LossMeasurementSite site(*hit);
-  site.SetOwner(); // site owns its states; hit is separately scoped above
-  site.SetPivot(TVector3(result.predicted.pivot.x, result.predicted.pivot.y, result.predicted.pivot.z));
-  HitAcceptance acceptance(m_maxChi2);
-  site.SetFilterCond(&acceptance);
-  site.Add(new TKalTrackState(TKalMatrix(result.predicted.mean),
-      TKalMatrix(result.predicted.covariance), site, TVKalSite::kPredicted, 6));
-  if (!site.Filter()) throw std::runtime_error("KalTest rejected persistent-6D hit update");
-  const auto& updated = site.GetState(TVKalSite::kFiltered);
-  result.filtered = result.predicted;
-  result.filtered.mean = updated;
-  result.filtered.covariance = updated.GetCovMat();
-  validateCovariance(result.filtered.covariance);
-  result.chi2 = site.GetDeltaChi2();
-  result.dimension = site.GetDimension();
-  return result;
-}
-
-LossMeasurementStep KalmanAdapter::predictPersistent(const LossTrackState& source,
-    edm4hep::TrackerHit sourceHit, edm4hep::TrackerHit targetHit, bool applyLoss) const {
-  LossTrackState mapped = source;
-  TMatrixD lossMap(6, 6);
-  lossMap.UnitMatrix();
-  if (applyLoss) {
-    mapped = applyBreakpointLoss(source, lossMap);
-  }
-  // Reuse native material/geometric propagation WITHOUT its 5D measurement
-  // update. The actual live hit update below is six-dimensional.
-  const auto geometry = nativeStep(*m_system, m_bz, m_maxChi2, mapped.track(),
-      sourceHit, targetHit, false, 0, 0, true);
-  LossMeasurementStep result;
-  TMatrixD geometricTransport(6, 6);
-  geometricTransport.UnitMatrix();
-  for (int i = 0; i < 5; ++i)
-    for (int j = 0; j < 5; ++j) {
-      geometricTransport(i, j) = geometry.transport(i, j);
-      result.noise(i, j) = geometry.noise(i, j);
-    }
-  result.transport = geometricTransport * lossMap;
-  result.predicted = mapped;
-  result.predicted.pivot = geometry.predicted.pivot;
-  for (int i = 0; i < 5; ++i) result.predicted.mean(i, 0) = geometry.predicted.mean(i, 0);
-  result.predicted.covariance = result.transport * source.covariance
-      * transpose(result.transport) + result.noise;
-  validateCovariance(result.predicted.covariance);
-  return result;
+                    breakpoint, meanLoss, offsetMm);
 }
 
 edm4hep::TrackState KalmanAdapter::propagateToIP(const TrackState& state,
@@ -522,28 +480,6 @@ MeasurementStep KalmanAdapter::predictCalorimeter(const TrackState& state,
     for (int j = 0; j < 5; ++j) {
       result.transport(i, j) = totalTransport(i, j);
       result.noise(i, j) = noise(i, j);
-    }
-  }
-  result.predicted.covariance = result.transport * state.covariance *
-      transpose(result.transport) + result.noise;
-  validateCovariance(result.predicted.covariance);
-  result.filtered = result.predicted;
-  return result;
-}
-
-LossMeasurementStep KalmanAdapter::predictCalorimeter(const LossTrackState& state,
-                                                     edm4hep::TrackerHit lastHit) const {
-  const auto trackStep = predictCalorimeter(state.track(), lastHit);
-  LossMeasurementStep result;
-  result.transport.UnitMatrix();
-  result.noise.Zero();
-  result.predicted = state;
-  result.predicted.pivot = trackStep.predicted.pivot;
-  for (int i = 0; i < 5; ++i) {
-    result.predicted.mean(i, 0) = trackStep.predicted.mean(i, 0);
-    for (int j = 0; j < 5; ++j) {
-      result.transport(i, j) = trackStep.transport(i, j);
-      result.noise(i, j) = trackStep.noise(i, j);
     }
   }
   result.predicted.covariance = result.transport * state.covariance *

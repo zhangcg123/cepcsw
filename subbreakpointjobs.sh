@@ -16,11 +16,11 @@ export MEMORY_MB=${MEMORY_MB:-8000}
 # hep_sub -g group, used for both new and already-prepared jobs.
 export SUBMIT_GROUP=${SUBMIT_GROUP:-higgs}
 export DRY_RUN=${DRY_RUN:-0}
-# Prior sigma of b=-log(z), shared by ordinary, free-loss and truth-assisted fits.
-# Must be finite and positive. Frozen into generated cards at preparation.
+# Frozen compatibility value for the retired loss prior.
 export BP_SIGMA_LOG_LOSS=${BP_SIGMA_LOG_LOSS:-0.001}
 # Optional additional location scans; truth-location approaches remain enabled.
 # Scans are off by default; set BP_LOCATION_SCAN_SETUPS=110 to opt in.
+export BP_KICK_SOLVER=${BP_KICK_SOLVER:-FixedSite}
 export BP_LOCATION_SCAN_SETUPS=${BP_LOCATION_SCAN_SETUPS-}
 export BP_FREE_LOSS_FIT=${BP_FREE_LOSS_FIT:-1}
 export BP_BEAM_SPOT_FSR_LOSS=${BP_BEAM_SPOT_FSR_LOSS:-1}

@@ -26,14 +26,15 @@ void PhotonCaloTuple::reset() {
 
 void PhotonCaloTuple::assign(const FitResult& fit, const KalmanAdapter& adapter) {
   reset();
-  if (fit.breakpoints.empty()) return;
+  if (fit.breakpoints.empty() || fit.breakpoints.front().fittedLogLoss == 0.) return;
   try {
     if (fit.breakpoints.size()!=1) throw std::runtime_error("Photon projection requires one breakpoint");
     m_hit=fit.breakpoints.front().index;
     if (m_hit<0 || m_hit>=static_cast<int>(fit.smoothed.size()))
       throw std::runtime_error("Photon source has no smoothed upstream state");
     const auto& source=fit.smoothed[m_hit];
-    const auto projection=projectPhotonToCalorimeter(source,adapter.calorimeterSurfaces());
+    const auto projection=projectPhotonToCalorimeter(source,adapter.calorimeterSurfaces(),
+                                                      fit.kickOffsetMm,adapter.bz());
     m_b=fit.breakpoints.front().fittedLogLoss;
     const double before=std::hypot(1.,source.mean(4,0))/std::abs(source.mean(2,0));
     m_energy=before*(-std::expm1(-m_b));

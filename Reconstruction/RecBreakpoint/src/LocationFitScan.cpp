@@ -11,7 +11,7 @@ struct LocationScanResult {
   int status=-2, mask=0, minuit=-99, source=-1, dimensions=0;
   bool resolvedEcalSum=false;
   double nll2=std::numeric_limits<double>::quiet_NaN(), chi2=nll2, logDet=nll2;
-  double pt=nll2, ptError=nll2, prior=nll2, loss=nll2, variance=nll2;
+  double pt=nll2, ptError=nll2, sMm=nll2, loss=nll2, variance=nll2;
   std::optional<edm4hep::TrackState> ip;
   std::string error;
 };
@@ -33,7 +33,9 @@ LocationScanResult fitLocation(const BreakpointFitter& fitter,
       pair.emplace(fitter.fit(hits,null,false));
       pair->rts.resolvedEcalSum=sum;
       score=evaluateFitLikelihood(pair->rts);
+      result.loss = 0.; result.variance = 0.;
     } else {
+      controls.kickSolver="FixedSite"; // each scan row evaluates its own requested site
       controls.beamSpot=settings.beamSpot;
       controls.chargedEcalEnergy=settings.chargedEcalEnergy;
       controls.chargedEcalEnergyMode=settings.chargedEcalEnergyMode;
@@ -43,7 +45,7 @@ LocationScanResult fitLocation(const BreakpointFitter& fitter,
       if (optimized.diagnostics.status!=FreeLossStatus::Applied || !optimized.fitted)
         throw std::runtime_error(optimized.diagnostics.error);
       score=optimized.diagnostics.likelihood;
-      result.prior=optimized.diagnostics.b;
+      result.sMm=optimized.diagnostics.sMm;
       pair=std::move(optimized.fitted);
       result.loss=pair->rts.breakpoints.front().fittedLogLoss;
       result.variance=pair->rts.breakpoints.front().fittedVariance;
@@ -155,7 +157,8 @@ void LocationFitScan::run(const BreakpointFitter& fitter,
       minuitStatus.push_back(result.minuit); attemptMinuitStatus.push_back(attemptMinuit);
       sourceSetup.push_back(result.source); measurementDimensions.push_back(result.dimensions);
       nll2.push_back(result.nll2); chi2.push_back(result.chi2); logDeterminant.push_back(result.logDet);
-      pt.push_back(result.pt); ptError.push_back(result.ptError); priorCenter.push_back(result.prior);
+      pt.push_back(result.pt); ptError.push_back(result.ptError); sMm.push_back(result.sMm);
+      priorCenter.push_back(std::numeric_limits<double>::quiet_NaN());
       appendIP(result.ip ? &*result.ip : nullptr);
       fittedLoss.push_back(result.loss); fittedVariance.push_back(result.variance);
       error.push_back(result.error);

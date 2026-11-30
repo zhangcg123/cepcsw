@@ -110,7 +110,8 @@ private:
   Gaudi::Property<bool> m_freeLossBackwardFilter{this, "FreeLossBackwardFilter", false};
   Gaudi::Property<bool> m_truthBackwardFilter{this, "TruthOverrideBackwardFilter", false};
   Gaudi::Property<std::string> m_seedHitSelection{this, "SeedHitSelection", "FirstMiddleLast"};
-  Gaudi::Property<std::string> m_lossStateMode{this, "LossStateMode", "Persistent6D"};
+  Gaudi::Property<std::string> m_lossStateMode{this, "LossStateMode", "SingleKick7D"};
+  Gaudi::Property<std::string> m_kickSolver{this, "KickSolver", "FixedSite"};
   Gaudi::Property<bool> m_freeLossFit{this, "FreeLossFit", true};
   Gaudi::Property<bool> m_beamFsrLoss{this, "ExperimentalBeamSpotFsrLoss", true};
   Gaudi::Property<bool> m_chargedEcalMeasurement{this, "ChargedEcalMeasurement", true};
@@ -125,7 +126,7 @@ private:
   Gaudi::Property<bool> m_delayedNeutralExperiment{this, "ExperimentalDelayedNeutral", false};
   Gaudi::Property<double> m_chargedEcalStochasticError{this, "ChargedEcalStochasticError", 0.011};
   Gaudi::Property<double> m_chargedEcalConstantError{this, "ChargedEcalConstantError", 0.004};
-  Gaudi::Property<bool> m_diffuseAugmentedRTS{this, "DiffuseAugmentedRTS", true};
+  Gaudi::Property<bool> m_diffuseAugmentedRTS{this, "DiffuseAugmentedRTS", false};
   Gaudi::Property<double> m_neutralThetaWindow{this, "NeutralLossThetaWindowMrad", 10.0};
   Gaudi::Property<double> m_neutralPhiWindow{this, "NeutralLossPhiWindowMrad", 200.0};
   Gaudi::Property<double> m_neutralStochasticError{this, "NeutralLossStochasticError", 0.011};
@@ -166,7 +167,7 @@ private:
   breakpoint::TrackRecoTuple m_trackRecoTuple;
   breakpoint::PreEcalTuple m_preEcalTuple;
   breakpoint::NeutralPfoTuple m_neutralPfoTuple, m_fsrPfoTuple;
-  int m_fsrTruthAvailable=0;
+  int m_fsrTruthAvailable=0, m_bremsTruthAvailable=0;
   double m_referencePt = 0, m_referencePtError = 0;
   double m_recordBackwardSeedScale = 100;
   std::array<int, 3> m_backwardRunFlags{};
@@ -214,7 +215,8 @@ private:
   std::vector<double> m_diffuseTransport, m_diffuseNoise;
   std::vector<int> m_breakpointIndex;
   std::string m_seedSelectionName;
-  std::string m_lossStateModeName;
+  std::string m_lossStateModeName, m_kickSolverName;
+  double m_kickSMm = 0, m_truthKickSMm = 0;
   std::string m_intervalSelectionName, m_intervalSelectionError;
   int m_intervalSelectionStatus = 0, m_intervalTruthTrack = -1;
   double m_intervalTruthDistance = 0;
@@ -254,8 +256,7 @@ private:
   double m_truthSmoothedSeed = 0;
   std::vector<double> m_truthRTSParameters, m_truthRTSCovariance;
   std::vector<double> m_truthBackwardParameters, m_truthBackwardCovariance;
-  // Distinguish truth-centered adjustable priors from historical fixed-b tuples.
-  std::string m_truthLossTreatment = "PriorCenter";
+  std::string m_truthLossTreatment = "FixedPhysicalLoss";
   double m_truthPriorSigma = 0;
   std::vector<double> m_truthRTSLoss, m_truthRTSLossVariance;
   std::vector<double> m_truthBackwardLoss, m_truthBackwardLossVariance;

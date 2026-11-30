@@ -13,6 +13,7 @@ void FitPairTuple::Endpoint::book(TTree& tree, const std::string& prefix) {
   tree.Branch((prefix + "resolved_ecal_sum_applied").c_str(), &resolvedEcalSum);
   tree.Branch((prefix + "ip_parameters").c_str(), &parameters);
   tree.Branch((prefix + "ip_covariance").c_str(), &covariance);
+  tree.Branch((prefix + "kick_s_mm").c_str(), &kickSMm);
   tree.Branch((prefix + "fitted_log_loss").c_str(), &loss);
   tree.Branch((prefix + "fitted_log_loss_variance").c_str(), &lossVariance);
 }
@@ -22,6 +23,7 @@ void FitPairTuple::Endpoint::assign(const FitResult& fit, double bz) {
   pt = std::abs(bz * 2.99792458e-4 / ip.omega);
   ptError = transverseMomentumError(ip, bz);
   resolvedEcalSum = fit.resolvedEcalSum;
+  kickSMm = fit.kickSMm;
   parameters = {ip.D0, ip.phi, ip.omega, ip.Z0, ip.tanLambda};
   covariance.assign(ip.covMatrix.begin(), ip.covMatrix.end());
   for (const auto& item : fit.breakpoints) {

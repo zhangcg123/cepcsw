@@ -274,6 +274,8 @@ explicit provenance. Historical detail does not override this live status.
   The user-authorized breakpoint experiment is on `breakpoint` (renamed from
   `test_breakpoint`), branched from `dev`. The user authorized publishing this
   branch to origin; other remote branch changes require a separate request.
+  The user authorized local development of the unified material model on
+  `breakpoint-7d`, branched from `breakpoint-delayed-neutral` at `7c2dbb3`.
 - Use Git frequently during development: inspect status and diffs, and create
   focused checkpoint commits after coherent, proportionately verified core
   implementation or project-knowledge changes. Track, commit, and push all
@@ -380,41 +382,19 @@ notes, files and direct PNG URLs. Preserve this flag during gallery upkeep.
 
 ## 2. Current focus
 
-**GSF FLAT TUPLES WITH BP-MATCHED NEUTRAL OBSERVATIONS (2026-11-18).**
-RecGsfFlatTuple passively reuses BP's exact reconstructed neutral/charged/HCAL
-collectors, executing them independently on its own REC inputs; it never reads
-BP flat files or copies BP's saved measurements. The prepared campaign uses the
-current default InstallArea, without a private runtime override.
-Save selected-track KF ECAL reference positions, neutral PFO/ECAL/HCAL
-IDs, component energies/errors, HCAL raw/scaled energies, positions/owner links,
-and ECAL+HCAL totals. Window half-widths25/200mrad; ECAL sigma=.011sqrt(E)+.004E;
-HCAL scale4,sigma=.30sqrt(E_H)+.07E_H. Collection targets original selected input
-tracks, including failed GSF fits and one-leg selections; selector-off targets
-all CompleteTracks. It never constrains GSF or changes an endpoint. Per-track
-records can overlap; downstream event-level recovery must deduplicate the union.
-Missing snapshots/references and missing HCAL have explicit availability/status/
-NaN semantics. Legacy ECAL-only Python recovery remains a separate old path.
+**Unified material breakpoint on local branch `breakpoint-7d` (December 1, 2026).**
+The model uses five electron helix coordinates, physical material loss
+`b=log(p_before/p_after)`, and reconstructed path location `s` in mm.
+The discrete scan, continuous SIMPLEX, and iterated joint 7D solver compare the
+same normalized likelihood conditional on actual `(s,b)`. H₀ and Hꜰ retain
+zero material loss and inactive location. Floating FSR remains an energy in
+the calorimeter observation. FixedSite preserves the truth/manual control.
+The production installation is still the earlier BP implementation.
+Read [solver steering and tuple semantics](Reconstruction/RecBreakpoint/docs/single-kick-7d.md)
+and [the mechanical validation and current limits](agents_record/2026-12-01-single-kick-7d.md)
+before interpreting endpoint uncertainty or performance. The next physics
+check is a matched population study of convergence, momentum tails and
+location resolution on tracks with measurable radiative loss.
 
-Focused exact A/B uses the previous private writer and the new default writer
-with identical current REC source1, five fitted events0/3/11/16/17 and18flat rows:
-all309old branches/5562branch-row comparisons exact;160BP observation-field
-comparisons exact on10selected tracks. Event0/track13 has no GSF endpoint but
-retains its neutral observations. New36branches persist correctly. Focused C++
-serialization/identity/missing-input tests pass; dedicated option audit confirms
-43unchanged GSF fitter properties and10explicit flat-writer properties. The
-GSF fitter,BP and truth libraries are hash-unchanged; only the flat writer and
-its configuration/registration were refreshed. This is a mechanical gate,
-not a photon calibration or physics-resolution validation.
-
-Prepared/unsubmitted replacement:
-`higgs_eeHX_ISRFSRON_GSF_BPNEUTRALS_500jobs_200evt_20261118/`,500x200current BP
-REC_ECALTRUTH inputs,4000MB,mid,cms. Preserve previous GSF fit steering; workers
-freeze runtime/card/input identities and validate native neutral observations.
-User authorized deleting the old816GB GSF directory; provenance retained in
-new campaign. Old directory contained498complete jobs and2historical partial
-failures(55:72entries,421:145),not500verified completions. Disk now~1.5TB free.
-User confirmed no other jobs active before implementation/install and explicitly
-authorized committing this change's required GSF CMake registration.
-
-[Schema,installation,validation and command](agents_record/2026-11-18-gsf-bp-neutral-collection.md).
-[Complete outgoing focus](agents_record/2026-11-18-agents-before-gsf-neutral-collection.md).
+The [complete preceding status](agents_record/2026-12-01-agents-before-single-kick-7d.md)
+preserves the GSF production workflow and prior evidence.
