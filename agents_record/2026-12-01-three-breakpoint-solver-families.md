@@ -58,3 +58,28 @@ the primary writer saved valid H₀ and Hꜰ references for both.
 This check covers grouping, publication and failure handling. Population
 momentum resolution, location resolution and production resource sizing
 require a larger sample. The branch was exercised in an isolated runtime.
+
+## ECAL-only scores and independent truth for event 3, track 25
+
+The maintained 7D card and new batch manifests now default to ECAL-only.
+The earlier grouped validation explicitly enabled paired calorimetry.
+In that file the ECAL-only scores have the `ecal_only_` prefix.
+With both calorimeter switches unset, a new three-solver run on event 3
+reproduced the paired ECAL-only scores, masks and fitted four-vectors
+exactly for selected tracks 5 and 25, including the unavailable
+fixed-site material score on track 5.
+
+| Solver | H₀ | Hꜰ | Hβ | Hβꜰ | Hβ score minus Hβꜰ score |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Truth-interval FixedSite | 2452.38384 | 1504.32021 | −104.13695 | −104.28885 | 0.15189 |
+| ContinuousSimplex | 2452.38384 | 1504.32021 | −104.83644 | −104.84248 | 0.00604 |
+| Iterated7D | 2452.38384 | 1504.32021 | −104.83629 | −104.84234 | 0.00605 |
+
+These fits use the same hits, beam spot and 31.211 GeV summed ECAL
+observation. As a normalization cross-check, evaluating Hβ at zero
+material loss reproduced H₀ within 0.000012 in −2 log L. The original
+REC identifies the emitter as MCParticle index 7, Geant4 track ID 3.
+Four tracker eBrem photons carried 5.93891 GeV at birth. The event had
+zero generator-FSR links. Hꜰ alone assigned 5.266 GeV to FSR, while
+Hβꜰ with ContinuousSimplex assigned 0.0203 GeV after fitting the material
+kick. A minimum-score tag would incorrectly label this electron as both.

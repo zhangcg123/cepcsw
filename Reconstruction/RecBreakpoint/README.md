@@ -21,10 +21,10 @@ The parent branch used Persistent6D for a selected breakpoint.
 
 ## Associated pre-HCAL in the calorimeter constraint (2026-11-17)
 
-New maintained cards and batch manifests enable `BP_INCLUDE_HCAL=1`. This requires
+The maintained card, new batch manifests and compiled algorithm default to
+ECAL-only. Set `BP_INCLUDE_HCAL=1` to include associated HCAL. This requires
 `EcalConstraintInput=PreReclustering` and charged clusters from the same snapshot.
-Compiled `IncludeHcalEnergy=false` preserves the behavior of already frozen cards
-that do not set the new property. Existing flat files are unchanged.
+Read `include_hcal_energy` to identify the primary measurement in an existing file.
 
 The selected charged PFO contributes its linked pre-HCAL clusters. A trackless,
 zero-charge neutral PFO contributes its linked pre-HCAL only if at least one of
@@ -69,13 +69,12 @@ calorimeter hits are duplicated in the flat tuple.
 
 ### Same-file ECAL-only and ECAL+HCAL comparison
 
-Set `BP_RUN_BOTH_CALO=1 BP_INCLUDE_HCAL=1` (`RunBothCalo=true`) to save both
-measurements in **one flat file from one RecBreakpoint instance**. Track/hit
-ordering, truth matching, clusters, Baseline KF, tracker000 and beam100 fits
-are computed and saved once. Only the calorimeter-dependent fits are repeated:
-H0, HF, ordinary/free-loss110 and111, and their floating-FSR extensions.
+Set `BP_RUN_BOTH_CALO=1` to save both measurements in one flat file. This
+selects an HCAL-enabled primary and an ECAL-only comparison for each solver.
+The two measurements share the input clusters, tracker000 and beam100 fits
+within a solver. Calorimeter-dependent hypotheses are fitted for each measurement.
 
-Existing unprefixed result names retain the primary ECAL+HCAL measurement.
+In paired mode, unprefixed result names refer to ECAL+HCAL.
 The ECAL-only result names add `ecal_only_`, for example
 `ecal_only_null_110_nll2`, `ecal_only_fsr_only_110_energy`,
 `ecal_only_charged_ecal_free_loss_rts_ip_parameters` and
@@ -1323,7 +1322,7 @@ the native source/predicted/filtered states, `F` and `Q`.
 | ExperimentalDelayedNeutral | false | Branch experiment: delay neutral free-loss RTS measurement until after initial smoothing; BP_EXPERIMENTAL_DELAYED_NEUTRAL; ordinary and other families unchanged |
 | ChargedEcalStochasticError, ChargedEcalConstantError | 0.011, 0.004 | Provisional positive per-cluster sigma_E coefficients; `BP_CHARGED_ECAL_STOCHASTIC` and `BP_CHARGED_ECAL_CONSTANT` |
 | RunBothCalo | false | Same-file ECAL-only control for the HCAL-enabled primary, sharing tracker/beam fits; requires scans off; `BP_RUN_BOTH_CALO` |
-| IncludeHcalEnergy | false compiled; true maintained card/batch | Add associated pre-HCAL to the shared calorimeter observations; `BP_INCLUDE_HCAL=0` reproduces ECAL-only steering |
+| IncludeHcalEnergy | false | `BP_INCLUDE_HCAL=1` adds associated pre-HCAL to the calorimeter observations |
 | HcalEnergyScale | 4.0 | Multiply pre-HCAL cluster energies once; `BP_HCAL_SCALE` |
 | HcalStochasticError, HcalConstantError | 0.30, 0.07 | Per-cluster sigma in GeV = `0.30 sqrt(E_H/GeV) GeV + 0.07 E_H`, with calibrated E_H; `BP_HCAL_STOCHASTIC`, `BP_HCAL_CONSTANT` |
 | BeamSpotConstraint | true | Two separate beam-only ordinary/free-loss RTS families, using an initial transverse beam measurement and usable without a breakpoint |
@@ -1737,7 +1736,7 @@ Do not rebuild/install shared runtime libraries while campaign jobs are active.
 | PARTICLES / THETAS / TRANSVERSE_MOMENTA | e- / 85 / 2.0 | Particle remains active; theta and pT are filename labels only when SAMPLE_REGION is empty |
 | MEMORY_MB | 5000 | Scheduler memory request |
 | WALLTIME_FLAVOUR | default | Frozen scheduler walltime; default omits `-wt`; test/short/mid/long/special pass through |
-| BP_RUN_BOTH_CALO | 0 | Save ECAL-only result branches beside ECAL+HCAL in one flat file; requires BP_INCLUDE_HCAL=1 and scans off |
+| BP_RUN_BOTH_CALO | 0 | Enable both calorimeter measurements in one file with location scans off. An explicit `BP_INCLUDE_HCAL=0` conflicts with paired mode. |
 | DRY_RUN | 0 | 1 prepares/prints without calling scheduler |
 | BP_SIGMA_LOG_LOSS | 0.001 | Finite positive prior sigma of b=-log(z), shared by ordinary, free-loss and truth-assisted fits |
 | BP_NEUTRAL_THETA_MRAD / BP_NEUTRAL_PHI_MRAD | 25 / 200 | Neutral-collection angular half-windows [mrad]; theta total width is 50 mrad; frozen into every newly prepared manifest/card, with explicit overrides preserved |

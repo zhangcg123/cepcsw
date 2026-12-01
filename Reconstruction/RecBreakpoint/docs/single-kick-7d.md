@@ -33,6 +33,15 @@ five-coordinate tracker fit with zero material loss and inactive location.
 Hꜰ profiles the FSR energy. The 111 separate-observation family uses its
 charged and neutral observations separately.
 
+For BP110, compare H₀, Hꜰ, Hβ and Hβꜰ for one track using the same
+calorimeter measurement. The default is ECAL-only. Require successful
+fits with actual beam and calorimeter mask 3 and the same charged/neutral
+sum. Each score is normalized −2 log L for the measurements used in the
+fit. To test whether FSR adds information after allowing material loss,
+subtract the Hβꜰ score from the Hβ score for the same solver. A small
+positive difference can arise from fitting a fluctuation with the extra
+nonnegative energy. The difference needs calibration to classify tracks.
+
 ## Choosing the solver
 
 The maintained electron run uses `BP_KICK_SOLVER=ThreeFamilies`. One event

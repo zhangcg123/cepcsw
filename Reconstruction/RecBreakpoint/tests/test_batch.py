@@ -24,6 +24,7 @@ class BatchTest(unittest.TestCase):
         self.prepare(OUTPUT_TUPLEPATH='paired', STAGES='breakpoint', SAMPLE_REGION='higgs', BP_RUN_BOTH_CALO='1', WALLTIME_FLAVOUR='mid')
         job=json.loads((self.repo/'paired/runcards/higgs-12/job.json').read_text())
         self.assertEqual(job['controls']['BP_RUN_BOTH_CALO'],'1');self.assertEqual(job['walltime_flavour'],'mid')
+        self.assertEqual(job['controls']['BP_INCLUDE_HCAL'], '1')
         self.assertNotIn('breakpoint_ecal_only',job['files'])
         card=Path(job['cards']['breakpoint']).read_text()
         self.assertIn("'BP_RUN_BOTH_CALO': '1'",card);self.assertIn('fit.RunBothCalo =',card)
@@ -77,17 +78,18 @@ class BatchTest(unittest.TestCase):
     def test_hcal_observation_is_frozen_and_validated(self):
         self.prepare(OUTPUT_TUPLEPATH='hcal_default')
         c = self.manifest('hcal_default')['controls']
-        for key, value in {'BP_INCLUDE_HCAL':'1', 'BP_HCAL_SCALE':'4.0',
+        for key, value in {'BP_INCLUDE_HCAL':'0', 'BP_RUN_BOTH_CALO':'0', 'BP_HCAL_SCALE':'4.0',
                            'BP_HCAL_STOCHASTIC':'0.30', 'BP_HCAL_CONSTANT':'0.07'}.items():
             self.assertEqual(c[key], value)
-        self.prepare(OUTPUT_TUPLEPATH='hcal_off', BP_INCLUDE_HCAL='0')
-        self.assertEqual(self.manifest('hcal_off')['controls']['BP_INCLUDE_HCAL'], '0')
+        self.prepare(OUTPUT_TUPLEPATH='hcal_on', BP_INCLUDE_HCAL='1')
+        self.assertEqual(self.manifest('hcal_on')['controls']['BP_INCLUDE_HCAL'], '1')
+        self.assertEqual(self.manifest('hcal_on')['controls']['BP_RUN_BOTH_CALO'], '0')
         for key, value in [('BP_HCAL_SCALE','0'), ('BP_HCAL_STOCHASTIC','nan'),
                            ('BP_HCAL_CONSTANT','-0.1')]:
             with self.assertRaisesRegex(ValueError, 'Invalid HCAL'):
                 self.prepare(OUTPUT_TUPLEPATH='hcal_bad', **{key:value})
         with self.assertRaisesRegex(ValueError, 'requires PreReclustering'):
-            self.prepare(OUTPUT_TUPLEPATH='hcal_final', BP_ECAL_CONSTRAINT_INPUT='FinalPFO')
+            self.prepare(OUTPUT_TUPLEPATH='hcal_final', BP_ECAL_CONSTRAINT_INPUT='FinalPFO', BP_INCLUDE_HCAL='1')
 
     def test_eehx_wrapper_full_chain_with_truth_electron_selection(self):
         launcher = self.repo/'subbreakpointhiggsjobs.sh'

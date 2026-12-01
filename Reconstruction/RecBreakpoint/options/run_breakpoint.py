@@ -221,7 +221,9 @@ fit.ChargedEcalMeasurement = os.environ.get("BP_CHARGED_ECAL_MEASUREMENT", "1") 
 # Final-PFO diagnostic branches/neutral_pfos tree remain final-PFO information.
 fit.EcalConstraintInput = os.environ.get("BP_ECAL_CONSTRAINT_INPUT", "PreReclustering")
 fit.RunBothCalo = os.environ.get("BP_RUN_BOTH_CALO", "0") == "1"
-fit.IncludeHcalEnergy = os.environ.get("BP_INCLUDE_HCAL", "1") == "1"
+fit.IncludeHcalEnergy = os.environ.get("BP_INCLUDE_HCAL", "1" if fit.RunBothCalo else "0") == "1"
+if fit.RunBothCalo and not fit.IncludeHcalEnergy:
+    raise ValueError("BP_RUN_BOTH_CALO requires BP_INCLUDE_HCAL=1")
 fit.HcalEnergyScale = float(os.environ.get("BP_HCAL_SCALE", "4.0"))
 fit.HcalStochasticError = float(os.environ.get("BP_HCAL_STOCHASTIC", "0.30"))
 fit.HcalConstantError = float(os.environ.get("BP_HCAL_CONSTANT", "0.07"))

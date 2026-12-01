@@ -14,11 +14,13 @@ class PairTest(unittest.TestCase):
             isinstance(t,ast.Attribute) and isinstance(t.value,ast.Name) and
             t.value.id=='fit' and t.attr in ('RunBothCalo','IncludeHcalEnergy') for t in n.targets)]
         self.assertEqual(len(nodes),2)
-        for flag in ('0','1'):
+        for options, expected in (({}, (False, False)),
+                                  ({'BP_INCLUDE_HCAL': '1'}, (False, True)),
+                                  ({'BP_RUN_BOTH_CALO': '1'}, (True, True))):
             fit=types.SimpleNamespace()
-            with patch.dict(os.environ,{'BP_RUN_BOTH_CALO':flag},clear=True):
+            with patch.dict(os.environ, options, clear=True):
                 exec(compile(ast.Module(body=nodes,type_ignores=[]),str(path),'exec'),{'fit':fit,'os':os})
-            self.assertEqual(fit.RunBothCalo,flag=='1');self.assertTrue(fit.IncludeHcalEnergy)
+            self.assertEqual((fit.RunBothCalo, fit.IncludeHcalEnergy), expected)
         apps=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='ApplicationMgr']
         self.assertEqual(len(apps),1)
         top=next(k.value for k in apps[0].keywords if k.arg=='TopAlg')

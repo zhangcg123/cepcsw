@@ -203,11 +203,11 @@ def prepare():
     controls.setdefault('BP_CHARGED_ECAL_ENERGY_MODE', 'ElectronPhoton')
     controls.setdefault('BP_NEUTRAL_THETA_MRAD', '25')
     controls.setdefault('BP_NEUTRAL_PHI_MRAD', '200')
-    controls.setdefault('BP_INCLUDE_HCAL', '1')
+    controls.setdefault('BP_RUN_BOTH_CALO', '0')
+    controls.setdefault('BP_INCLUDE_HCAL', controls['BP_RUN_BOTH_CALO'])
     controls.setdefault('BP_HCAL_SCALE', '4.0')
     controls.setdefault('BP_HCAL_STOCHASTIC', '0.30')
     controls.setdefault('BP_HCAL_CONSTANT', '0.07')
-    controls.setdefault('BP_RUN_BOTH_CALO', '0')
     for key in ('BP_SELECT_TRUTH_PRODUCTION_ELECTRONS',
                 'BP_TRUTH_OVERRIDE', 'BP_VERBOSE', 'BP_VERIFY_KF', 'BP_FREE_LOSS_FIT',
                 'BP_BEAM_SPOT_FSR_LOSS', 'BP_INCLUDE_HCAL', 'BP_RUN_BOTH_CALO',

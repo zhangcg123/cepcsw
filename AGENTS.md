@@ -392,6 +392,8 @@ the calorimeter observation. The maintained electron card runs the
 truth-interval FixedSite control, continuous SIMPLEX and iterated 7D on
 each selected track in one event loop. The flat file contains three track
 trees sharing one set of observations and no-kick references.
+The normal run uses ECAL-only. Associated HCAL and paired calorimeter
+comparisons require explicit steering.
 The [three-solver publication check](agents_record/2026-12-01-three-breakpoint-solver-families.md)
 records the grouped-versus-single comparisons. The production installation
 is still the earlier BP implementation.
