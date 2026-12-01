@@ -15,6 +15,10 @@ import subprocess
 import sys
 import warnings
 
+# This helper is also loaded directly by path by frozen-job tooling.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bp110_schema import HB, canonical_name, required_hypothesis_fields
+
 ORDER = ('sim', 'trk', 'calodigi', 'rec', 'breakpoint')
 SIM_CALO_COLLECTIONS = (
     'EcalBarrelCollection', 'EcalBarrelContributionCollection',
@@ -440,20 +444,30 @@ def submit_prepared(value):
 def verify_solver_families(root_file, controls):
     keys = ('event_index', 'input_track_index', 'production_electron_track_selected')
     required = {'kick_solver', 'status', 'rts_pt', 'rts_kick_s_mm', 'free_loss_likelihood_nll2', *keys}
-    for prefix in (('', 'ecal_only_') if controls.get('BP_RUN_BOTH_CALO') == '1' else ('',)):
+    bases = ('', 'ecal_only_') if controls.get('BP_RUN_BOTH_CALO') == '1' else ('',)
+    fsr = fsr_loss_enabled(controls)
+    for prefix in bases:
         for family in ('charged_ecal_ordinary_', 'charged_ecal_free_loss_'):
             required.update(prefix + family + field for field in ('result_status', 'rts_ip_parameters'))
-        if fsr_loss_enabled(controls):
+        if fsr:
             required.update(prefix + 'charged_ecal_free_loss_fsr_' + field
                             for field in ('status', 'energy', 'electron_p4'))
 
     primary_rows = None
+    canonical = False
     for solver in ('FixedSite', 'ContinuousSimplex', 'Iterated7D'):
         name = 'breakpoint' if solver == 'FixedSite' else 'breakpoint_' + solver
         tree = root_file.Get(name)
         if not tree:
             raise RuntimeError('Missing solver tree: ' + name)
-        for branch in sorted(required):
+        if primary_rows is None:
+            canonical = bool(tree.GetBranch(HB + 'result_status'))
+        tree_required = required
+        if canonical:
+            tree_required = {canonical_name(branch) for branch in required}
+            for base in bases:
+                tree_required.update(required_hypothesis_fields(base, solver == 'FixedSite', fsr))
+        for branch in sorted(tree_required):
             if not tree.GetBranch(branch):
                 raise RuntimeError(f'Missing {name}.{branch}')
         tree.SetBranchStatus('*', 0)
@@ -535,14 +549,21 @@ def verify(path, stage, ecal_constraint_input=None, hit_scan=False,
                      'truth_ecal_entry_y', 'truth_ecal_entry_z',
                      'truth_ecal_entry_px', 'truth_ecal_entry_py', 'truth_ecal_entry_pz'):
             if not tree.GetBranch(name): raise RuntimeError('Missing matched flat branch: ' + name)
+        canonical = bool(tree.GetBranch(HB + 'result_status'))
         for constraint in ('beam_spot', 'charged_ecal', 'neutral_ecal'):
             for method in ('ordinary', 'free_loss'):
                 prefix = constraint + '_' + method + '_'
                 for suffix in ('rts_pt', 'rts_pt_error', 'rts_calo_pt',
                                'rts_calo_pt_error', 'constraint_status', 'rts_index',
                                'constraint_mask', 'constraint_requested_mask','rts_resolved_ecal_sum_applied'):
-                    if not tree.GetBranch(prefix + suffix):
-                        raise RuntimeError('Missing cumulative constraint branch: ' + prefix + suffix)
+                    name = canonical_name(prefix + suffix) if canonical else prefix + suffix
+                    if not tree.GetBranch(name):
+                        raise RuntimeError('Missing cumulative constraint branch: ' + name)
+        if canonical and family_controls is None:
+            fsr = bool(tree.GetBranch('bp110_fsr_only_status') or tree.GetBranch('bp110_ebrem_and_fsr_status'))
+            for name in required_hypothesis_fields('', True, fsr):
+                if not tree.GetBranch(name):
+                    raise RuntimeError('Missing BP110 hypothesis branch: ' + name)
         neutral = file.Get('neutral_pfos')
         if not neutral or not all(neutral.GetBranch(name) for name in (
                 'neutral_ecal_cluster_energy', 'ebrem_photon_ecal_entry_status',
@@ -609,15 +630,21 @@ def verify_calo_comparison(job):
     path=job['files']['breakpoint']
     frame=ROOT.RDataFrame('breakpoint',path)
     required={'run_both_calo','include_hcal_energy'}
+    fsr=fsr_loss_enabled(job.get('controls',{}))
     for prefix in ('','ecal_only_'):
         required.update(prefix+'null_110_'+suffix for suffix in ('fit_status','nll2','ip_parameters'))
         for family in ('charged_ecal_ordinary_','charged_ecal_free_loss_',
                        'neutral_ecal_ordinary_','neutral_ecal_free_loss_'):
             required.update(prefix+family+suffix for suffix in ('result_status','rts_ip_parameters','constraint_mask'))
-        if fsr_loss_enabled(job.get('controls',{})):
+        if fsr:
             for family in ('fsr_only_110_','charged_ecal_free_loss_fsr_','neutral_ecal_free_loss_fsr_'):
                 required.update(prefix+family+suffix for suffix in ('status','energy','electron_p4'))
-    missing=required-set(map(str,frame.GetColumnNames()))
+    columns=set(map(str,frame.GetColumnNames()))
+    if HB+'result_status' in columns:
+        required={canonical_name(name) for name in required}
+        for base in ('','ecal_only_'):
+            required.update(required_hypothesis_fields(base, True, fsr))
+    missing=required-columns
     if missing: raise RuntimeError('Missing same-file calorimeter results: '+', '.join(sorted(missing)))
     flags=frame.AsNumpy(['run_both_calo','include_hcal_energy'])
     if not flags['run_both_calo'].all() or not flags['include_hcal_energy'].all():

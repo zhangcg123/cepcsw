@@ -77,37 +77,77 @@ same `(event_index, input_track_index)` key and the
 | `breakpoint_ContinuousSimplex` | Continuous SIMPLEX fits and their status |
 | `breakpoint_Iterated7D` | Iterated 7D fits and their status |
 
-For example, `charged_ecal_free_loss_rts_pt` gives the BP110 electron IP
-pT for the solver identified by its tree. Read `charged_ecal_free_loss_fsr_*`
-in the same tree for that solver's floating-FSR result. Paired calorimetry
-adds the `ecal_only_` family in each tree. A failed truth-interval match can
-leave either reconstructed solver with a valid fit on the same row. Check
-the status and actual constraint mask independently for each result.
-
 ### BP110 branches for offline hypothesis selection
 
-The analysis chooses the hypothesis per track. For each field below,
-concatenate the row's prefix and suffix. The FSR families use the same
-track and photon suffixes. The material-only family groups its score under
-`optimizer_` and its IP state under `rts_`.
+Choose one prefix per hypothesis. In paired calorimetry, add `ecal_only_`
+in front of the prefix for the ECAL-only measurement. A normal ECAL-only
+run uses the unprefixed measurement.
 
-| Hypothesis | Prefix | −2 log L | Electron IP helix | Status and actual mask |
-| --- | --- | --- | --- | --- |
-| H₀ | `null_110_` | `nll2` | `ip_parameters` | `fit_status`, `actual_constraint_mask` |
-| Hꜰ | `fsr_only_110_` | `nll2` | `electron_ip_parameters` | `status`, `constraint_mask` |
-| Hβ | `charged_ecal_free_loss_` | `optimizer_nll2` | `rts_ip_parameters` | `optimizer_status`, `constraint_status`, `constraint_mask` |
-| Hβꜰ | `charged_ecal_free_loss_fsr_` | `nll2` | `electron_ip_parameters` | `status`, `constraint_mask` |
+| Hypothesis allowed in the fit | Prefix | Tree in a grouped run |
+| --- | --- | --- |
+| Neither material eBrem nor FSR | `bp110_no_ebrem_no_fsr_` | `breakpoint` |
+| FSR only | `bp110_fsr_only_` | `breakpoint` |
+| Material eBrem only | `bp110_ebrem_only_` | Solver's own tree |
+| Both material eBrem and FSR | `bp110_ebrem_and_fsr_` | Solver's own tree |
 
-H₀ uses one-element score, fit-status and mask vectors for its single
-reference entry. The three other scores are scalars. For a fitted FSR
-result, `electron_p4` is the electron four-vector and `energy`, `px`,
-`py`, `pz` are the fitted photon's components under the same prefix.
-`charged_ecal_free_loss_*` also matches the longer Hβꜰ prefix; read the
-exact branch names when comparing the two. The shared track key and the
-input measurements are independent of these hypothesis prefixes.
+All four use **the same suffixes** for these quantities:
 
-- The free-loss optimizer fields `b` and `s_mm` are the physical log loss
-  and fitted coordinate. The solver, call count, iteration count, attempt
+| Suffix | Meaning |
+| --- | --- |
+| `minus2_log_likelihood` | Scalar raw −2 log L, including the covariance normalization |
+| `score_valid` | This row has a finite score from the requested full BP110 hypothesis |
+| `constraint_mask` | Actual applied measurements. Full BP110 has mask 3 (beam and calorimeter). |
+| `electron_ip_parameters` | Five fitted electron helix parameters at the interaction point |
+
+For example, read `bp110_ebrem_only_score_valid` before using
+`bp110_ebrem_only_minus2_log_likelihood`. A fallback may supply a usable
+track, and even a finite diagnostic score, while its requested hypothesis
+has `score_valid=false`. A fitted loss at its zero boundary is allowed.
+For a four-way comparison, also check that the four fits used the same
+observations. Hypothesis selection and any score thresholds belong in analysis.
+
+The material hypotheses expose `ebrem_log_loss` and
+`ebrem_path_length_mm`. The FSR hypotheses expose `electron_p4`,
+`fsr_photon_energy_gev` and `fsr_photon_px_gev`, `fsr_photon_py_gev`,
+`fsr_photon_pz_gev`. The four-vector convention is (E, px, py, pz).
+H₀ and Hβ save the electron's packed EDM `electron_ip_covariance` (21
+elements). Hꜰ and Hβꜰ save `joint_ip_energy_covariance` (6×6) and
+`joint_p4_covariance` (8×8) including electron–photon correlations.
+Stage and optimizer statuses remain available under their own hypothesis.
+
+Earlier 7D files used `null_110_nll2[0]`, `fsr_only_110_nll2`,
+`charged_ecal_free_loss_optimizer_nll2` and
+`charged_ecal_free_loss_fsr_nll2` in the order shown above. On new
+files H₀ uses the same scalar score and mask layout as the three other
+hypotheses. The grouped trees still use the same track key.
+
+The [compatibility reader](../options/bp110_schema.py) exposes these names
+on existing flat files. Pass a complete track row so it can check the
+fit status, actual measurements and optimizer provenance in older schemas.
+For example, with the options directory on the Python path:
+
+```python
+from bp110_schema import canonical_row
+
+track = canonical_row(tree.arrays(entry_start=i, entry_stop=i + 1)[0].to_list())
+material = "bp110_ebrem_only_"
+joint = "bp110_ebrem_and_fsr_"
+if track[material + "score_valid"] and track[joint + "score_valid"]:
+    q_fsr = track[material + "minus2_log_likelihood"] - track[joint + "minus2_log_likelihood"]
+```
+
+This compares the two material hypotheses within one solver and calorimeter
+view with floating FSR enabled. For a grouped run, join its H₀ and Hꜰ
+references from `breakpoint` by `(event_index, input_track_index)`.
+The archived 6D production recorded enough information to identify fitted
+joint scores. Its unsaved joint loss and path length remain unavailable.
+The [tuple migration check](../../../agents_record/2026-12-01-bp110-hypothesis-tuple-schema.md)
+records the fallback and zero-loss controls.
+
+### Material solver diagnostics
+
+- The BP110 material fields `ebrem_log_loss` and `ebrem_path_length_mm`
+  are the physical log loss and fitted coordinate. The solver, call count, iteration count, attempt
   count and convergence status summarize the search. The full diagnostic tree
   also records the individual trials (`trial_s_mm`, `trial_b` and
   `trial_objective_nll2`). Use the corresponding single-solver run for a

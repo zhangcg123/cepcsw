@@ -200,11 +200,10 @@ validation.
 
 RecBreakpoint now independently attempts a genuine 5D no-breakpoint110
 reference for each processed track, before truth-location matching and
-regardless of scans or floating FSR. It persists as null_110_* with the same
+regardless of scans or floating FSR. The 7D branch writes it under `bp110_no_ebrem_no_fsr_` with the same
 configured beam/ECAL observations as the scan null, no loss/FSR coordinate,
-and explicit failed/NaN results when unavailable. Existing endpoint families
-are unchanged; no online hypothesis selector is installed. The schema and
-mechanical gate are in agents_record/2026-11-13-always-null110-reference.md.
+and an explicit score-validity flag. The original fit gate is documented in
+`agents_record/2026-11-13-always-null110-reference.md`.
 
 Native ECAL cluster MC weights inherit 1D crystal-bar/U–V projection fractions
 through energy splitting. They are not independently validated spatial 3D
@@ -396,7 +395,10 @@ trees sharing one set of observations and no-kick references.
 The normal run uses ECAL-only. Associated HCAL and paired calorimeter
 comparisons require explicit steering.
 The [three-solver publication check](agents_record/2026-12-01-three-breakpoint-solver-families.md)
-records the grouped-versus-single comparisons. The production installation
+records the grouped-versus-single comparisons. The
+[BP110 tuple migration check](agents_record/2026-12-01-bp110-hypothesis-tuple-schema.md)
+documents the four named hypothesis scores and their per-track validity.
+The production installation
 is still the earlier BP implementation.
 Read [solver steering and tuple semantics](Reconstruction/RecBreakpoint/docs/single-kick-7d.md)
 and [the mechanical validation and current limits](agents_record/2026-12-01-single-kick-7d.md)

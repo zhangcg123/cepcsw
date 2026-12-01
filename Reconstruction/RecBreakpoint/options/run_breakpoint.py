@@ -154,7 +154,7 @@ fit.IntervalSelectionMode = os.environ.get("BP_INTERVAL_SELECTION_MODE", "Truth"
 # Keep every enabled approach's normal truth-location endpoint. Optionally scan
 # only these free-loss setups AFTER publishing those endpoints; default [].
 # [] disables location scans; the independent kind=0/setup110 reference is
-# always attempted and saved in null_110_*, including with scans disabled.
+# always attempted and saved in bp110_no_ebrem_no_fsr_*, including with scans disabled.
 # Clear the list when FreeLossFit is OFF or mode is not Truth.
 # 0=tracker,100=+beam,110=+charged,111=+separate neutral. Required switches must
 # already be ON. No online ranking; full scan values go to location_scan_*.
@@ -205,7 +205,7 @@ fit.NeutralLossConstantError = float(os.environ.get("BP_NEUTRAL_CONSTANT", "0.00
 # FreeLossFit optimizes actual b at the selected site with FixedSite.
 # A floating-location solver always optimizes both physical parameters.
 fit.FreeLossFit = os.environ.get("BP_FREE_LOSS_FIT", "1") == "1"
-# FSR families for 110/111 plus independent no-material fsr_only_110_* (H_F).
+# FSR families for 110/111 plus independent no-material bp110_fsr_only_* (H_F).
 # 000/100 keep FSR undetermined; this switch controls H_F too.
 fit.ExperimentalBeamSpotFsrLoss = fsr_loss_enabled(os.environ)
 # Cumulative constraint stages for ordinary augmented KF/RTS and free-loss.

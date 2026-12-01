@@ -76,9 +76,9 @@ within a solver. Calorimeter-dependent hypotheses are fitted for each measuremen
 
 In paired mode, unprefixed result names refer to ECAL+HCAL.
 The ECAL-only result names add `ecal_only_`, for example
-`ecal_only_null_110_nll2`, `ecal_only_fsr_only_110_energy`,
-`ecal_only_charged_ecal_free_loss_rts_ip_parameters` and
-`ecal_only_charged_ecal_free_loss_fsr_electron_p4`. Statuses, applied/requested
+`ecal_only_bp110_no_ebrem_no_fsr_minus2_log_likelihood`, `ecal_only_bp110_fsr_only_fsr_photon_energy_gev`,
+`ecal_only_bp110_ebrem_only_electron_ip_parameters` and
+`ecal_only_bp110_ebrem_and_fsr_electron_p4`. Statuses, applied/requested
 masks, optimizer diagnostics, minimized likelihoods, covariances and fitted
 losses remain separate. Both branches independently fall back to the shared
 accepted beam/tracker result. H0 and HF are attempted before truth-location
@@ -233,7 +233,7 @@ at the breakpoint, charged at ECAL), not in output-stage order.
 | Switch | Ordinary flat prefix | Free-loss flat prefix |
 |---|---|---|
 | BeamSpotConstraint | beam_spot_ordinary_rts_ | beam_spot_free_loss_rts_ |
-| ChargedEcalMeasurement | charged_ecal_ordinary_rts_ | charged_ecal_free_loss_rts_ |
+| ChargedEcalMeasurement | charged_ecal_ordinary_rts_ | bp110_ebrem_only_ |
 | NeutralEcalMeasurement | neutral_ecal_ordinary_rts_ | neutral_ecal_free_loss_rts_ |
 
 Every prefix has `pt`, `pt_error`, `ip_parameters`, `ip_covariance`, and
@@ -510,16 +510,14 @@ setup-110 reference, even with `LocationScanSetups=[]`, in Manual mode, with
 FreeLossFit/FSR floating off, or when later truth-location matching fails.
 It reuses the scan's native 5D KF/RTS null implementation, before selecting any
 material interval, and saves one `kind=0`, `hit=-1`, `setup=110` entry under
-`null_110_*`. No loss coordinate, loss-prior optimization or floating FSR is
+`bp110_no_ebrem_no_fsr_*`. No loss coordinate, loss-prior optimization or floating FSR is
 introduced. With configured ElectronPhoton and a collected neutral it observes
 the same C+N with `hypot(sigma_C,sigma_N)` as the scan null; ElectronOnly or no
 neutral uses C. No previous fitted posterior supplies its seed.
 
-The `null_110_*` suffixes and native state strides match `location_scan_*`
-below: score/chi2/log determinant/dimensions, pT/error, IP parameters/covariance,
-actual mask, fit/attempt status and error are saved. Read the entry with
-`fit_status=2` and `actual_constraint_mask=3` for a valid beam+ECAL reference;
-`status=1` alone only says reference data were recorded. Missing beam/charged
+Read its scalar `score_valid`, `minus2_log_likelihood` and `constraint_mask`
+alongside `electron_ip_parameters` and `electron_ip_covariance`. The fit and
+attempt diagnostics retain their original one-entry layout for a selected track. Missing beam/charged
 ECAL inputs leave a failed entry with NaN score/state, not an inherited 100/000
 result. Unselected tracks remain status0 with empty vectors. Loss/prior fields
 stay NaN and Minuit status is -99. Truth-reference fields are inactive because
@@ -528,7 +526,7 @@ ordinary endpoints. This is passive output, with no ranking or selector.
 
 The optional location scan and its existing `location_scan_*` fields retain
 their previous behavior. When enabled, its own setup-110 null can be compared
-directly with `null_110_*`. No scan is needed to produce the independent
+directly with `bp110_no_ebrem_no_fsr_*`. No scan is needed to produce the independent
 reference. Existing tuples do not gain these branches without rerunning BP;
 REC files remain valid.
 
@@ -1046,7 +1044,7 @@ extended KF; the separate terms make those differences auditable.
 sets the compiled Gaudi property `ExperimentalBeamSpotFsrLoss`. It adds separate
 110/111 electron + FSR-photon output families; ordinary control endpoints remain
 separate. 000/100 keep FSR undetermined. Set the variable to `0` to disable.
-The same switch now also writes the independent `fsr_only_110_*` H_F fit for
+The same switch now also writes the independent `bp110_fsr_only_*` H_F fit for
 every processed track: genuine 5D trajectory plus floating FSR, with no material
 interval, before truth matching. It shares H0's configured ECAL observation and
 does not replace any existing endpoint or choose a hypothesis automatically.
@@ -1202,7 +1200,7 @@ estimate of process noise is used. The scalar energy measurement updates that
 ECAL-face state. RTS first traverses this ECAL-to-last-tracker edge, then the
 ordinary tracker edges inward. For a successful ON fit, the updated ECAL-face
 state is also the published `charged_ecal_ordinary_rts_calo_*` /
-`charged_ecal_free_loss_rts_calo_*` state. No cluster position enters the
+`bp110_ebrem_only_rts_calo_*` state. No cluster position enters the
 measurement. Each free-loss trial scores the tracker likelihood plus the
 conditional ECAL-energy likelihood.
 The provisional per-cluster error is

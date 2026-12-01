@@ -291,7 +291,7 @@ class BatchTest(unittest.TestCase):
                 self.prepare(OUTPUT_TUPLEPATH='stale_'+stale,BP_RESOLVED_ECAL_ENERGY_MODE=stale)
 
     def test_resolved_ecal_output_requires_applied_flag(self):
-        for missing in ('charged_ecal_free_loss_rts_resolved_ecal_sum_applied','neutral_ecal_free_loss_rts_resolved_ecal_sum_applied'):
+        for missing in ('bp110_ebrem_only_rts_resolved_ecal_sum_applied','neutral_ecal_free_loss_rts_resolved_ecal_sum_applied'):
             with self.subTest(missing=missing):
                 tree=MagicMock(); tree.GetEntries.return_value=2
                 tree.GetBranch.side_effect=lambda name: None if name==missing else object()
@@ -489,7 +489,7 @@ class BatchTest(unittest.TestCase):
                 if solver == 'Iterated7D':
                     if failure == 'missing_tree': continue
                     if failure == 'missing_endpoint':
-                        tree.GetBranch.side_effect = lambda b: b != 'charged_ecal_free_loss_fsr_energy'
+                        tree.GetBranch.side_effect = lambda b: b != 'bp110_ebrem_and_fsr_fsr_photon_energy_gev'
                     if failure == 'solver': rows[0].kick_solver = 'FixedSite'
                     if failure == 'row': rows.pop()
                     if failure == 'order': rows.reverse()
@@ -583,6 +583,7 @@ class BatchTest(unittest.TestCase):
                     'DumpGsfTrks/full_chain.py.bk',
                     'Reconstruction/RecBreakpoint/options/run_breakpoint.py', 'dump_breakpoint.sh',
                     'subbreakpointjobs.sh', 'subbreakpointhiggsscanjobs.sh',
+                    'Reconstruction/RecBreakpoint/options/bp110_schema.py',
                     'Reconstruction/RecBreakpoint/options/batch_breakpoint.py']:
             dest = self.repo/rel; dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO/rel, dest)

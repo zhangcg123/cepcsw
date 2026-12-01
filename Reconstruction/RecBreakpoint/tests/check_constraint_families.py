@@ -1,7 +1,7 @@
 """Check OFF NaNs, accumulated measurement masks, and unchanged baseline results."""
 import argparse
 import math
-from check_shared_ecal_outputs import rows, equal
+from check_shared_ecal_outputs import rows, equal, canonical_name
 
 KINDS = ("beam_spot", "charged_ecal", "neutral_ecal")
 BASE_PREFIXES = ("rts_", "ordinary_likelihood_", "free_loss_rts_",
@@ -39,15 +39,16 @@ def main():
             if kind in enabled:
                 requested |= bit
             for method in ("ordinary", "free_loss"):
-                prefix = f"{kind}_{method}_"
+                legacy_prefix = f"{kind}_{method}_"
+                prefix = canonical_name(legacy_prefix)
                 assert not any(k.startswith(prefix + "backward_") for k in row)
                 if method == "free_loss":
                     assert not any(k.startswith(prefix + "likelihood_") for k in row), (key, prefix)
                     for suffix in ("status", "nll2", "quadratic", "logdet", "objective_nll2"):
-                        assert prefix + "optimizer_" + suffix in row, (key, prefix, suffix)
+                        assert canonical_name(legacy_prefix + "optimizer_" + suffix) in row, (key, prefix, suffix)
                     if row[prefix + "optimizer_status"] == 2:
-                        assert math.isfinite(row[prefix + "optimizer_nll2"]), (key, prefix)
-                        assert math.isclose(row[prefix + "optimizer_nll2"],
+                        assert math.isfinite(row[canonical_name(legacy_prefix + "optimizer_nll2")]), (key, prefix)
+                        assert math.isclose(row[canonical_name(legacy_prefix + "optimizer_nll2")],
                                             row[prefix + "optimizer_objective_nll2"], abs_tol=1e-8)
                 status = row[prefix + "constraint_status"]
                 if kind not in enabled:
@@ -56,8 +57,8 @@ def main():
                     assert row[prefix + "constraint_requested_mask"] == 0
                     for name in ("pt", "pt_error", "calo_pt", "calo_pt_error"):
                         assert math.isnan(row[prefix + "rts_" + name]), (key, prefix, name)
-                    assert row[prefix + "rts_ip_parameters"] == []
-                    assert row[prefix + "rts_ip_covariance"] == []
+                    assert row[canonical_name(legacy_prefix + "rts_ip_parameters")] == []
+                    assert row[canonical_name(legacy_prefix + "rts_ip_covariance")] == []
                 else:
                     assert status in (1, 2, -1), (key, prefix, status)
                     assert row[prefix + "constraint_requested_mask"] == requested
@@ -81,6 +82,8 @@ def main():
         if not path:
             continue
         assert prefixes, "Specify --stages for --compare"
+        if "charged_ecal_" in prefixes:
+            prefixes += ("bp110_ebrem_",)
         other = index(path)
         common = data.keys() & other.keys()
         assert common, "No paired events"

@@ -7,12 +7,12 @@
 #include <stdexcept>
 
 namespace breakpoint {
-void FitPairTuple::Endpoint::book(TTree& tree, const std::string& prefix) {
+void FitPairTuple::Endpoint::book(TTree& tree, const std::string& prefix, const std::string& ipPrefix) {
   tree.Branch((prefix + "pt").c_str(), &pt);
   tree.Branch((prefix + "pt_error").c_str(), &ptError);
   tree.Branch((prefix + "resolved_ecal_sum_applied").c_str(), &resolvedEcalSum);
-  tree.Branch((prefix + "ip_parameters").c_str(), &parameters);
-  tree.Branch((prefix + "ip_covariance").c_str(), &covariance);
+  tree.Branch((ipPrefix + "ip_parameters").c_str(), &parameters);
+  tree.Branch((ipPrefix + "ip_covariance").c_str(), &covariance);
   tree.Branch((prefix + "kick_s_mm").c_str(), &kickSMm);
   tree.Branch((prefix + "fitted_log_loss").c_str(), &loss);
   tree.Branch((prefix + "fitted_log_loss_variance").c_str(), &lossVariance);
@@ -47,14 +47,14 @@ void FitPairTuple::States::assign(const std::vector<TrackState>& states) {
   }
 }
 
-void FitPairTuple::book(TTree& tree, const std::string& prefix, bool includeBackward, bool includeIndices, bool perHit) {
+void FitPairTuple::book(TTree& tree, const std::string& prefix, bool includeBackward, bool includeIndices, bool perHit, bool bp110) {
   m_perHit = perHit;
   tree.Branch((prefix + "result_status").c_str(), &m_status);
   if (includeIndices) tree.Branch((prefix + "rts_index").c_str(), &m_rtsIndex);
   if (includeIndices && includeBackward) tree.Branch((prefix + "backward_index").c_str(), &m_backwardIndex);
   tree.Branch((prefix + "kf_chi2").c_str(), &m_kfChi2);
-  m_rts.book(tree, prefix + "rts_");
-  if (includeBackward) m_backward.book(tree, prefix + "backward_");
+  m_rts.book(tree, prefix + "rts_", prefix + (bp110 ? "electron_" : "rts_"));
+  if (includeBackward) m_backward.book(tree, prefix + "backward_", prefix + "backward_");
   tree.Branch((prefix + "breakpoint_interval").c_str(), &m_intervals);
   tree.Branch((prefix + "forward_chi2").c_str(), &m_forwardChi2);
   if (includeBackward) tree.Branch((prefix + "backward_chi2").c_str(), &m_backwardChi2);

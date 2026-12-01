@@ -4,7 +4,8 @@
 #include <limits>
 
 namespace breakpoint {
-void FreeLossTuple::book(TTree& tree, const std::string& prefix, bool trials) {
+void FreeLossTuple::book(TTree& tree, const std::string& base, bool trials, bool bp110) {
+  const std::string prefix = bp110 ? base + "optimizer_" : base;
   m_recordTrials = trials;
   auto branch = [&](const char* suffix, auto* address) {
     tree.Branch((prefix + suffix).c_str(), address);
@@ -16,8 +17,15 @@ void FreeLossTuple::book(TTree& tree, const std::string& prefix, bool trials) {
   branch("applied", &m_applied);
   branch("status", &m_status);
   branch("interval", &m_interval);
-  branch("b", &m_b);
-  branch("s_mm", &m_sMm);
+  if (bp110) {
+    tree.Branch((base + "ebrem_log_loss").c_str(), &m_b);
+    tree.Branch((base + "ebrem_path_length_mm").c_str(), &m_sMm);
+    tree.Branch((base + "minus2_log_likelihood").c_str(), &m_nll2);
+  } else {
+    branch("b", &m_b);
+    branch("s_mm", &m_sMm);
+    branch("nll2", &m_nll2);
+  }
   branch("solver", &m_solver);
   branch("location_active", &m_locationActive);
   branch("calls", &m_calls);
@@ -30,7 +38,6 @@ void FreeLossTuple::book(TTree& tree, const std::string& prefix, bool trials) {
   branch("b_error", &m_errorB);
   branch("minuit_status", &m_minuitStatus);
   branch("edm", &m_edm);
-  branch("nll2", &m_nll2); // includes all enabled KF measurements
   branch("quadratic", &m_quadratic);
   branch("logdet", &m_logdet);
   branch("objective_nll2", &m_objectiveNll2);

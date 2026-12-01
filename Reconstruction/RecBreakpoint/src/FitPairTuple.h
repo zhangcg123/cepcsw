@@ -12,7 +12,7 @@ namespace breakpoint {
 class FitPairTuple {
 public:
   void book(TTree& tree, const std::string& prefix, bool includeBackward = true,
-            bool includeIndices = true, bool perHit = true);
+            bool includeIndices = true, bool perHit = true, bool bp110 = false);
   void reset();
   void assign(const PairedFitResult& pair, double bz, int status, int rtsIndex, int backwardIndex);
   void assignKF(const edm4hep::Track& track, double bz, int rtsIndex, int backwardIndex);
@@ -24,7 +24,7 @@ private:
     double pt = 0, ptError = 0, kickSMm = std::numeric_limits<double>::quiet_NaN();
     bool resolvedEcalSum = false;
     std::vector<double> parameters, covariance, loss, lossVariance;
-    void book(TTree& tree, const std::string& prefix);
+    void book(TTree& tree, const std::string& prefix, const std::string& ipPrefix);
     void assign(const FitResult& fit, double bz);
   };
   struct States {

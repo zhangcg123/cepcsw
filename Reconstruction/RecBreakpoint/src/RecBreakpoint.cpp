@@ -955,6 +955,8 @@ StatusCode RecBreakpoint::execute() {
       freeBackwardIndices->push_back(m_freeLossTracks.backwardIndex());
       diffuseStatuses->push_back(m_diffuseStatus);
       diffuseIndices->push_back(m_diffuseIndex);
+      m_calo.prepareScores();
+      if (m_runBothCalo) m_ecalOnly.prepareScores();
       return m_tree->Fill() >= 0;
     };
     m_electronTrackSelected = !m_selectTruthElectrons ? 0 :
@@ -1547,6 +1549,7 @@ StatusCode RecBreakpoint::execute() {
                 throw std::runtime_error(detail.str());
               }
               experiment=std::move(*fitted.fitted);
+              if (stage==2) calo.materialFsrOptimized=true;
             }
             previousFsr=experiment.rts.beamFsr;
             if(!previousFsr)throw std::runtime_error("Missing FSR diagnostics");

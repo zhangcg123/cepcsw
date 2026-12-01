@@ -9,6 +9,7 @@
 #include "LocationFitScan.h"
 #include "TTree.h"
 #include <array>
+#include <cmath>
 
 namespace breakpoint {
 // One calorimeter observation's results; inputs and tracker fits stay shared.
@@ -30,34 +31,68 @@ struct CalorimeterFitTuple {
   std::array<int,6> status{},mask{},requestedMask{};
   std::array<std::string,6> error;
 
+  // The independent no-kick reference is a singleton in the scan engine.
+  // Publish one scalar per track for likelihood comparisons.
+  double nullScore = FsrFamilyTuple::missing;
+  int nullMask = 0;
+  bool nullScoreValid = false, fsrScoreValid = false;
+  bool materialScoreValid = false, materialFsrScoreValid = false;
+  bool materialFsrOptimized = false;
+
+  void prepareScores() {
+    const auto valid = [](double score, int actualMask, bool fitted) {
+      return fitted && actualMask == 3 && std::isfinite(score);
+    };
+    nullScore = null110.nll2.size()==1 ? null110.nll2.front() : FsrFamilyTuple::missing;
+    nullMask = null110.actualMask.size()==1 ? null110.actualMask.front() : 0;
+    nullScoreValid = valid(nullScore,nullMask,
+        null110.fitStatus.size()==1 && null110.fitStatus.front()==2);
+    fsrScoreValid = valid(fsrOnly110.nll2,fsrOnly110.mask,fsrOnly110.status==2);
+    materialScoreValid = valid(optimization[1].minus2LogLikelihood(),mask[3],
+        optimization[1].applied() && tracks[3].status()==2 && status[3]==2);
+    const auto& both = fsr.families[2];
+    materialFsrScoreValid = valid(both.nll2,both.mask,both.status==2 && materialFsrOptimized);
+  }
+
   void book(TTree& tree, const std::string& prefix, bool fsrEnabled, bool primary, bool fullDiagnostics = true) {
-    if (fullDiagnostics) null110.book(tree,prefix+"null_110_");
+    if (fullDiagnostics) {
+      const auto name = prefix+"bp110_no_ebrem_no_fsr_";
+      null110.book(tree,name,true);
+      tree.Branch((name+"minus2_log_likelihood").c_str(),&nullScore);
+      tree.Branch((name+"constraint_mask").c_str(),&nullMask);
+      tree.Branch((name+"score_valid").c_str(),&nullScoreValid);
+    }
     if (fsrEnabled) {
-      if (primary) fsr.book(tree);
-      else for (int i=2;i<4;++i) fsr.families[i].book(tree,prefix+prefixes[2*i-1]+"fsr_");
+      fsr.book(tree,prefix,primary);
+      tree.Branch((prefix+ebremAndFsr110Prefix+"score_valid").c_str(),&materialFsrScoreValid);
     }
     if (fsrEnabled && fullDiagnostics) {
-      fsrOnly110.book(tree,prefix+"fsr_only_110_");
-      tree.Branch((prefix+"fsr_only_110_ecal_observed_energy").c_str(),&fsrOnlyEnergy);
-      tree.Branch((prefix+"fsr_only_110_ecal_observed_error").c_str(),&fsrOnlyError);
-      tree.Branch((prefix+"fsr_only_110_resolved_ecal_sum_applied").c_str(),&fsrOnlyResolvedSum);
-      tree.Branch((prefix+"fsr_only_110_measurement_dimensions").c_str(),&fsrOnlyDimensions);
+      const auto name = prefix+"bp110_fsr_only_";
+      fsrOnly110.book(tree,name,FsrTupleLayout::FsrOnly110);
+      tree.Branch((name+"score_valid").c_str(),&fsrScoreValid);
+      tree.Branch((name+"ecal_observed_energy").c_str(),&fsrOnlyEnergy);
+      tree.Branch((name+"ecal_observed_error").c_str(),&fsrOnlyError);
+      tree.Branch((name+"resolved_ecal_sum_applied").c_str(),&fsrOnlyResolvedSum);
+      tree.Branch((name+"measurement_dimensions").c_str(),&fsrOnlyDimensions);
     }
     for (std::size_t i=primary ? 0 : 2;i<tracks.size();++i) {
-      const auto name=prefix+prefixes[i];
-      tracks[i].book(tree,name,false,primary,fullDiagnostics);
+      const bool material110 = i==3;
+      const auto name=prefix+(material110 ? "bp110_ebrem_only_" : prefixes[i]);
+      tracks[i].book(tree,name,false,primary,fullDiagnostics,material110);
       calo[i].book(tree,name+"rts_");
       if (i%2==0) likelihood[i/2].book(tree,name+"likelihood_");
       tree.Branch((name+"constraint_status").c_str(),&status[i]);
       tree.Branch((name+"constraint_mask").c_str(),&mask[i]);
       tree.Branch((name+"constraint_requested_mask").c_str(),&requestedMask[i]);
       tree.Branch((name+"constraint_error").c_str(),&error[i]);
-      if (i%2) optimization[i/2].book(tree,name+"optimizer_",fullDiagnostics);
+      if (i%2) optimization[i/2].book(tree,material110 ? name : name+"optimizer_",fullDiagnostics,material110);
+      if (material110) tree.Branch((name+"score_valid").c_str(),&materialScoreValid);
     }
   }
   void reset(const std::array<bool,3>& enabled, bool freeLoss,
              const FreeLossSettings& controls, double sigma) {
     null110.reset();fsr.reset();fsrOnly110=FsrFamilyTuple{};
+    materialFsrOptimized=false;
     fsrOnlyEnergy=fsrOnlyError=FsrFamilyTuple::missing;
     fsrOnlyResolvedSum=fsrOnlyDimensions=0;
     for (std::size_t i=0;i<tracks.size();++i) {

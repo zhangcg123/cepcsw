@@ -5,6 +5,9 @@
 #include <array>
 #include <limits>
 namespace breakpoint {
+enum class FsrTupleLayout { Diagnostic, FsrOnly110, EbremAndFsr110 };
+inline constexpr const char* ebremAndFsr110Prefix = "bp110_ebrem_and_fsr_";
+
 struct FsrFamilyTuple {
   static constexpr double missing=std::numeric_limits<double>::quiet_NaN();
   int status=0,mask=0,active=0,direction=0;
@@ -13,15 +16,22 @@ struct FsrFamilyTuple {
   double primary=missing,neutral=missing,closure=missing,materialClosure=missing,nll2=missing;
   std::vector<double> electronIp,electronP4,jointIpEnergy,jointP4;
   std::string error;
-  void book(TTree& tree,const std::string& prefix) {
+  void book(TTree& tree,const std::string& prefix, FsrTupleLayout layout=FsrTupleLayout::Diagnostic) {
+    const bool bp110 = layout != FsrTupleLayout::Diagnostic;
     auto branch=[&](const char* suffix,auto* value){tree.Branch((prefix+suffix).c_str(),value);};
     branch("status",&status);branch("constraint_mask",&mask);branch("active_boundary_mask",&active);
     branch("direction_mode",&direction);
-    branch("kick_s_mm",&kickSMm);branch("material_b",&materialB);
-    branch("energy",&energy);branch("energy_variance",&variance);
-    branch("px",&px);branch("py",&py);branch("pz",&pz);
+    if (layout != FsrTupleLayout::FsrOnly110) {
+      branch(bp110 ? "ebrem_path_length_mm" : "kick_s_mm",&kickSMm);
+      branch(bp110 ? "ebrem_log_loss" : "material_b",&materialB);
+    }
+    branch(bp110 ? "fsr_photon_energy_gev" : "energy",&energy);
+    branch(bp110 ? "fsr_photon_energy_variance_gev2" : "energy_variance",&variance);
+    branch(bp110 ? "fsr_photon_px_gev" : "px",&px);
+    branch(bp110 ? "fsr_photon_py_gev" : "py",&py);
+    branch(bp110 ? "fsr_photon_pz_gev" : "pz",&pz);
     branch("primary_ecal_energy",&primary);branch("neutral_ecal_energy",&neutral);
-    branch("nonlinear_closure",&closure);branch("material_closure",&materialClosure);branch("nll2",&nll2);
+    branch("nonlinear_closure",&closure);branch("material_closure",&materialClosure);branch(bp110 ? "minus2_log_likelihood" : "nll2",&nll2);
     branch("electron_ip_parameters",&electronIp);branch("electron_p4",&electronP4);
     branch("joint_ip_energy_covariance",&jointIpEnergy);branch("joint_p4_covariance",&jointP4);
     branch("error",&error);
@@ -44,10 +54,12 @@ struct FsrFamilyTuple {
 };
 struct BeamSpotFsrTuple {
   std::array<FsrFamilyTuple,4> families;
-  void book(TTree& tree) {
+  void book(TTree& tree, const std::string& prefix="", bool primary=true) {
     const char* prefixes[]={"free_loss_fsr_","beam_spot_free_loss_fsr_",
-      "charged_ecal_free_loss_fsr_","neutral_ecal_free_loss_fsr_"};
-    for(int i=0;i<4;++i)families[i].book(tree,prefixes[i]);
+      ebremAndFsr110Prefix,"neutral_ecal_free_loss_fsr_"};
+    for (int i=primary ? 0 : 2; i<4; ++i)
+      families[i].book(tree,prefix+prefixes[i],
+          i==2 ? FsrTupleLayout::EbremAndFsr110 : FsrTupleLayout::Diagnostic);
   }
   void reset() {for(auto& family:families)family=FsrFamilyTuple{};}
   void assignElectron(int i,const edm4hep::TrackState& ip,int state=1) {

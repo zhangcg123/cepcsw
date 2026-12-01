@@ -1,6 +1,12 @@
 """Compare focused old/new tuples; --free-only isolates the unchanged optimizer."""
 import argparse
 import math
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'options'))
+from bp110_schema import canonical_name, canonical_row
+
 
 import awkward as ak
 import uproot
@@ -8,7 +14,7 @@ import uproot
 
 def rows(path):
     with uproot.open(path, handler=uproot.source.file.MemmapSource) as root:
-        return ak.to_list(root["breakpoint"].arrays(library="ak"))
+        return [canonical_row(row) for row in ak.to_list(root["breakpoint"].arrays(library="ak"))]
 
 
 def equal(left, right):

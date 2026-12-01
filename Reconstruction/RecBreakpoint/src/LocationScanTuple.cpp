@@ -3,7 +3,7 @@
 #include "TTree.h"
 
 namespace breakpoint {
-void LocationFitScan::book(TTree& tree, const std::string& prefix) {
+void LocationFitScan::book(TTree& tree, const std::string& prefix, bool reference110) {
   auto branch=[&](const char* suffix, auto* value) {
     tree.Branch((prefix+suffix).c_str(),value);
   };
@@ -12,14 +12,17 @@ void LocationFitScan::book(TTree& tree, const std::string& prefix) {
   branch("truth_point",&truthPoint); branch("truth_error",&truthError);
   branch("point",&point); branch("kind",&kind); branch("hit",&hit);
   branch("system",&system); branch("layer",&layer); branch("setup",&setup);
-  branch("actual_constraint_mask",&actualMask); branch("fit_status",&fitStatus);
+  if (!reference110) branch("actual_constraint_mask",&actualMask);
+  branch("fit_status",&fitStatus);
   branch("resolved_ecal_sum_applied",&resolvedEcalSum);
   branch("attempt_status",&attemptStatus); branch("minuit_status",&minuitStatus);
   branch("attempt_minuit_status",&attemptMinuitStatus); branch("source_setup",&sourceSetup);
   branch("measurement_dimensions",&measurementDimensions);
-  branch("nll2",&nll2); branch("chi2",&chi2); branch("log_determinant",&logDeterminant);
+  if (!reference110) branch("nll2",&nll2);
+  branch("chi2",&chi2); branch("log_determinant",&logDeterminant);
   branch("pt",&pt); branch("pt_error",&ptError); branch("prior_center",&priorCenter);
-  branch("ip_parameters",&ipParameters); branch("ip_covariance",&ipCovariance);
+  branch(reference110 ? "electron_ip_parameters" : "ip_parameters",&ipParameters);
+  branch(reference110 ? "electron_ip_covariance" : "ip_covariance",&ipCovariance);
   branch("ip_reference_point",&ipReferencePoint); branch("ip_time",&ipTime);
   branch("ip_location",&ipLocation);
   branch("kick_s_mm",&sMm); branch("fitted_log_loss",&fittedLoss); branch("fitted_variance",&fittedVariance);

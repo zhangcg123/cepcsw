@@ -2,12 +2,11 @@
 import argparse
 from pathlib import Path
 import numpy as np
-import uproot
+from check_shared_ecal_outputs import rows as track_rows, canonical_name
 
 
 def rows(path):
-    tree = uproot.open(path, handler=uproot.source.file.MemmapSource)['breakpoint']
-    return {(r['event_index'], r['input_track_index']): r for r in tree.arrays().to_list()}
+    return {(r['event_index'], r['input_track_index']): r for r in track_rows(path)}
 
 
 def equal(a, b, names):
@@ -35,13 +34,13 @@ def main():
     for key, old in old_sum.items():
         new = runs['sum10'][key]
         equal(old, new, (k for k in old if k.startswith(
-            unchanged + ('charged_ecal_', 'free_loss_charged_ecal_'))))
+            unchanged + ('charged_ecal_', 'bp110_ebrem_', 'free_loss_charged_ecal_'))))
         assert new['charged_ecal_effective_energy_mode'] == 'ElectronPhoton'
         for method in ('ordinary', 'free_loss'):
-            assert new[f'charged_ecal_{method}_constraint_status'] == 2
+            assert new[canonical_name(f'charged_ecal_{method}_constraint_status')] == 2
             assert new[f'neutral_ecal_{method}_constraint_mask'] == 2
             assert new[f'neutral_ecal_{method}_constraint_status'] == 1
-            assert new[f'neutral_ecal_{method}_rts_pt'] == new[f'charged_ecal_{method}_rts_pt']
+            assert new[f'neutral_ecal_{method}_rts_pt'] == new[canonical_name(f'charged_ecal_{method}_rts_pt')]
     no_breakpoint = resolved = unresolved = 0
     for key, row in runs['auto'].items():
         has_breakpoint = bool(row['selected_breakpoint_interval'])
@@ -57,7 +56,7 @@ def main():
                 assert row['charged_ecal_ordinary_constraint_mask'] == 3
                 assert row['charged_ecal_ordinary_likelihood_status'] == 1
                 assert row['charged_ecal_ordinary_smoothed_chi2_status'] == 1
-                assert row['charged_ecal_ordinary_rts_pt'] == row['charged_ecal_free_loss_rts_pt']
+                assert row['charged_ecal_ordinary_rts_pt'] == row['bp110_ebrem_only_rts_pt']
         elif has_neutral:
             resolved += 1
             assert row['neutral_ecal_ordinary_constraint_mask'] == 7
@@ -66,17 +65,17 @@ def main():
             unresolved += 1
         equal(row, runs['off'][key], (k for k in row if k.startswith(unchanged)))
     for key, row in runs['neutral_off'].items():
-        equal(row, runs['auto'][key], (k for k in row if k.startswith('charged_ecal_')))
+        equal(row, runs['auto'][key], (k for k in row if k.startswith(('charged_ecal_', 'bp110_ebrem_'))))
     for name, mask in (('empty', 3), ('empty_no_beam', 2)):
         for row in runs[name].values():
             assert row['selected_breakpoint_interval'] == []
             assert row['charged_ecal_effective_energy_mode'] == 'ElectronOnly'
             for method in ('ordinary', 'free_loss'):
-                prefix = f'charged_ecal_{method}_'
+                prefix = canonical_name(f'charged_ecal_{method}_')
                 assert row[prefix+'constraint_status'] == 2
                 assert row[prefix+'constraint_mask'] == mask
                 assert row[prefix+'smoothed_chi2_status'] == 1
-            assert row['charged_ecal_ordinary_rts_pt'] == row['charged_ecal_free_loss_rts_pt']
+            assert row['charged_ecal_ordinary_rts_pt'] == row['bp110_ebrem_only_rts_pt']
             assert row['charged_ecal_ordinary_likelihood_status'] == 1
             base = 'beam_spot_ordinary_' if mask == 3 else ''
             likelihood = base + 'likelihood_' if base else 'ordinary_likelihood_'

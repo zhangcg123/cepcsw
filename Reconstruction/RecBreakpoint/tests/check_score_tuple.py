@@ -6,6 +6,12 @@ The reference check compares every pre-existing branch, not just endpoints.
 import argparse
 import json
 import math
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'options'))
+from bp110_schema import canonical_row
+
 
 import numpy as np
 import ROOT
@@ -34,7 +40,7 @@ def read_rows(path):
                 row[name] = str(value)
             else:
                 row[name] = value
-        rows.append(row)
+        rows.append(canonical_row(row))
     source.Close()
     return rows
 

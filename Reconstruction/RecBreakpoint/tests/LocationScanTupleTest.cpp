@@ -9,7 +9,7 @@ int main() {
   breakpoint::LocationFitScan tuple;
   tuple.book(tree);
   breakpoint::LocationFitScan nullReference;
-  nullReference.book(tree,"null_110_");
+  nullReference.book(tree,"bp110_no_ebrem_no_fsr_",true);
   edm4hep::TrackState state{};
   state.location=edm4hep::TrackState::AtIP;
   state.D0=1; state.phi=2; state.omega=3; state.Z0=4; state.tanLambda=5; state.time=6;
@@ -71,10 +71,10 @@ int main() {
   std::vector<int> kinds,setups;
   std::vector<double> nullParameters;
   auto* k=&kinds; auto* setupsAddress=&setups; auto* nullAddress=&nullParameters;
-  assert(tree.SetBranchAddress("null_110_status",&status)>=0);
-  assert(tree.SetBranchAddress("null_110_kind",&k)>=0);
-  assert(tree.SetBranchAddress("null_110_setup",&setupsAddress)>=0);
-  assert(tree.SetBranchAddress("null_110_ip_parameters",&nullAddress)>=0);
+  assert(tree.SetBranchAddress("bp110_no_ebrem_no_fsr_status",&status)>=0);
+  assert(tree.SetBranchAddress("bp110_no_ebrem_no_fsr_kind",&k)>=0);
+  assert(tree.SetBranchAddress("bp110_no_ebrem_no_fsr_setup",&setupsAddress)>=0);
+  assert(tree.SetBranchAddress("bp110_no_ebrem_no_fsr_electron_ip_parameters",&nullAddress)>=0);
   tree.GetEntry(0);
   assert(status==1 && kinds==std::vector<int>{0} && setups==std::vector<int>{110});
   assert((nullParameters==std::vector<double>{1,2,3,4,5}));

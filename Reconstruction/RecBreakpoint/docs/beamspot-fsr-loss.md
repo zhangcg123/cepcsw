@@ -15,16 +15,15 @@ New job manifests store `BP_FSR_LOSS`. The earlier spelling `BP_BEAM_SPOT_FSR_LO
 |---|---|
 |000|free_loss_fsr_|
 |100|beam_spot_free_loss_fsr_|
-|110|charged_ecal_free_loss_fsr_|
+|110|bp110_ebrem_and_fsr_|
 |111|neutral_ecal_free_loss_fsr_|
 
 The ordinary control families retain their original rts_* outputs. Use the electron_p4 in the FSR subfamily with the photon from that SAME subfamily. Adding the new photon to the ordinary control electron can double-count/misassign energy because those fits are different.
 
-A separate `null_110_*` reference is always attempted for each processed track,
+A separate `bp110_no_ebrem_no_fsr_*` reference is always attempted for each processed track,
 independently of scans and this FSR switch. It is the genuine 5D no-breakpoint
-beam+ECAL fit, reusing the scan-null C+N routing. Its scalar status and one-entry
-vectors distinguish success, missing observations and fit failure; use
-fit_status=2 and actual_constraint_mask=3. Its state/score is available even if
+beam+ECAL fit, reusing the scan-null C+N routing. Read its scalar `score_valid` and `constraint_mask` (3 for beam and ECAL).
+Detailed fit and attempt statuses are also saved. Its state/score is available even if
 later truth-location matching fails. See the README for the full suffix/stride
 contract. This adds the H0 reference alongside the ordinary and FSR-floating
 110 alternatives; it introduces no automatic hypothesis decision.
@@ -32,15 +31,15 @@ contract. This adds the H0 reference alongside the ordinary and FSR-floating
 ### Independent FSR-only hypothesis H_F
 
 With the same FSR switch ON, every processed/selected track also attempts
-`fsr_only_110_*`, before truth-hook matching. This is a fresh native 5D
+`bp110_fsr_only_*`, before truth-hook matching. This is a fresh native 5D
 tracker/beam fit with one nonnegative additive FSR energy, **no material
 breakpoint**, no loss prior or prior-center optimization, and no location scan.
 It runs even when Truth selects a material interval for the other families.
 It uses the existing zero-material FSR fitter and the same local conditioning,
 closure gates and collinear photon convention; no pre-FSR state is introduced.
 
-Its 19 suffixes are the same as the 110 FSR family listed below. Status2 and
-constraint_mask3 mean a fitted H_F; status-2 has an explicit error and no
+It shares the photon, electron and joint covariance names with the material-plus-FSR family.
+Status 2 and constraint mask 3 identify a fitted H_F; status-2 has an explicit error and no
 fallback endpoint. Status0 means not attempted. The four additional fields
 `ecal_observed_energy`, `ecal_observed_error`, `resolved_ecal_sum_applied` and
 `measurement_dimensions` record the actual scalar observation and score size.
@@ -60,9 +59,14 @@ H_beta=material/no FSR and H_betaF=material/floating FSR. No automatic selection
 or penalty is added here. Compare scores only for successful fits with matching
 observations; raw likelihood preference alone is not a calibrated decision rule.
 
-For example, 110 fields are charged_ecal_free_loss_fsr_energy, _px, _py, _pz, _energy_variance, _status, _direction_mode, _constraint_mask, _active_boundary_mask, _primary_ecal_energy, _neutral_ecal_energy, _electron_ip_parameters, _electron_p4, _joint_ip_energy_covariance, _joint_p4_covariance, _nonlinear_closure, _material_closure, _nll2 and _error.
-
-energy/px/py/pz are GeV and define one effective massless recovered photon. electron_p4 has order [E,px,py,pz] in GeV and the electron mass .00051099895GeV. electron_ip_parameters retains ONLY the fitted post-FSR electron AtIP parameters in EDM order [D0,phi,omega,Z0,tanLambda]. There is no corrected/pre-FSR electron state.
+BP110 names the photon components `fsr_photon_energy_gev`,
+`fsr_photon_px_gev`, `fsr_photon_py_gev` and `fsr_photon_pz_gev`.
+The vector `electron_p4` holds (E, px, py, pz) in GeV for the fitted
+post-FSR electron. Its `electron_ip_parameters` follow EDM order
+(D0, phi, omega, Z0, tanLambda). Read the scalar `score_valid` before
+using `minus2_log_likelihood` for hypothesis selection. The full
+[BP110 branch map](single-kick-7d.md#bp110-branches-for-offline-hypothesis-selection)
+includes the other three hypotheses and earlier branch names.
 
 joint_p4_covariance is an8x8 row-major GeV² matrix with order [electron_E,electron_px,electron_py,electron_pz,photon_E,photon_px,photon_py,photon_pz]. It includes electron/photon correlations. If S=[I4 I4], the dressed-system covariance is S C S^T; do not add the two marginal covariance blocks alone.
 
@@ -77,9 +81,9 @@ Constraint-mask bits remain beam1,primaryECAL2,separateNeutral4. Active-boundary
 Read the selected electron rows. For each leg and family:
 
 ```python
-prefix = "charged_ecal_free_loss_fsr_"
+prefix = "bp110_ebrem_and_fsr_"
 electron = row[prefix + "electron_p4"]
-photon = [row[prefix + key] for key in ("energy", "px", "py", "pz")]
+photon = [row[prefix + "fsr_photon_" + key + "_gev"] for key in ("energy", "px", "py", "pz")]
 dressed = [a + b for a, b in zip(electron, photon)]
 ```
 

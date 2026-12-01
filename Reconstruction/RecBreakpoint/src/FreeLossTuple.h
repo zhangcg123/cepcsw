@@ -9,9 +9,10 @@ namespace breakpoint {
 /// Tuple serialization only, kept out of both the optimizer and Gaudi flow.
 class FreeLossTuple {
 public:
-  void book(TTree& tree, const std::string& prefix = "free_loss_", bool trials = true);
+  void book(TTree& tree, const std::string& prefix = "free_loss_", bool trials = true, bool bp110 = false);
   void reset(bool enabled, const FreeLossSettings& controls, double sigmaLogLoss);
   void assign(const FreeLossDiagnostics& diagnostic);
+  double minus2LogLikelihood() const { return m_nll2; }
   bool applied() const { return m_status == int(FreeLossStatus::Applied); }
 private:
   bool m_enabled = false, m_applied = false, m_lower = false, m_upper = false;
