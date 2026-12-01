@@ -227,6 +227,9 @@ explicit provenance. Historical detail does not override this live status.
 
 ### Project laws and work scope
 
+- Use ECAL-only for breakpoint tests, including regression checks and
+  real-event comparisons. Test ECAL+HCAL or paired calorimetry only when
+  the user explicitly requests it.
 - In plots, call the `CompleteTracks` result **Baseline KF**. Do not draw
   generator recoil mass unless the user explicitly requests it. Generator
   momentum remains the reference for pT-resolution residuals.
