@@ -1,6 +1,6 @@
 #!/bin/bash
 # Independent breakpoint campaign. Existing GSF scripts/cards are not modified.
-# Set campaign constraints/loss sigma below; other fit settings in run_breakpoint.py.
+# Set campaign constraints below; other fit settings in run_breakpoint.py.
 export PATH=/cvmfs/common.ihep.ac.cn/software/hepjob/bin:${PATH}
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || exit 1
 export CEPCSW_BREAKPOINT_DIR=${CEPCSW_BREAKPOINT_DIR:-${script_dir}}
@@ -16,8 +16,6 @@ export MEMORY_MB=${MEMORY_MB:-8000}
 # hep_sub -g group, used for both new and already-prepared jobs.
 export SUBMIT_GROUP=${SUBMIT_GROUP:-higgs}
 export DRY_RUN=${DRY_RUN:-0}
-# Frozen compatibility value for the retired loss prior.
-export BP_SIGMA_LOG_LOSS=${BP_SIGMA_LOG_LOSS:-0.001}
 # Optional additional location scans; truth-location approaches remain enabled.
 # Scans are off by default; set BP_LOCATION_SCAN_SETUPS=110 to opt in.
 # Normal jobs use ThreeFamilies. The batch helper freezes the effective solver

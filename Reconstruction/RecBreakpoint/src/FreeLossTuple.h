@@ -10,7 +10,7 @@ namespace breakpoint {
 class FreeLossTuple {
 public:
   void book(TTree& tree, const std::string& prefix = "free_loss_", bool trials = true, bool bp110 = false);
-  void reset(bool enabled, const FreeLossSettings& controls, double sigmaLogLoss);
+  void reset(bool enabled, const FreeLossSettings& controls);
   void assign(const FreeLossDiagnostics& diagnostic);
   double minus2LogLikelihood() const { return m_nll2; }
   bool applied() const { return m_status == int(FreeLossStatus::Applied); }

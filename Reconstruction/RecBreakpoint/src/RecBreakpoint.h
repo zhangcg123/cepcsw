@@ -68,9 +68,6 @@ private:
   DataHandle<podio::UserDataCollection<std::int32_t>> m_freeRTSIndex{"BreakpointFreeLossRTSIndex", Gaudi::DataHandle::Writer, this};
   DataHandle<podio::UserDataCollection<std::int32_t>> m_freeBackwardIndex{"BreakpointFreeLossBackwardIndex", Gaudi::DataHandle::Writer, this};
   DataHandle<edm4hep::TrackCollection> m_truthRTSOutput{"BreakpointTracksTruthOverrideRTS", Gaudi::DataHandle::Writer, this};
-  DataHandle<edm4hep::TrackCollection> m_diffuseRTSOutput{"BreakpointTracksDiffuseAugmentedRTS", Gaudi::DataHandle::Writer, this};
-  DataHandle<podio::UserDataCollection<std::int32_t>> m_diffuseStatusOutput{"BreakpointDiffuseAugmentedStatus", Gaudi::DataHandle::Writer, this};
-  DataHandle<podio::UserDataCollection<std::int32_t>> m_diffuseIndexOutput{"BreakpointDiffuseAugmentedIndex", Gaudi::DataHandle::Writer, this};
   DataHandle<edm4hep::TrackCollection> m_truthBackwardOutput{"BreakpointTracksTruthOverrideBackwardFilter", Gaudi::DataHandle::Writer, this};
   DataHandle<podio::UserDataCollection<std::int32_t>> m_truthResultStatus{"BreakpointTruthOverrideStatus", Gaudi::DataHandle::Writer, this};
   DataHandle<podio::UserDataCollection<std::int32_t>> m_truthRTSIndex{"BreakpointTruthOverrideRTSIndex", Gaudi::DataHandle::Writer, this};
@@ -104,7 +101,6 @@ private:
   Gaudi::Property<std::string> m_intervalSelection{this, "IntervalSelectionMode", "Truth"};
   Gaudi::Property<std::vector<int>> m_locationScanSetups{this, "LocationScanSetups", {110}};
   Gaudi::Property<double> m_meanLoss{this, "MeanLogLoss", 0.0};
-  Gaudi::Property<double> m_sigmaLoss{this, "SigmaLogLoss", 0.001};
   Gaudi::Property<double> m_seedScale{this, "SeedScale", 1.0};
   Gaudi::Property<double> m_backwardSeedScale{this, "BackwardSeedScale", 100.0};
   Gaudi::Property<bool> m_ordinaryBackwardFilter{this, "OrdinaryBackwardFilter", false};
@@ -127,7 +123,6 @@ private:
   Gaudi::Property<bool> m_delayedNeutralExperiment{this, "ExperimentalDelayedNeutral", false};
   Gaudi::Property<double> m_chargedEcalStochasticError{this, "ChargedEcalStochasticError", 0.011};
   Gaudi::Property<double> m_chargedEcalConstantError{this, "ChargedEcalConstantError", 0.004};
-  Gaudi::Property<bool> m_diffuseAugmentedRTS{this, "DiffuseAugmentedRTS", false};
   Gaudi::Property<double> m_neutralThetaWindow{this, "NeutralLossThetaWindowMrad", 10.0};
   Gaudi::Property<double> m_neutralPhiWindow{this, "NeutralLossPhiWindowMrad", 200.0};
   Gaudi::Property<double> m_neutralStochasticError{this, "NeutralLossStochasticError", 0.011};
@@ -168,6 +163,7 @@ private:
   breakpoint::TruthElectronSelector::Result m_electronSelection;
   int m_electronTrackSelected = 0; // 0 disabled, 1 selected, -1 skipped
   double m_kfPt = 0, m_kfPtError = 0, m_fitPt = 0, m_fitPtError = 0, m_fitChi2 = 0;
+  std::vector<double> m_rtsIPParameters, m_rtsIPCovariance;
   breakpoint::TrackRecoTuple m_trackRecoTuple;
   breakpoint::PreEcalTuple m_preEcalTuple;
   breakpoint::NeutralPfoTuple m_neutralPfoTuple, m_fsrPfoTuple;
@@ -185,8 +181,8 @@ private:
   std::string m_ordinaryEcalError;
   breakpoint::LikelihoodTuple m_ordinaryLikelihood, m_freeLikelihood, m_truthLikelihood;
   breakpoint::FitPairTuple m_freeLossTracks;
-  // KF input plus seven parallel published breakpoint endpoint families.
-  std::array<breakpoint::CaloStateTuple, 8> m_caloStates;
+  // KF input and the ordinary, free-loss and truth RTS/backward endpoints.
+  std::array<breakpoint::CaloStateTuple, 7> m_caloStates;
   std::array<breakpoint::PhotonCaloTuple, 2> m_photonCalo;
   // Collected independently for each input track, even when the ECAL fit is off.
   breakpoint::NeutralLossCandidate m_collectedNeutral;
@@ -205,18 +201,6 @@ private:
   std::string m_recordEcalConstraintInput, m_recordEcalConstraintPfos, m_recordEcalConstraintClusters;
   std::string m_chargedEcalSelectionError;
   std::vector<int> m_chargedEcalClusterIndices;
-  int m_diffuseStatus = 0, m_diffuseIndex = -1;
-  std::string m_diffuseError;
-  double m_diffusePt = 0, m_diffusePtError = 0, m_diffuseB = 0, m_diffuseBVariance = 0;
-  double m_diffuseEloss = 0, m_diffuseElossError = 0;
-  std::vector<double> m_diffuseIPParameters, m_diffuseIPCovariance;
-  std::vector<double> m_diffuseLocalChi2, m_diffuseFilteredB, m_diffuseSmoothedB;
-  std::vector<int> m_diffuseHitIndex;
-  std::vector<int> m_diffusePredictedUnresolved, m_diffuseFilteredUnresolved;
-  std::vector<double> m_diffusePredictedMean, m_diffusePredictedCovariance;
-  std::vector<double> m_diffuseFilteredMean, m_diffuseFilteredCovariance;
-  std::vector<double> m_diffuseSmoothedMean, m_diffuseSmoothedCovariance;
-  std::vector<double> m_diffuseTransport, m_diffuseNoise;
   std::vector<int> m_breakpointIndex;
   std::string m_seedSelectionName;
   std::string m_lossStateModeName, m_kickSolverName;
@@ -261,7 +245,6 @@ private:
   std::vector<double> m_truthRTSParameters, m_truthRTSCovariance;
   std::vector<double> m_truthBackwardParameters, m_truthBackwardCovariance;
   std::string m_truthLossTreatment = "FixedPhysicalLoss";
-  double m_truthPriorSigma = 0;
   std::vector<double> m_truthRTSLoss, m_truthRTSLossVariance;
   std::vector<double> m_truthBackwardLoss, m_truthBackwardLossVariance;
 };

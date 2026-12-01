@@ -34,7 +34,6 @@ void FreeLossTuple::book(TTree& tree, const std::string& base, bool trials, bool
   branch("iterations", &m_iterations);
   branch("treatment", &m_lossTreatment);
   branch("prior_mean_log_loss", &m_missingPrior);
-  branch("prior_sigma_log_loss", &m_missingPrior);
   branch("b_error", &m_errorB);
   branch("minuit_status", &m_minuitStatus);
   branch("edm", &m_edm);
@@ -79,7 +78,7 @@ void FreeLossTuple::book(TTree& tree, const std::string& base, bool trials, bool
   branch("trial_error", &m_trialError);
 }
 
-void FreeLossTuple::reset(bool enabled, const FreeLossSettings& controls, double) {
+void FreeLossTuple::reset(bool enabled, const FreeLossSettings& controls) {
   m_enabled = enabled;
   m_solver = controls.kickSolver;
   m_locationActive = false;

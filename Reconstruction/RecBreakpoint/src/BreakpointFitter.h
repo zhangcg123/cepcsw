@@ -15,7 +15,6 @@ struct BeamSpotFsrResult;
 struct FitSettings {
   std::vector<int> intervals; // i selects the outward transition hit[i] -> hit[i+1]
   double meanLogLoss = 0;
-  double sigmaLogLoss = 0.001; // Historical tuple metadata; absent from the objective.
   double seedScale = 1;
   double backwardSeedScale = 100; // scales the full first-forward endpoint covariance
   // Overrides of the fixed physical loss on selected intervals.
@@ -98,11 +97,9 @@ struct FitResult {
   std::optional<NeutralEnergyMeasurement> neutralEcal;
   std::vector<int> persistentHits;
   std::vector<LossTrackState> persistentPredicted, persistentFiltered, persistentSmoothed;
-  std::vector<int> persistentPredictedDiffuse, persistentFilteredDiffuse;
   std::vector<TMatrixD> persistentTransport, persistentNoise;
   double chi2 = 0;
   int measurementDimensions = 0;
-  int freeLossParameterCount = 0; // one unpenalized b in exact-diffuse fit
   std::shared_ptr<const GaussianTrackModel> gaussianModel;
   std::string gaussianModelError;
 };

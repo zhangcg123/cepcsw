@@ -59,11 +59,10 @@ TRACKER_PASSTHROUGH = (
 BP_CONTROLS = ('BP_INTERVALS', 'BP_INTERVAL_SELECTION_MODE', 'BP_LOSS_STATE_MODE', 'BP_TRUTH_OVERRIDE',
                'BP_SELECT_TRUTH_PRODUCTION_ELECTRONS', 'BP_KICK_SOLVER',
                'BP_LOCATION_SCAN_SETUPS',
-               'BP_DIFFUSE_AUGMENTED_RTS',
                'BP_NEUTRAL_THETA_MRAD', 'BP_NEUTRAL_PHI_MRAD',
                'BP_NEUTRAL_STOCHASTIC', 'BP_NEUTRAL_CONSTANT',
                'BP_INCLUDE_HCAL', 'BP_HCAL_SCALE', 'BP_HCAL_STOCHASTIC', 'BP_HCAL_CONSTANT', 'BP_RUN_BOTH_CALO',
-               'BP_MEAN_LOG_LOSS', 'BP_SIGMA_LOG_LOSS', 'BP_BACKWARD_SEED_SCALE',
+               'BP_MEAN_LOG_LOSS', 'BP_BACKWARD_SEED_SCALE',
                'BP_ORDINARY_BACKWARD_FILTER', 'BP_FREE_LOSS_BACKWARD_FILTER',
                'BP_TRUTH_BACKWARD_FILTER',
                'BP_FREE_LOSS_FIT', 'BP_FSR_LOSS', 'BP_CHARGED_ECAL_MEASUREMENT',
@@ -177,6 +176,9 @@ def prepare():
     for retired in ('BP_MAX_ITERATIONS', 'BP_ITERATION_TOLERANCE'):
         if retired in os.environ:
             raise ValueError(retired + ' was removed; RecBreakpoint is one-pass only')
+    for retired in ('BP_SIGMA_LOG_LOSS', 'BP_DIFFUSE_AUGMENTED_RTS'):
+        if retired in os.environ:
+            raise ValueError(retired + ' was removed from the single-kick model')
     if 'BP_LOSS_PRIOR_MODE' in os.environ:
         raise ValueError('BP_LOSS_PRIOR_MODE/LossPriorMode was removed; material fits condition on physical kick parameters')
     if os.environ.get('BP_LOSS_STATE_MODE', 'SingleKick7D') != 'SingleKick7D':
@@ -229,13 +231,10 @@ def prepare():
                 'BP_INCLUDE_HCAL', 'BP_RUN_BOTH_CALO',
                 'BP_CHARGED_ECAL_MEASUREMENT',
                 'BP_NEUTRAL_ECAL_MEASUREMENT', 'BP_EXPERIMENTAL_DELAYED_NEUTRAL',
-                'BP_DIFFUSE_AUGMENTED_RTS',
                 'BP_BEAM_SPOT_CONSTRAINT', 'BP_ORDINARY_BACKWARD_FILTER',
                 'BP_FREE_LOSS_BACKWARD_FILTER',
                 'BP_TRUTH_BACKWARD_FILTER'):
         if key in controls: controls[key] = str(int(boolean(controls[key])))
-    if controls.get('BP_DIFFUSE_AUGMENTED_RTS') == '1':
-        raise ValueError('BP_DIFFUSE_AUGMENTED_RTS=1 is retired in SingleKick7D')
     if controls.get('BP_ECAL_CONSTRAINT_INPUT', 'PreReclustering') not in ('PreReclustering', 'FinalPFO'):
         raise ValueError('BP_ECAL_CONSTRAINT_INPUT must be PreReclustering or FinalPFO')
     if controls['BP_INCLUDE_HCAL'] == '1' and controls['BP_ECAL_CONSTRAINT_INPUT'] != 'PreReclustering':

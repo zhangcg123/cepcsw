@@ -107,3 +107,20 @@ The previous status and active project laws are preserved verbatim in
 [the pre-change snapshot](2026-12-01-agents-before-single-kick-7d.md).
 The two AGENTS headings are retained. The new focus replaces the prior GSF
 campaign focus, which remains in that snapshot.
+
+## Removal of the loss width and diffuse fit
+
+The branch removed the Gaussian loss-width property, diffuse recursion,
+build target for its test, EDM collections and flat diagnostics. New primary
+trees save the ordinary RTS IP state using the same `rts_ip_parameters` and
+`rts_ip_covariance` names as the companion trees.
+
+A before/after ECAL-only run used REC file 1, events 3, 11, 16 and 17,
+with all three solver families, floating FSR on and the truth-loss control
+enabled. All 752 raw BP110 scores and 752 validity flags across 94 input
+tracks matched, including failures and NaNs. Eight tracks were selected
+electrons. The surviving flat data and native track parameters and
+covariances also matched exactly. A separate `BP_LOCATION_SCAN_SETUPS=110`
+check reproduced all 21 scan entries for the two selected tracks in event 3.
+The build and runs used an isolated runtime under
+`/tmp/bp7d-retirement-fSzJNI5q`.

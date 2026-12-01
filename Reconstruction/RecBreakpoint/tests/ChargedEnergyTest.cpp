@@ -47,16 +47,15 @@ int main() {
       } else if (settings.chargedEcalEnergy!=original.chargedEcalEnergy ||
                  settings.neutralEcalEnergy!=original.neutralEcalEnergy || !settings.delayedNeutral)
         throw std::runtime_error("Inapplicable resolved mode changed observations");
-      close(settings.sigmaLogLoss,original.sigmaLogLoss);
       if (settings.intervals!=original.intervals) throw std::runtime_error("Resolved mode changed location");
     }
-  // Opting into a scan null must never invent a loss coordinate or alter its prior.
+  // The scan null has zero material loss and no selected interval.
   FitSettings null;
   null.resolvedEcalSum=true;
   null.chargedEcalEnergy=std::make_pair(10.,.2);
   null.neutralEcalEnergy=std::make_pair(3.,.1);
   if (!combineResolvedEcalMeasurements(null,true) || !null.intervals.empty() ||
-      !null.intervalMeanLogLoss.empty() || null.meanLogLoss!=0 || null.sigmaLogLoss!=.001)
+      !null.intervalMeanLogLoss.empty() || null.meanLogLoss!=0)
     throw std::runtime_error("Resolved scan null introduced a loss parameter");
   close(null.chargedEcalEnergy->first,13.);
   close(null.chargedEcalEnergy->second,std::hypot(.2,.1));

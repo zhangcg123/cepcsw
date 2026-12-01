@@ -8,7 +8,7 @@ namespace breakpoint {
 
 /// Native hit projection frozen at the forward prediction, not at the truth.
 struct GaussianHitModel {
-  TMatrixD derivative; // H: measured coordinates versus live 5D or 6D state
+  TMatrixD derivative; // H: measurement derivative at the predicted state
   TMatrixD noise;      // V: native measurement covariance
   TMatrixD residual;   // measured hit - h(native predicted state)
 };
@@ -16,13 +16,13 @@ struct GaussianHitModel {
 /// Transition for deviations from the native forward prediction at each hit:
 /// delta_i = F * (delta_(i-1) + sourceShift) + w, with w ~ N(0,Q).
 struct GaussianTransitionModel {
-  TMatrixD transport; // full F, linearized at the selected loss prior center
-  TMatrixD noise;     // native Q + loss-prior noise at birth; may be singular
+  TMatrixD transport; // F along the trajectory at the supplied material kick
+  TMatrixD noise;     // native process covariance Q, possibly singular
   TMatrixD sourceShift; // native predicted_(i-1) - native updated_(i-1)
 };
 
-/// Read-only affine model for one loss-prior trial. It neither updates
-/// tracks nor owns any KalTest site. The initial deviation has mean zero.
+/// Affine model conditional on the trial loss and location.
+/// The initial deviation about the seed has mean zero.
 struct GaussianTrackModel {
   TMatrixD seedCovariance;
   std::vector<GaussianHitModel> hits;

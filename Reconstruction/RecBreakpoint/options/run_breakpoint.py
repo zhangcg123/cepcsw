@@ -22,6 +22,9 @@ def fsr_loss_enabled(controls):
     return enabled
 
 # Reject retired steering before loading Gaudi or opening any input/output.
+for _retired in ("BP_SIGMA_LOG_LOSS", "BP_DIFFUSE_AUGMENTED_RTS"):
+    if _retired in os.environ:
+        raise ValueError(_retired + " was removed from the single-kick model")
 if "BP_LOSS_PRIOR_MODE" in os.environ:
     raise ValueError("BP_LOSS_PRIOR_MODE/LossPriorMode was removed; material fits condition on physical kick parameters")
 if os.environ.get("BP_LOSS_STATE_MODE", "SingleKick7D") != "SingleKick7D":
@@ -59,7 +62,7 @@ selected_events = [int(v) for v in os.environ.get("BP_SELECTED", "").split(",") 
 # Zero-based ordered-hit intervals: 5 means a loss AT hit[5], before outward
 # propagation to hit[6]; inward propagation reaches hit[5] before inverse loss.
 # Used only with IntervalSelectionMode=Manual. Empty then means the 5D reference.
-# At most one interval is supported by the persistent loss fit.
+# The single-kick material model accepts at most one interval.
 breakpoint_intervals = [int(v) for v in os.environ.get("BP_INTERVALS", "").split(",") if v]
 
 dsvc = k4DataSvc("EventDataSvc", input=input_file)
@@ -104,7 +107,6 @@ fit.OutputTracksFreeLossRTS = "BreakpointTracksFreeLossRTS"
 fit.OutputTracksFreeLossBackwardFilter = "BreakpointTracksFreeLossBackwardFilter"
 fit.OutputTracksTruthOverrideRTS = "BreakpointTracksTruthOverrideRTS"
 fit.OutputTracksTruthOverrideBackwardFilter = "BreakpointTracksTruthOverrideBackwardFilter"
-fit.OutputTracksDiffuseAugmentedRTS = "BreakpointTracksDiffuseAugmentedRTS"
 fit.OutputTracksBeamSpotRTS = "BreakpointTracksBeamSpotRTS"
 fit.OutputTracksBeamSpotFreeLossRTS = "BreakpointTracksBeamSpotFreeLossRTS"
 fit.OutputTracksChargedEcalRTS = "BreakpointTracksChargedEcalRTS"
@@ -120,12 +122,10 @@ fit.OutputFreeLossBackwardIndex = "BreakpointFreeLossBackwardIndex"
 fit.OutputTruthOverrideStatus = "BreakpointTruthOverrideStatus"
 fit.OutputTruthOverrideRTSIndex = "BreakpointTruthOverrideRTSIndex"
 fit.OutputTruthOverrideBackwardIndex = "BreakpointTruthOverrideBackwardIndex"
-fit.OutputDiffuseAugmentedStatus = "BreakpointDiffuseAugmentedStatus"
-fit.OutputDiffuseAugmentedIndex = "BreakpointDiffuseAugmentedIndex"
 fit.BreakpointIntervals = breakpoint_intervals
-# WHERE: choose the breakpoint intervals shared by ordinary and truth-override fits.
+# FixedSite interval selection. Continuous solvers find their own location from reconstructed measurements.
 # Truth (default): select ONLY the eligible layer-owned breakpoint with the
-# largest summed G4 eBrem momentum loss (ties: innermost). Every fit shares it.
+# largest summed G4 eBrem momentum loss (ties: innermost).
 # Both halves of one sensor and uniquely owned support map to the same hit.
 # Shared/unassigned material, missing/ambiguous hits and the last hit cannot
 # select a breakpoint; their emissions/statuses remain saved in the flat tuple.
@@ -151,16 +151,14 @@ fit.BreakpointIntervals = breakpoint_intervals
 # Auto: reserved; initialization fails, regardless of TruthOverride.
 # Selection provides locations, not truth loss amounts, to the ordinary fit.
 fit.IntervalSelectionMode = os.environ.get("BP_INTERVAL_SELECTION_MODE", "Truth")
-# Keep every enabled approach's normal truth-location endpoint. Optionally scan
-# only these free-loss setups AFTER publishing those endpoints; default [].
-# [] disables location scans; the independent kind=0/setup110 reference is
-# always attempted and saved in bp110_no_ebrem_no_fsr_*, including with scans disabled.
-# Clear the list when FreeLossFit is OFF or mode is not Truth.
-# 0=tracker,100=+beam,110=+charged,111=+separate neutral. Required switches must
-# already be ON. No online ranking; full scan values go to location_scan_*.
-# Examples: [110] scans only110; [0,100,110] scans all three; scan loss stays fitted.
-# TruthOverride controls separate oracle endpoints, independently of this list.
-# HitScanAll remains the older scan-only workflow; do not combine these controls.
+# Optional diagnostic with Truth interval selection. In addition to the normal
+# solver result, repeat the fit at each eligible silicon hit and first TPC row-0
+# hit. Hold that site fixed and optimize b. Save each candidate's score and IP
+# state in location_scan_*. The normal solver still supplies the published endpoint.
+# Values are measurement setups: 0=tracker only, 100=tracker+beam, 110=+ECAL sum
+# (ElectronPhoton), 111=separate charged/neutral ECAL. Enable the corresponding
+# measurements and FreeLossFit. E.g. BP_LOCATION_SCAN_SETUPS=100,110 runs both
+# fits at every candidate. Empty disables this scan. The H0 reference is independent.
 location_scan_setups = [int(value) for value in os.environ.get("BP_LOCATION_SCAN_SETUPS", "").split(",") if value.strip()]
 if "LocationScanSetups" in fit.getDefaultProperties():
     fit.LocationScanSetups = location_scan_setups
@@ -172,8 +170,6 @@ fit.KickSolver = "FixedSite" if solver_mode == "ThreeFamilies" else solver_mode
 fit.SolverResultTree = ""
 # FixedSite ordinary and truth controls evaluate an exact physical b.
 fit.MeanLogLoss = float(os.environ.get("BP_MEAN_LOG_LOSS", "0.0"))
-# Retained solely to read the numerical steering on frozen cards.
-fit.SigmaLogLoss = float(os.environ.get("BP_SIGMA_LOG_LOSS", "0.001"))
 fit.SeedScale = 1.0
 # Scale the full copied first-forward endpoint covariance for BackwardFilter
 # only. The mean and RTS are unchanged. Positive finite values; 1 preserves it.
@@ -192,9 +188,8 @@ fit.SeedHitSelection = os.environ.get("BP_SEED_HIT_SELECTION", "FirstMiddleLast"
 # Reject the retired environment control rather than silently ignoring it.
 if "BP_BACKWARD_MODE" in os.environ:
     raise ValueError("BP_BACKWARD_MODE/BackwardMode was removed; use the three backward-filter switches")
+# All solvers use this model. H0 and FSR-only evaluate its b=0 submodel with s inactive.
 fit.LossStateMode = "SingleKick7D"
-# The rank-one diffuse 6D prior is retired. Enabling it is an error.
-fit.DiffuseAugmentedRTS = os.environ.get("BP_DIFFUSE_AUGMENTED_RTS", "0") == "1"
 # Angular half-windows: theta +/-25 mrad (50 mrad total), phi +/-200 mrad.
 fit.NeutralLossThetaWindowMrad = float(os.environ.get("BP_NEUTRAL_THETA_MRAD", "25"))
 fit.NeutralLossPhiWindowMrad = float(os.environ.get("BP_NEUTRAL_PHI_MRAD", "200"))
@@ -219,7 +214,6 @@ fit.ExperimentalBeamSpotFsrLoss = fsr_loss_enabled(os.environ)
 # ON but unavailable/failed: preceding accepted stage copy, constraint_status 1/-1.
 # constraint_mask records applied observations: beam=1, charged=2, neutral=4.
 # FreeLossFit=False copies the constrained ordinary result into its free variant.
-# Diffuse/truth-centered fits and original backward endpoints remain unchanged.
 # Old free-loss-only environment names must not silently disable a requested measurement.
 for retired, replacement in (("BP_FREE_LOSS_CHARGED_ECAL_MEASUREMENT", "BP_CHARGED_ECAL_MEASUREMENT"),
                              ("BP_FREE_LOSS_NEUTRAL_ECAL_MEASUREMENT", "BP_NEUTRAL_ECAL_MEASUREMENT")):

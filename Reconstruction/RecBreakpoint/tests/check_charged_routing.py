@@ -24,7 +24,7 @@ def main():
             ('auto', 'electron', 'sum10', 'neutral_off', 'empty', 'empty_no_beam', 'off')}
     reference = rows(args.old_electron)
     old_sum = rows(args.old_sum)
-    unchanged = ('kf_', 'rts_', 'free_loss_rts_', 'truth_override_', 'diffuse_')
+    unchanged = ('kf_', 'rts_', 'free_loss_rts_', 'truth_override_')
     for key, old in reference.items():
         new = runs['electron'][key]
         names = old.keys() if old['selected_breakpoint_interval'] else (

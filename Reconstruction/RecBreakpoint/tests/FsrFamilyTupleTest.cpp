@@ -30,8 +30,8 @@ void checkSharedCalorimeterTuple() {
   for (int i=0;i<tree.GetListOfBranches()->GetEntries();++i)
     assert(names.insert(tree.GetListOfBranches()->At(i)->GetName()).second);
   breakpoint::FreeLossSettings controls;
-  primary.reset({true,true,true},true,controls,.001);
-  ecal.reset({true,true,true},true,controls,.001);
+  primary.reset({true,true,true},true,controls);
+  ecal.reset({true,true,true},true,controls);
   primary.fsrOnly110.status=2;primary.fsrOnly110.energy=3.;
   ecal.fsrOnly110.status=-2;ecal.fsrOnly110.error="missing ECAL";
   primary.null110.fitStatus={2}; primary.null110.actualMask={3}; primary.null110.nll2={-5.};
@@ -44,7 +44,7 @@ void checkSharedCalorimeterTuple() {
   primary.materialFsrOptimized=true;
   primary.null110.actualMask={1};
   primary.fsrOnly110.nll2=breakpoint::FsrFamilyTuple::missing;
-  ecal.reset({true,true,true},true,controls,.001);
+  ecal.reset({true,true,true},true,controls);
   primary.prepareScores(); ecal.prepareScores(); tree.Fill();
   tree.GetEntry(0);
   assert(tree.GetLeaf("bp110_no_ebrem_no_fsr_minus2_log_likelihood")->GetValue()==-5.);

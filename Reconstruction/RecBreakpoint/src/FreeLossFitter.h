@@ -48,7 +48,6 @@ struct FreeLossDiagnostics {
   double sMm = std::numeric_limits<double>::quiet_NaN();
   double b = std::numeric_limits<double>::quiet_NaN(); // optimized physical log loss
   double bError = std::numeric_limits<double>::quiet_NaN(); // unavailable unless independently evaluated
-  double priorSigmaLogLoss = std::numeric_limits<double>::quiet_NaN();
   double edm = std::numeric_limits<double>::quiet_NaN();
   TrackLikelihoodResult likelihood;
   double chargedEcalPredictedEnergy = std::numeric_limits<double>::quiet_NaN();

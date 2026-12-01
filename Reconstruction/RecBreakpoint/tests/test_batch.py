@@ -432,25 +432,6 @@ class BatchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'BP_ECAL_CONSTRAINT_INPUT'):
             self.prepare(OUTPUT_TUPLEPATH='invalid', BP_ECAL_CONSTRAINT_INPUT='typo')
 
-    def test_compiled_and_frozen_card_tracking_defaults_agree(self):
-        import re
-        self.prepare()
-        card = Path(self.manifest()['cards']['breakpoint']).read_text()
-        template = (self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py').read_text()
-        assignments = '\n'.join(line for line in template.splitlines() if line.startswith(
-            ('fit.LossStateMode =', 'fit.DiffuseAugmentedRTS =')))
-        fit = types.SimpleNamespace()
-        with patch.dict(os.environ, {'BP_LOSS_STATE_MODE': 'SingleKick7D',
-                                     'BP_DIFFUSE_AUGMENTED_RTS': '0'}, clear=True):
-            exec(card[:-len(template)] + '\n' + assignments, {'fit': fit, 'os': os})
-        expected = {'LossStateMode': 'SingleKick7D',
-                    'DiffuseAugmentedRTS': False}
-        header = (REPO/'Reconstruction/RecBreakpoint/src/RecBreakpoint.h').read_text()
-        for name, value in expected.items():
-            self.assertEqual(getattr(fit, name), value)
-            literal = str(value).lower() if isinstance(value, bool) else '"' + value + '"'
-            self.assertRegex(header, r'"' + name + r'",\s*' + re.escape(literal) + r'\}')
-
     def test_kick_solver_is_frozen_and_conflicting_locations_rejected(self):
         for solver in ('ThreeFamilies', 'FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
             self.prepare(OUTPUT_TUPLEPATH=solver, BP_KICK_SOLVER=solver)
@@ -460,7 +441,6 @@ class BatchTest(unittest.TestCase):
                          {'BP_KICK_SOLVER': 'ThreeFamilies', 'BP_LOCATION_SCAN_SETUPS': '110'},
                          {'BP_KICK_SOLVER': 'ContinuousSimplex', 'BP_INTERVALS': '3'},
                          {'BP_KICK_SOLVER': 'Iterated7D', 'BP_INTERVAL_SELECTION_MODE': 'HitScanAll'},
-                         {'BP_DIFFUSE_AUGMENTED_RTS': '1'},
                          {'BP_LOSS_STATE_MODE': 'Persistent6D'}):
             with self.subTest(controls=controls), self.assertRaises(ValueError):
                 self.prepare(**controls)
@@ -534,11 +514,11 @@ class BatchTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'LossPriorMode was removed'):
                     runpy.run_path(str(card))
 
-    def test_physical_kick_model_and_compatibility_inputs(self):
+    def test_physical_kick_model_and_fixed_loss_default(self):
         self.prepare()
         card = Path(self.manifest()['cards']['breakpoint']).read_text()
         assignments = '\n'.join(line for line in card.splitlines()
-                                if line.startswith(('fit.MeanLogLoss =', 'fit.SigmaLogLoss =', 'fit.LossStateMode =')))
+                                if line.startswith(('fit.MeanLogLoss =', 'fit.LossStateMode =')))
         for mode in (None, 'SingleKick7D'):
             fit = types.SimpleNamespace()
             overrides = {} if mode is None else {'BP_LOSS_STATE_MODE': mode}
@@ -546,7 +526,6 @@ class BatchTest(unittest.TestCase):
                 exec(assignments, {'fit':fit, 'os':os})
             self.assertEqual(fit.LossStateMode, mode or 'SingleKick7D')
             self.assertEqual(fit.MeanLogLoss, 0)
-            self.assertEqual(fit.SigmaLogLoss, .001)
         self.assertNotIn('fit.LossPriorMode', card)
 
     def test_local_marginal_is_rejected_before_outputs(self):
@@ -733,21 +712,18 @@ class BatchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.prepare(OUTPUT_TUPLEPATH='free_invalid', BP_FREE_LOSS_FIT='maybe')
 
-    def test_legacy_loss_width_is_still_accepted(self):
-        self.assertIn('BP_SIGMA_LOG_LOSS', batch.BP_CONTROLS)
-        self.assertFalse(any('SIGMA_LOG_LOSS' in name and name != 'BP_SIGMA_LOG_LOSS'
-                             for name in batch.BP_CONTROLS))
-        for sigma in ('0.001', '0.05'):
-            output='shared_sigma_'+sigma
-            self.prepare(OUTPUT_TUPLEPATH=output, BP_FREE_LOSS_FIT='true', BP_SIGMA_LOG_LOSS=sigma)
-            job=self.manifest(output)
-            assignments='\n'.join(line for line in Path(job['cards']['breakpoint']).read_text().splitlines()
-                                  if line.startswith(('fit.SigmaLogLoss =', 'fit.FreeLossFit =')))
-            fit=types.SimpleNamespace()
-            with patch.dict(os.environ,job['controls'],clear=True):
-                exec(assignments,{'fit':fit,'os':os})
-            self.assertTrue(fit.FreeLossFit)
-            self.assertEqual(fit.SigmaLogLoss,float(sigma))
+    def test_removed_loss_width_and_diffuse_controls(self):
+        import runpy
+        card = self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'
+        for name, value in [('BP_SIGMA_LOG_LOSS', '0.001'), ('BP_DIFFUSE_AUGMENTED_RTS', '0')]:
+            with self.subTest(name=name):
+                self.assertNotIn(name, batch.BP_CONTROLS)
+                with self.assertRaisesRegex(ValueError, name + ' was removed'):
+                    self.prepare(**{name: value})
+                with patch.dict(os.environ, {name: value}, clear=True):
+                    with self.assertRaisesRegex(ValueError, name + ' was removed'):
+                        runpy.run_path(str(card))
+                self.assertFalse((self.repo/'outputs').exists())
 
     def test_shared_beam_measurement_default_on_and_freeze(self):
         self.prepare(OUTPUT_TUPLEPATH='beam_default')
@@ -773,26 +749,6 @@ class BatchTest(unittest.TestCase):
         for name in ('BP_FREE_LOSS_BEAM_SPOT_OBJECTIVE', 'BP_BEAM_FREE_LOSS_BACKWARD_FILTER'):
             with self.assertRaisesRegex(ValueError, 'was removed'):
                 self.prepare(OUTPUT_TUPLEPATH='retired_beam', **{name: '0'})
-
-    def test_submission_shell_freezes_shared_loss_sigma(self):
-        # This fixture checks plumbing, independent of the user's active campaign default.
-        script = self.repo/'subbreakpointjobs.sh'
-        text = script.read_text()
-        import re
-        text, count = re.subn(r'(BP_SIGMA_LOG_LOSS:-)[^}]+', lambda match: match[1]+'0.05', text)
-        self.assertEqual(count, 1)
-        script.write_text(text)
-        for output, override, expected in [('sigma_default', None, '0.05'), ('sigma_override', '0.01', '0.01')]:
-            env = dict(self.env, OUTPUT_TUPLEPATH=output)
-            if override is not None: env['BP_SIGMA_LOG_LOSS'] = override
-            result = batch.subprocess.run(['bash', str(self.repo/'subbreakpointjobs.sh')],
-                                          env=env, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-            job = json.loads((self.repo/output/'runcards/barrel-12/job.json').read_text())
-            self.assertEqual(job['controls']['BP_SIGMA_LOG_LOSS'], expected)
-            card = Path(job['cards']['breakpoint']).read_text()
-            self.assertIn(repr('BP_SIGMA_LOG_LOSS')+': '+repr(expected), card)
-            self.assertIn('fit.SigmaLogLoss = float(os.environ.get("BP_SIGMA_LOG_LOSS", "0.001"))', card)
 
     def test_retired_iteration_controls_are_rejected(self):
         for name in ('BP_MAX_ITERATIONS', 'BP_ITERATION_TOLERANCE'):

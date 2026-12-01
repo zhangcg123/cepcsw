@@ -1,6 +1,10 @@
 # A shared seven-coordinate material breakpoint
 
-Each material hypothesis uses the five helix parameters and one pair `(s,b)`.
+All four BP110 hypotheses belong to the same single-kick model. The material
+hypotheses Hβ and Hβꜰ use five helix coordinates and the pair `(s,b)`.
+H₀ and Hꜰ set `b=0`. The location then has no effect and the tracking fit
+uses five coordinates. Floating FSR adds an energy to the calorimeter
+observation. `Iterated7D` names one solver for this model.
 The positive loss `b = log(p_before/p_after)` gives
 `kappa_after = exp(b) * kappa_before`. The fitted location `s` is measured in
 mm along cumulative three-dimensional reconstructed hit chords, starting at
@@ -20,9 +24,8 @@ whitened residual, its log covariance determinant, and its dimension times
 log(2π). Each enabled observation enters once. This defines a normalized
 conditional score for comparing points within one observation model. The same
 score decides whether a solver step improves the fit and is reevaluated for
-the published endpoint. No Gaussian loss-prior center is optimized. Bounds
-on the physical loss are shared across solvers. Frozen cards may still specify
-`SigmaLogLoss`; this compatibility property does not enter the objective.
+the published endpoint. The solvers share bounds on the physical loss and
+evaluate the likelihood without a Gaussian prior on it.
 
 The 000, 100, 110 and 111 families select their usual tracker, beam and
 calorimeter observations. For BP110 ElectronPhoton, charged plus collected
@@ -43,6 +46,12 @@ positive difference can arise from fitting a fluctuation with the extra
 nonnegative energy. The difference needs calibration to classify tracks.
 
 ## Choosing the solver
+
+`BP_LOSS_STATE_MODE` identifies the **model**. Its only supported value on
+this branch is `SingleKick7D`. In the earlier `Persistent6D` model, the site
+was fixed and the tracker carried the loss as a sixth coordinate downstream
+of the kick. The older `LocalMarginal` mode integrated the loss into the
+five-coordinate track covariance. These two modes describe archived fits.
 
 The maintained electron run uses `BP_KICK_SOLVER=ThreeFamilies`. One event
 loop fits each selected electron with `FixedSite` at the truth interval,
@@ -65,11 +74,45 @@ interval where the jump is applied. The production-electron truth selector,
 when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 **where to fit the loss** using the reconstructed measurements.
 
+### Fixed intervals and the optional per-site diagnostic
+
+| `BP_INTERVAL_SELECTION_MODE` | What happens for each track |
+| --- | --- |
+| `Truth` (default) | Choose the eligible interval with the largest assigned Geant4 eBrem loss for the FixedSite control. The free-loss fit estimates the amount. |
+| `Manual` | Supply one zero-based hit index through `BP_INTERVALS`. For example, `5` places the kick just after hit 5 on the way to hit 6. An empty list gives the no-kick control. |
+| `HitScanAll` | Run the per-site diagnostic alone. Requires free-loss, beam and charged ECAL on, truth override and floating FSR off. Site results are written for analysis. |
+
+`BP_LOCATION_SCAN_SETUPS` asks **which measurements to use at every trial
+site** for an additional diagnostic alongside the ordinary truth-interval
+results. Empty (default) skips it. For example, with `FixedSite`, `Truth`
+and free loss enabled, `BP_LOCATION_SCAN_SETUPS=110` tries a kick after
+each eligible silicon hit and after the first eligible TPC row-0 hit. At each
+site it fixes the location, refits the loss with tracker hits, beam spot
+and ECAL, and saves the site, fit status, fitted loss, IP track and score in
+`location_scan_*`. It also records a no-kick reference and any eligible
+truth-only control site. The normal FixedSite output keeps its truth interval.
+The separate solver `BP_KICK_SOLVER=DiscreteScan` selects a site and
+publishes the resulting material fit.
+
+The allowed entries are `0` (tracker only), `100` (tracker and beam),
+`110` (tracker, beam and the ECAL sum in the default ElectronPhoton mode)
+and `111` (tracker, beam, charged ECAL and a separate neutral observation).
+A comma-separated list such as `100,110` requests both at each site.
+Entries must be unique and their observation switches enabled. The grouped
+`ThreeFamilies` run requires an empty list. H₀ is attempted independently.
+
+For example, in eeHX REC file 1, event 3, input track 5, selecting only
+`110` produced eleven scan entries: nine silicon sites, one TPC row-0 site,
+and the no-kick reference. Input track 25 in the same event had eight silicon
+sites and ten entries in total. The number of entries follows the track.
+
 ## Reading the results
 
 The grouped run writes one ROOT file. Read its three track trees using the
 same `(event_index, input_track_index)` key and the
 `production_electron_track_selected` flag.
+Each tree saves the ordinary RTS helix and covariance at the interaction
+point as `rts_ip_parameters` and `rts_ip_covariance`.
 
 | Tree | Track result |
 | --- | --- |
@@ -167,8 +210,7 @@ records the fallback and zero-loss controls.
   conditional covariance of the incoming helix. A zero-strength kick has no ray.
 - Use the existing fit, attempt, fallback and actual-constraint fields to
   distinguish a converged material solution from an inherited endpoint.
-  H₀/Hꜰ have no material location. The optional old stochastic diffuse-loss
-  mode is retired; requests to enable it fail during configuration.
+  H₀/Hꜰ have no material location.
 
 The optional independent backward refilter uses the inverse displaced jump.
 The forward/RTS observation sequence supplies the material likelihood.

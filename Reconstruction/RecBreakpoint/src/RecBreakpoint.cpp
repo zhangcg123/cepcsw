@@ -30,11 +30,11 @@
 namespace {
 enum CaloFamily {
   InputKF, OrdinaryRTS, OrdinaryBackward, FreeRTS, FreeBackward,
-  TruthRTS, TruthBackward, DiffuseRTS
+  TruthRTS, TruthBackward
 };
 constexpr const char* caloPrefixes[] = {
   "kf_", "rts_", "backward_", "free_loss_rts_", "free_loss_backward_",
-  "truth_override_rts_", "truth_override_backward_", "diffuse_augmented_rts_"
+  "truth_override_rts_", "truth_override_backward_"
 };
 constexpr const auto& constraintPrefixes=breakpoint::CalorimeterFitTuple::prefixes;
 constexpr const char* constraintOutputProperties[] = {
@@ -78,7 +78,7 @@ int publishTrack(edm4hep::TrackCollection& output, const breakpoint::FitResult& 
   track.addToTrackStates(breakpoint::toEDM(fit.endpoint.back(), bz, 3));
   if (auto calo=recordCalorimeterState(fit,hits,bz,adapter,caloTuple)) track.addToTrackStates(*calo);
   track.setChi2(chi2);
-  track.setNdf(fit.measurementDimensions - 5 - fit.freeLossParameterCount); // bookkeeping, not calibrated
+  track.setNdf(fit.measurementDimensions - 5); // conditional helix fit
   for (auto hit : hits) track.addToTrackerHits(hit);
   return index;
 }
@@ -99,8 +99,6 @@ RecBreakpoint::RecBreakpoint(const std::string& name, ISvcLocator* locator)
   declareProperty("OutputTracksFreeLossRTS", m_freeRTSOutput, "Free-loss RTS; ordinary copy when off, input KF copy on failure");
   declareProperty("OutputTracksFreeLossBackwardFilter", m_freeBackwardOutput, "Free-loss backward; ordinary copy when off, input KF copy on failure");
   declareProperty("OutputTracksTruthOverrideRTS", m_truthRTSOutput, "Oracle RTS, or ordinary RTS copy when disabled");
-  declareProperty("OutputTracksDiffuseAugmentedRTS", m_diffuseRTSOutput,
-                  "Ordinary RTS compatibility copy for the retired rank-one diffuse fit");
   declareProperty("OutputTracksTruthOverrideBackwardFilter", m_truthBackwardOutput, "Oracle backward filter, or ordinary copy when disabled");
   declareProperty("OutputStatus", m_status, "Per-input fit status");
   declareProperty("OutputIndex", m_outputIndex, "Per-input RTS index");
@@ -111,8 +109,6 @@ RecBreakpoint::RecBreakpoint(const std::string& name, ISvcLocator* locator)
   declareProperty("OutputTruthOverrideStatus", m_truthResultStatus, "Per-input truth override status");
   declareProperty("OutputTruthOverrideRTSIndex", m_truthRTSIndex, "Per-input truth override RTS index");
   declareProperty("OutputTruthOverrideBackwardIndex", m_truthBackwardIndex, "Per-input truth override backward index");
-  declareProperty("OutputDiffuseAugmentedStatus", m_diffuseStatusOutput, "Per-input diffuse status");
-  declareProperty("OutputDiffuseAugmentedIndex", m_diffuseIndexOutput, "Per-input diffuse RTS index");
 }
 RecBreakpoint::~RecBreakpoint() = default;
 
@@ -129,10 +125,6 @@ StatusCode RecBreakpoint::initialize() {
   m_seedSelectionName = m_seedHitSelection.value();
   m_lossStateModeName = m_lossStateMode.value();
   m_kickSolverName = m_kickSolver.value();
-  if (m_diffuseAugmentedRTS) {
-    error() << "DiffuseAugmentedRTS is retired in SingleKick7D; set it to false" << endmsg;
-    return StatusCode::FAILURE;
-  }
   if (m_kickSolverName != "FixedSite" && (m_intervalSelection.value()=="HitScanAll" || !m_intervals.value().empty())) {
     error() << "BreakpointIntervals and HitScanAll require KickSolver=FixedSite" << endmsg;
     return StatusCode::FAILURE;
@@ -223,10 +215,9 @@ StatusCode RecBreakpoint::initialize() {
   }
   std::set<DataObjID> outputNames{m_output.fullKey(), m_backwardOutput.fullKey(),
       m_truthRTSOutput.fullKey(), m_truthBackwardOutput.fullKey(),
-      m_freeRTSOutput.fullKey(), m_freeBackwardOutput.fullKey(),
-      m_diffuseRTSOutput.fullKey()};
+      m_freeRTSOutput.fullKey(), m_freeBackwardOutput.fullKey()};
   for (const auto& output : m_constraintOutputs) outputNames.insert(output.fullKey());
-  if (outputNames.size() != 7 + m_constraintOutputs.size() || outputNames.count(m_input.fullKey())) {
+  if (outputNames.size() != 6 + m_constraintOutputs.size() || outputNames.count(m_input.fullKey())) {
     error() << "Output track collections must differ from each other and the input" << endmsg;
     return StatusCode::FAILURE;
   }
@@ -244,9 +235,8 @@ StatusCode RecBreakpoint::initialize() {
               << " must be finite and positive" << endmsg;
       return StatusCode::FAILURE;
     }
-  if (!std::isfinite(m_meanLoss.value()) || m_meanLoss < 0 || m_meanLoss > 5 ||
-      !std::isfinite(m_sigmaLoss.value()) || m_sigmaLoss <= 0) {
-    error() << "MeanLogLoss must be finite in [0,5] and SigmaLogLoss finite/positive" << endmsg;
+  if (!std::isfinite(m_meanLoss.value()) || m_meanLoss < 0 || m_meanLoss > 5) {
+    error() << "MeanLogLoss must be finite in [0,5]" << endmsg;
     return StatusCode::FAILURE;
   }
   if (!std::isfinite(m_chargedEcalStochasticError.value()) ||
@@ -392,31 +382,6 @@ StatusCode RecBreakpoint::initialize() {
     branch("boundary_process_chi2", &beam.processChi2);
     branch("boundary_covariance_closure", &beam.covarianceClosure);
   }
-  m_tree->Branch("diffuse_augmented_status", &m_diffuseStatus);
-  m_tree->Branch("diffuse_augmented_index", &m_diffuseIndex);
-  m_tree->Branch("diffuse_augmented_error", &m_diffuseError);
-  m_tree->Branch("diffuse_augmented_pt", &m_diffusePt);
-  m_tree->Branch("diffuse_augmented_pt_error", &m_diffusePtError);
-  m_tree->Branch("diffuse_augmented_fitted_log_loss", &m_diffuseB);
-  m_tree->Branch("diffuse_augmented_fitted_log_loss_variance", &m_diffuseBVariance);
-  m_tree->Branch("diffuse_augmented_eloss", &m_diffuseEloss);
-  m_tree->Branch("diffuse_augmented_eloss_error", &m_diffuseElossError);
-  m_tree->Branch("diffuse_augmented_ip_parameters", &m_diffuseIPParameters);
-  m_tree->Branch("diffuse_augmented_ip_covariance", &m_diffuseIPCovariance);
-  m_tree->Branch("diffuse_augmented_local_chi2", &m_diffuseLocalChi2);
-  m_tree->Branch("diffuse_augmented_filtered_log_loss", &m_diffuseFilteredB);
-  m_tree->Branch("diffuse_augmented_smoothed_log_loss", &m_diffuseSmoothedB);
-  m_tree->Branch("diffuse_augmented_hit_index", &m_diffuseHitIndex);
-  m_tree->Branch("diffuse_augmented_predicted_unresolved", &m_diffusePredictedUnresolved);
-  m_tree->Branch("diffuse_augmented_filtered_unresolved", &m_diffuseFilteredUnresolved);
-  m_tree->Branch("diffuse_augmented_predicted_mean", &m_diffusePredictedMean);
-  m_tree->Branch("diffuse_augmented_predicted_covariance", &m_diffusePredictedCovariance);
-  m_tree->Branch("diffuse_augmented_filtered_mean", &m_diffuseFilteredMean);
-  m_tree->Branch("diffuse_augmented_filtered_covariance", &m_diffuseFilteredCovariance);
-  m_tree->Branch("diffuse_augmented_smoothed_mean", &m_diffuseSmoothedMean);
-  m_tree->Branch("diffuse_augmented_smoothed_covariance", &m_diffuseSmoothedCovariance);
-  m_tree->Branch("diffuse_augmented_transport", &m_diffuseTransport);
-  m_tree->Branch("diffuse_augmented_process_noise", &m_diffuseNoise);
   m_tree->Branch("collected_neutral_ecal_status", &m_collectedNeutralStatus);
   m_tree->Branch("collected_neutral_ecal_error", &m_collectedNeutralError);
   m_tree->Branch("collected_neutral_ecal_cluster_count", &m_collectedNeutralCount);
@@ -477,6 +442,8 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("seed_hit_indices", &m_seedHitIndices);
   m_tree->Branch("rts_pt", &m_fitPt);
   m_tree->Branch("rts_pt_error", &m_fitPtError);
+  m_tree->Branch("rts_ip_parameters", &m_rtsIPParameters);
+  m_tree->Branch("rts_ip_covariance", &m_rtsIPCovariance);
   m_tree->Branch("backward_pt", &m_backwardPt);
   m_tree->Branch("backward_pt_error", &m_backwardPtError);
   m_tree->Branch("forward_chi2", &m_fitChi2);
@@ -512,7 +479,6 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("truth_override_status", &m_truthOverrideStatus);
   m_tree->Branch("truth_override_result_status", &m_truthResultCode);
   m_tree->Branch("truth_override_loss_treatment", &m_truthLossTreatment);
-  m_tree->Branch("truth_override_prior_sigma_log_loss", &m_truthPriorSigma);
   m_tree->Branch("truth_override_rts_fitted_log_loss", &m_truthRTSLoss);
   m_tree->Branch("truth_override_rts_fitted_log_loss_variance", &m_truthRTSLossVariance);
   m_tree->Branch("truth_override_backward_fitted_log_loss", &m_truthBackwardLoss);
@@ -607,9 +573,8 @@ void RecBreakpoint::bookSolverTree() {
   m_tree->Branch("rts_pt", &m_fitPt);
   m_tree->Branch("rts_pt_error", &m_fitPtError);
   m_tree->Branch("rts_kick_s_mm", &m_kickSMm);
-  // The historical diffuse copy stores the ordinary fit's exact IP state.
-  m_tree->Branch("rts_ip_parameters", &m_diffuseIPParameters);
-  m_tree->Branch("rts_ip_covariance", &m_diffuseIPCovariance);
+  m_tree->Branch("rts_ip_parameters", &m_rtsIPParameters);
+  m_tree->Branch("rts_ip_covariance", &m_rtsIPCovariance);
   m_tree->Branch("fitted_log_loss", &m_fittedLoss);
   m_ordinaryLikelihood.book(*m_tree, "ordinary_likelihood_");
   m_freeLikelihood.book(*m_tree, "free_loss_likelihood_");
@@ -633,9 +598,6 @@ StatusCode RecBreakpoint::execute() {
   auto* freeRTSIndices = m_freeRTSIndex.createAndPut();
   auto* freeBackwardIndices = m_freeBackwardIndex.createAndPut();
   auto* truthRTSOutput = m_truthRTSOutput.createAndPut();
-  auto* diffuseRTSOutput = m_diffuseRTSOutput.createAndPut();
-  auto* diffuseStatuses = m_diffuseStatusOutput.createAndPut();
-  auto* diffuseIndices = m_diffuseIndexOutput.createAndPut();
   auto* truthBackwardOutput = m_truthBackwardOutput.createAndPut();
   auto* truthResultStatuses = m_truthResultStatus.createAndPut();
   auto* truthRTSIndices = m_truthRTSIndex.createAndPut();
@@ -733,7 +695,6 @@ StatusCode RecBreakpoint::execute() {
   breakpoint::FitSettings settings;
   settings.intervals = m_intervals.value();
   settings.meanLogLoss = m_meanLoss;
-  settings.sigmaLogLoss = m_sigmaLoss;
   settings.seedScale = m_seedScale;
   settings.backwardSeedScale = m_backwardSeedScale;
   settings.captureGaussianModel = true; // passive score for ordinary and truth RTS
@@ -782,7 +743,6 @@ StatusCode RecBreakpoint::execute() {
       statuses->push_back(0); outputIndices->push_back(-1); backwardOutputIndices->push_back(-1);
       truthResultStatuses->push_back(0); truthRTSIndices->push_back(-1); truthBackwardIndices->push_back(-1);
       freeResultStatuses->push_back(0); freeRTSIndices->push_back(-1); freeBackwardIndices->push_back(-1);
-      diffuseStatuses->push_back(0); diffuseIndices->push_back(-1);
       continue;
     }
     m_trackRecoTuple.assign(track, trackTruthAssociations ? *trackTruthAssociations : emptyAssociations, *pidPfos, *ecalClusters,
@@ -860,9 +820,9 @@ StatusCode RecBreakpoint::execute() {
         << " neutralHCAL=" << m_neutralHcal.energy << " neutralTotal=" << m_neutralCaloEnergy
         << " neutralSigma=" << m_neutralCaloError << endmsg;
     int truthRTSIndex = -1, truthBackwardIndex = -1;
-    m_freeLossTuple.reset(m_freeLossFit, freeLossControls, settings.sigmaLogLoss);
-    m_calo.reset(constraintEnabled,m_freeLossFit,freeLossControls,settings.sigmaLogLoss);
-    if (m_runBothCalo) m_ecalOnly.reset(constraintEnabled,m_freeLossFit,freeLossControls,settings.sigmaLogLoss);
+    m_freeLossTuple.reset(m_freeLossFit, freeLossControls);
+    m_calo.reset(constraintEnabled,m_freeLossFit,freeLossControls);
+    if (m_runBothCalo) m_ecalOnly.reset(constraintEnabled,m_freeLossFit,freeLossControls);
     m_ordinaryLikelihood.reset();
     m_freeLikelihood.reset();
     m_truthLikelihood.reset();
@@ -875,17 +835,7 @@ StatusCode RecBreakpoint::execute() {
     for (auto& calo : m_caloStates) calo.reset();
     for (auto& photon : m_photonCalo) photon.reset();
     m_caloStates[InputKF].assignFromTrack(track, m_bz, 2);
-    m_diffuseStatus = 0; m_diffuseIndex = -1; m_diffuseError.clear();
-    m_diffusePt = m_diffusePtError = m_diffuseB = m_diffuseBVariance = nan;
-    m_diffuseEloss = m_diffuseElossError = nan;
-    m_diffuseIPParameters.clear(); m_diffuseIPCovariance.clear();
-    m_diffuseLocalChi2.clear(); m_diffuseFilteredB.clear(); m_diffuseSmoothedB.clear();
-    m_diffuseHitIndex.clear();
-    m_diffusePredictedUnresolved.clear(); m_diffuseFilteredUnresolved.clear();
-    m_diffusePredictedMean.clear(); m_diffusePredictedCovariance.clear();
-    m_diffuseFilteredMean.clear(); m_diffuseFilteredCovariance.clear();
-    m_diffuseSmoothedMean.clear(); m_diffuseSmoothedCovariance.clear();
-    m_diffuseTransport.clear(); m_diffuseNoise.clear();
+    m_rtsIPParameters.clear(); m_rtsIPCovariance.clear();
     m_truthLossTreatment = "FixedPhysicalLoss";
     m_truthResultCode = 0;
     m_truthRTSPt = m_truthRTSPtError = m_truthBackwardPt = m_truthBackwardPtError = nan;
@@ -896,7 +846,7 @@ StatusCode RecBreakpoint::execute() {
     m_truthSmoothedSeed = nan;
     m_truthRTSParameters.clear(); m_truthRTSCovariance.clear();
     m_truthBackwardParameters.clear(); m_truthBackwardCovariance.clear();
-    m_truthPriorSigma = m_kickSMm = m_truthKickSMm = nan;
+    m_kickSMm = m_truthKickSMm = nan;
     m_truthRTSLoss.clear(); m_truthRTSLossVariance.clear();
     m_truthBackwardLoss.clear(); m_truthBackwardLossVariance.clear();
     m_fitStatus = -1;
@@ -953,8 +903,6 @@ StatusCode RecBreakpoint::execute() {
       freeResultStatuses->push_back(m_freeLossTracks.status());
       freeRTSIndices->push_back(m_freeLossTracks.rtsIndex());
       freeBackwardIndices->push_back(m_freeLossTracks.backwardIndex());
-      diffuseStatuses->push_back(m_diffuseStatus);
-      diffuseIndices->push_back(m_diffuseIndex);
       m_calo.prepareScores();
       if (m_runBothCalo) m_ecalOnly.prepareScores();
       return m_tree->Fill() >= 0;
@@ -1337,16 +1285,8 @@ StatusCode RecBreakpoint::execute() {
       if (inward) ordinaryBackwardIndex = publishTrack(*backwardOutput, *inward, hits, m_bz,
               m_backwardTotalChi2, adapter, m_caloStates[OrdinaryBackward]);
 
-      // Retain the disabled collection's historical ordinary-copy convention.
-      if (primary) {
-        m_diffuseStatus = material ? 0 : 1;
-        m_diffuseIndex = publishTrack(*diffuseRTSOutput, fit, hits, m_bz,
-                                      fit.smoothedTotalChi2, adapter, m_caloStates[DiffuseRTS]);
-      }
-      m_diffusePt = m_fitPt;
-      m_diffusePtError = m_fitPtError;
-      m_diffuseIPParameters = {fit.ip.D0, fit.ip.phi, fit.ip.omega, fit.ip.Z0, fit.ip.tanLambda};
-      m_diffuseIPCovariance.assign(fit.ip.covMatrix.begin(), fit.ip.covMatrix.end());
+      m_rtsIPParameters = {fit.ip.D0, fit.ip.phi, fit.ip.omega, fit.ip.Z0, fit.ip.tanLambda};
+      m_rtsIPCovariance.assign(fit.ip.covMatrix.begin(), fit.ip.covMatrix.end());
 
       // Never replace ordinary results. A failed/unsupported optimization
       // copies CompleteTracks itself, not a breakpoint or fresh KF refit.

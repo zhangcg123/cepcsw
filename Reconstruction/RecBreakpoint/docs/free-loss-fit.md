@@ -1,5 +1,9 @@
 # Optional free-loss fitting
 
+This document describes the earlier Gaussian-prior implementation and its
+flat files. The [current 7D material model](single-kick-7d.md) fits the
+physical loss directly and provides the steering for this branch.
+
 `FreeLossFit=True` enables the promoted normalized-likelihood prototype inside
 RecBreakpoint. `False` retains the established Gaussian-prior fitting exactly.
 Compiled code, the standard card and batch helpers default to free-loss/beam/

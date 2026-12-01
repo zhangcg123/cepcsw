@@ -5,7 +5,7 @@ from check_shared_ecal_outputs import rows, equal, canonical_name
 
 KINDS = ("beam_spot", "charged_ecal", "neutral_ecal")
 BASE_PREFIXES = ("rts_", "ordinary_likelihood_", "free_loss_rts_",
-                 "free_loss_likelihood_", "truth_override_", "diffuse_augmented_",
+                 "free_loss_likelihood_", "truth_override_",
                  "backward_", "free_loss_backward_")
 
 

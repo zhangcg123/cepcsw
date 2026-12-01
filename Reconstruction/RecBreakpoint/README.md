@@ -7,8 +7,12 @@ on the same physical pair. The maintained run publishes truth-interval
 FixedSite, continuous SIMPLEX, and iterated 7D results for each selected
 electron in one file, with shared H₀ and Hꜰ references. See
 [the single-kick model, solver steering and tuple fields](docs/single-kick-7d.md)
-for this branch. Older descriptions of Persistent6D, loss-prior-center
-optimization and diffuse fits below document earlier code and existing files.
+for this branch, including the available interval modes and an example of the
+per-site diagnostic scan. The Gaussian material-loss width and the diffuse
+fit were removed from this branch. Descriptions of Persistent6D, prior-center
+optimization and diffuse outputs below apply to archived software and files.
+Regenerate frozen run cards that assign the removed Gaudi properties before
+using them with this version.
 
 For the separate baseline-KF dataset producer (no breakpoint or ECAL fit), see
 [interval-identification tuple](docs/interval-identification-tuple.md) and
@@ -450,7 +454,7 @@ retaining the SAME `SigmaLogLoss` as ordinary and truth-prior fits.
 The retired mathematical contract is preserved in
 [the historical record](../../agents_record/2026-09-29-retired-unconstrained-loss-contract.md).
 
-### Exact-diffuse augmented RTS experiment
+### Archived exact-diffuse augmented RTS experiment
 
 `DiffuseAugmentedRTS=True` adds a separate result; it never replaces ordinary
 RTS, backward filtering, free-loss, or truth-centred outputs. It supports one

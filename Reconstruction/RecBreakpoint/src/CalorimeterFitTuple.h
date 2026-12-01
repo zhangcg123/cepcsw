@@ -90,7 +90,7 @@ struct CalorimeterFitTuple {
     }
   }
   void reset(const std::array<bool,3>& enabled, bool freeLoss,
-             const FreeLossSettings& controls, double sigma) {
+             const FreeLossSettings& controls) {
     null110.reset();fsr.reset();fsrOnly110=FsrFamilyTuple{};
     materialFsrOptimized=false;
     fsrOnlyEnergy=fsrOnlyError=FsrFamilyTuple::missing;
@@ -98,7 +98,7 @@ struct CalorimeterFitTuple {
     for (std::size_t i=0;i<tracks.size();++i) {
       tracks[i].reset();calo[i].reset();
       if (i%2==0) likelihood[i/2].reset();
-      if (i%2) optimization[i/2].reset(enabled[i/2] && freeLoss,controls,sigma);
+      if (i%2) optimization[i/2].reset(enabled[i/2] && freeLoss,controls);
       status[i]=mask[i]=requestedMask[i]=0;error[i].clear();
     }
   }

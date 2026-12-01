@@ -21,11 +21,8 @@ TrackLikelihoodResult conditionalLikelihood(const GaussianTrackModel& model);
 /// model. QR computes the normalized full-track likelihood.
 TrackLikelihoodResult evaluateTrackLikelihood(const GaussianTrackModel& model);
 
-/// Use the existing RTS pass's complete measurement + process + seed chi2
-/// directly. The supplied model must belong to that same loss-prior trial,
-/// including the configured loss variance in its birth process covariance.
-/// Add log det S_all and M log(2*pi), NOT a smoothed-state determinant.
-/// Shared by ordinary, free-loss, and truth-centered RTS outputs.
+/// Normalize the complete RTS measurement + process + seed chi2 using the
+/// same trial's joint measurement covariance, adding log det S_all and M log(2*pi).
 TrackLikelihoodResult evaluateSmoothedTrackLikelihood(
     const GaussianTrackModel& model, double completeSmoothedChi2);
 
