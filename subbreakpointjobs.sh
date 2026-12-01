@@ -20,7 +20,8 @@ export DRY_RUN=${DRY_RUN:-0}
 export BP_SIGMA_LOG_LOSS=${BP_SIGMA_LOG_LOSS:-0.001}
 # Optional additional location scans; truth-location approaches remain enabled.
 # Scans are off by default; set BP_LOCATION_SCAN_SETUPS=110 to opt in.
-export BP_KICK_SOLVER=${BP_KICK_SOLVER:-FixedSite}
+# Normal jobs use ThreeFamilies. The batch helper freezes the effective solver
+# and keeps explicitly requested manual/scan diagnostics on FixedSite.
 export BP_LOCATION_SCAN_SETUPS=${BP_LOCATION_SCAN_SETUPS-}
 export BP_FREE_LOSS_FIT=${BP_FREE_LOSS_FIT:-1}
 export BP_BEAM_SPOT_FSR_LOSS=${BP_BEAM_SPOT_FSR_LOSS:-1}

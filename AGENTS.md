@@ -388,8 +388,13 @@ The model uses five electron helix coordinates, physical material loss
 The discrete scan, continuous SIMPLEX, and iterated joint 7D solver compare the
 same normalized likelihood conditional on actual `(s,b)`. H₀ and Hꜰ retain
 zero material loss and inactive location. Floating FSR remains an energy in
-the calorimeter observation. FixedSite preserves the truth/manual control.
-The production installation is still the earlier BP implementation.
+the calorimeter observation. The maintained electron card runs the
+truth-interval FixedSite control, continuous SIMPLEX and iterated 7D on
+each selected track in one event loop. The flat file contains three track
+trees sharing one set of observations and no-kick references.
+The [three-solver publication check](agents_record/2026-12-01-three-breakpoint-solver-families.md)
+records the grouped-versus-single comparisons. The production installation
+is still the earlier BP implementation.
 Read [solver steering and tuple semantics](Reconstruction/RecBreakpoint/docs/single-kick-7d.md)
 and [the mechanical validation and current limits](agents_record/2026-12-01-single-kick-7d.md)
 before interpreting endpoint uncertainty or performance. The next physics

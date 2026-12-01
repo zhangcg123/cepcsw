@@ -10,8 +10,13 @@ if "BP_LOSS_PRIOR_MODE" in os.environ:
     raise ValueError("BP_LOSS_PRIOR_MODE/LossPriorMode was removed; material fits condition on physical kick parameters")
 if os.environ.get("BP_LOSS_STATE_MODE", "SingleKick7D") != "SingleKick7D":
     raise ValueError("BP_LOSS_STATE_MODE only accepts SingleKick7D; LocalMarginal was removed and Persistent6D is retired")
-if os.environ.get("BP_KICK_SOLVER", "FixedSite") not in ("FixedSite", "DiscreteScan", "ContinuousSimplex", "Iterated7D"):
+_diagnostic_locations = (os.environ.get("BP_INTERVAL_SELECTION_MODE", "Truth") != "Truth"
+                         or os.environ.get("BP_INTERVALS") or os.environ.get("BP_LOCATION_SCAN_SETUPS"))
+solver_mode = os.environ.get("BP_KICK_SOLVER", "FixedSite" if _diagnostic_locations else "ThreeFamilies")
+if solver_mode not in ("ThreeFamilies", "FixedSite", "DiscreteScan", "ContinuousSimplex", "Iterated7D"):
     raise ValueError("Invalid BP_KICK_SOLVER")
+if solver_mode == "ThreeFamilies" and _diagnostic_locations:
+    raise ValueError("ThreeFamilies requires Truth intervals and disabled location scans")
 for _retired in ("BP_ABSOLUTE_NEUTRAL_RTS", "BP_ABSOLUTE_NEUTRAL_DIFFUSE_REFERENCE",
                  "BP_ABSOLUTE_NEUTRAL_REFERENCE_SOURCE", "BP_ECAL_LOSS_REFERENCE_MODE",
                  "BP_FREE_LOSS_ECAL"):
@@ -22,6 +27,7 @@ if os.environ.get("BP_INTERVAL_SELECTION_MODE") == "HitScan" or "BP_HIT_SCAN_MIN
     raise ValueError("HitScan and BP_HIT_SCAN_MIN_NLL_GAIN were removed; use HitScanAll")
 
 from Gaudi.Configuration import INFO
+from GaudiKernel.DataHandle import DataHandle
 from Configurables import (
     ApplicationMgr, DetGeomSvc, GearSvc, PodioInput, RecBreakpoint,
     TrackSystemSvc, k4DataSvc,
@@ -146,7 +152,8 @@ elif location_scan_setups:
     raise ValueError("LocationScanSetups requires the updated RecBreakpoint runtime")
 # FixedSite uses the Truth/Manual location. Other solvers locate the material
 # kick from reconstructed hits and fit its physical log momentum loss.
-fit.KickSolver = os.environ.get("BP_KICK_SOLVER", "FixedSite")
+fit.KickSolver = "FixedSite" if solver_mode == "ThreeFamilies" else solver_mode
+fit.SolverResultTree = ""
 # FixedSite ordinary and truth controls evaluate an exact physical b.
 fit.MeanLogLoss = float(os.environ.get("BP_MEAN_LOG_LOSS", "0.0"))
 # Retained solely to read the numerical steering on frozen cards.
@@ -325,8 +332,9 @@ if fit.IntervalSelectionMode in ("Truth", "HitScanAll") or (fit.TruthOverride an
         "TPCTrackerHitAss", "OTKBarrelTrackerHitAssociation", "OTKEndcapTrackerHitAssociation",
     ]
 
-# Floating-location reconstruction does not require simulated hits or truth labels.
-if fit.KickSolver != "FixedSite" and not globals().get("_in_memory_chain", False):
+# Reconstructed solvers can publish when truth provenance is unavailable; the
+# grouped FixedSite control records the same missing-truth status as usual.
+if solver_mode != "FixedSite" and not globals().get("_in_memory_chain", False):
     _optional_truth = {"MCParticle", "CompleteTracksParticleAssociation", "GsfG4BremsPhotons",
                        "GsfG4BremsPhotonSteps", "GsfG4MaterialSteps", "GsfSimTrackerHitG4StepLinks",
                        "VXDCollection", "ITKBarrelCollection", "ITKEndcapCollection",
@@ -341,6 +349,18 @@ if fit.KickSolver != "FixedSite" and not globals().get("_in_memory_chain", False
 # writer = PodioOutput("PodioWriter", filename="breakpoint_edm.root",
 #                      outputCommands=["keep *"])
 # Append writer to TopAlg below when wanted.
-# Both calorimeter branches share one algorithm, input record and upstream fits.
-ApplicationMgr(TopAlg=[reader, fit], EvtSel="NONE", EvtMax=event_count,
+# Each solver processes the same input rows; the primary owns the shared truth
+# and calorimeter records. Each solver evaluates its own enabled calo branches.
+fits = [fit]
+if solver_mode == "ThreeFamilies":
+    writers = [name for name, default in fit.getDefaultProperties().items()
+               if isinstance(default, DataHandle) and default.mode() == "W"]
+    for solver in ("ContinuousSimplex", "Iterated7D"):
+        companion = fit.clone("RecBreakpoint" + solver, KickSolver=solver,
+                              SolverResultTree="breakpoint_" + solver,
+                              TruthOverride=False, TruthOverrideBackwardFilter=False)
+        for name in writers:
+            setattr(companion, name, str(getattr(fit, name)) + "_" + solver)
+        fits.append(companion)
+ApplicationMgr(TopAlg=[reader, *fits], EvtSel="NONE", EvtMax=event_count,
                ExtSvc=[dsvc, geometry, gear, track_system], OutputLevel=INFO)

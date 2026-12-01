@@ -10,6 +10,7 @@
 #include "DetInterface/IGeomSvc.h"
 #include "DD4hep/Detector.h"
 #include "DD4hep/DD4hepUnits.h"
+#include "TDirectory.h"
 #include "TFile.h"
 #include "TTree.h"
 
@@ -292,11 +293,52 @@ StatusCode RecBreakpoint::initialize() {
   m_system->setOption(MarlinTrk::IMarlinTrkSystem::CFG::useSmoothing, false);
   m_system->init();
 
-  const std::filesystem::path path(m_tupleName.value());
-  if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
-  // Refuse accidental overwrites of a previous diagnostic.
+  m_recordRunBothCalo=m_runBothCalo;
+  m_recordBeamSpotConstraint = m_beamSpotConstraint;
+  m_recordBeamSpotSettings = {m_beamSpotX.value(), m_beamSpotY.value(),
+                             m_beamSpotSigmaX.value(), m_beamSpotSigmaY.value()};
+  m_recordIncludeHcal = m_includeHcal;
+  m_recordHcalScale = m_hcalScale;
+  m_recordHcalStochastic = m_hcalStochastic;
+  m_recordHcalConstant = m_hcalConstant;
+  m_recordBackwardSeedScale = m_backwardSeedScale.value();
+  m_backwardRunFlags = {int(m_ordinaryBackwardFilter.value()), int(m_freeLossBackwardFilter.value()),
+                        int(m_truthBackwardFilter.value())};
+
+  // Gaudi initializes the main writer before its companions. All instances
+  // share the open file; each writes its tree, independent of finalize order.
+  static std::map<std::filesystem::path,std::weak_ptr<TFile>> flatFiles;
+  const auto path = std::filesystem::weakly_canonical(std::filesystem::absolute(m_tupleName.value()));
+  TDirectory::TContext restoreDirectory;
+  const auto& treeName = m_solverResultTree.value();
+  if (!treeName.empty()) {
+    if (m_kickSolverName == "FixedSite" || treeName != "breakpoint_" + m_kickSolverName ||
+        m_enableTruthOverride || !m_locationScanSetups.value().empty()) {
+      error() << "SolverResultTree requires breakpoint_<KickSolver>, a location solver,"
+              << " TruthOverride=False and empty LocationScanSetups" << endmsg;
+      return StatusCode::FAILURE;
+    }
+    const auto owner = flatFiles.find(path);
+    if (owner == flatFiles.end() || !(m_file = owner->second.lock())) {
+      error() << "Initialize the primary RecBreakpoint writer for " << path
+              << " before its solver companions" << endmsg;
+      return StatusCode::FAILURE;
+    }
+    if (m_file->GetList()->FindObject(treeName.c_str())) {
+      error() << "Duplicate solver result tree " << treeName << " in " << path << endmsg;
+      return StatusCode::FAILURE;
+    }
+    m_file->cd();
+    m_tree = new TTree(treeName.c_str(), "Single-kick solver endpoints per input track");
+    bookSolverTree();
+    info() << "Writing " << treeName << " to primary flat file " << path << endmsg;
+    return StatusCode::SUCCESS;
+  }
+  std::filesystem::create_directories(path.parent_path());
+  // CREATE refuses overwrites, including an already open primary writer.
   m_file.reset(TFile::Open(path.c_str(), "CREATE"));
   if (!m_file || m_file->IsZombie()) return StatusCode::FAILURE;
+  flatFiles[path] = m_file;
   m_file->cd();
   m_tree = new TTree("breakpoint", "Selected-interval breakpoint KF diagnostics");
   m_neutralTree = new TTree("neutral_pfos", "Neutral CyberPFOPID and ECAL clusters, once per selected event");
@@ -320,7 +362,6 @@ StatusCode RecBreakpoint::initialize() {
   m_freeLossTuple.book(*m_tree);
   m_calo.book(*m_tree,"",m_beamFsrLoss,true);
   if (m_runBothCalo) m_ecalOnly.book(*m_tree,"ecal_only_",m_beamFsrLoss,false);
-  m_recordRunBothCalo=m_runBothCalo;
   m_tree->Branch("run_both_calo",&m_recordRunBothCalo);
   m_ordinaryLikelihood.book(*m_tree, "ordinary_likelihood_");
   m_freeLikelihood.book(*m_tree, "free_loss_likelihood_");
@@ -330,9 +371,6 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("ordinary_charged_ecal_measurement_status", &m_ordinaryChargedStatus);
   m_tree->Branch("ordinary_neutral_ecal_measurement_status", &m_ordinaryNeutralStatus);
   m_tree->Branch("ordinary_ecal_measurement_error", &m_ordinaryEcalError);
-  m_recordBeamSpotConstraint = m_beamSpotConstraint;
-  m_recordBeamSpotSettings = {m_beamSpotX.value(), m_beamSpotY.value(),
-                             m_beamSpotSigmaX.value(), m_beamSpotSigmaY.value()};
   m_tree->Branch("beam_spot_constraint_enabled", &m_recordBeamSpotConstraint);
   m_tree->Branch("beam_spot_x_mm", &m_recordBeamSpotSettings.x);
   m_tree->Branch("beam_spot_y_mm", &m_recordBeamSpotSettings.y);
@@ -391,10 +429,6 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("free_loss_charged_ecal_cluster_count", &m_chargedEcalMeasurementClusterCount);
   m_tree->Branch("free_loss_charged_ecal_energy", &m_chargedEcalMeasurementEnergy);
   m_tree->Branch("free_loss_charged_ecal_energy_error", &m_chargedEcalMeasurementError);
-  m_recordIncludeHcal = m_includeHcal;
-  m_recordHcalScale = m_hcalScale;
-  m_recordHcalStochastic = m_hcalStochastic;
-  m_recordHcalConstant = m_hcalConstant;
   m_tree->Branch("include_hcal_energy", &m_recordIncludeHcal);
   m_tree->Branch("hcal_energy_scale", &m_recordHcalScale);
   m_tree->Branch("hcal_stochastic_error", &m_recordHcalStochastic);
@@ -423,10 +457,7 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("charged_ecal_energy_mode", &m_recordChargedEcalEnergyMode);
   m_tree->Branch("charged_ecal_source_cluster_indices", &m_chargedEcalClusterIndices);
   m_tree->Branch("charged_ecal_selection_error", &m_chargedEcalSelectionError);
-  m_recordBackwardSeedScale = m_backwardSeedScale.value();
   m_tree->Branch("backward_seed_scale", &m_recordBackwardSeedScale);
-  m_backwardRunFlags = {int(m_ordinaryBackwardFilter.value()), int(m_freeLossBackwardFilter.value()),
-                        int(m_truthBackwardFilter.value())};
   m_tree->Branch("ordinary_backward_filter_enabled", &m_backwardRunFlags[0]);
   m_tree->Branch("free_loss_backward_filter_enabled", &m_backwardRunFlags[1]);
   m_tree->Branch("truth_override_backward_filter_enabled", &m_backwardRunFlags[2]);
@@ -559,7 +590,37 @@ StatusCode RecBreakpoint::initialize() {
   return StatusCode::SUCCESS;
 }
 
+void RecBreakpoint::bookSolverTree() {
+  m_tree->Branch("event_index", &m_event);
+  m_tree->Branch("input_track_index", &m_trackIndex);
+  m_tree->Branch("production_electron_selection_status", &m_electronSelection.status);
+  m_tree->Branch("production_electron_track_selected", &m_electronTrackSelected);
+  m_tree->Branch("status", &m_fitStatus);
+  m_tree->Branch("kf_pt", &m_kfPt);
+  m_trackRecoTuple.book(*m_tree, true);
+  m_tree->Branch("kick_solver", &m_kickSolverName);
+  m_tree->Branch("loss_state_mode", &m_lossStateModeName);
+  m_tree->Branch("interval_selection_status", &m_intervalSelectionStatus);
+  m_tree->Branch("interval_selection_error", &m_intervalSelectionError);
+  m_tree->Branch("run_both_calo", &m_recordRunBothCalo);
+  m_tree->Branch("rts_index", &m_ordinaryIndex);
+  m_tree->Branch("rts_pt", &m_fitPt);
+  m_tree->Branch("rts_pt_error", &m_fitPtError);
+  m_tree->Branch("rts_kick_s_mm", &m_kickSMm);
+  // The historical diffuse copy stores the ordinary fit's exact IP state.
+  m_tree->Branch("rts_ip_parameters", &m_diffuseIPParameters);
+  m_tree->Branch("rts_ip_covariance", &m_diffuseIPCovariance);
+  m_tree->Branch("fitted_log_loss", &m_fittedLoss);
+  m_ordinaryLikelihood.book(*m_tree, "ordinary_likelihood_");
+  m_freeLikelihood.book(*m_tree, "free_loss_likelihood_");
+  m_freeLossTuple.book(*m_tree, "free_loss_", false);
+  m_freeLossTracks.book(*m_tree, "free_loss_", true, true, false);
+  m_calo.book(*m_tree, "", m_beamFsrLoss, true, false);
+  if (m_runBothCalo) m_ecalOnly.book(*m_tree, "ecal_only_", m_beamFsrLoss, false, false);
+}
+
 StatusCode RecBreakpoint::execute() {
+  const bool primary = m_solverResultTree.value().empty();
   ++m_event;
   auto* output = m_output.createAndPut();
   auto* backwardOutput = m_backwardOutput.createAndPut();
@@ -628,7 +689,7 @@ StatusCode RecBreakpoint::execute() {
     try { prePfos = m_prePfos.get(); } catch (const std::exception&) {}
     try { preClusters = m_preEcalClusters.get(); } catch (const std::exception&) {}
     try {
-      m_preEcalTuple.assign(*tracks, prePfos, preClusters);
+      if (primary) m_preEcalTuple.assign(*tracks, prePfos, preClusters);
     } catch (const std::exception& exception) {
       error() << exception.what() << endmsg;
       return StatusCode::FAILURE;
@@ -646,7 +707,7 @@ StatusCode RecBreakpoint::execute() {
   const auto* chargedClusters = selected && m_chargedEcalMeasurement
       ? (m_recordChargedEcalInput == m_recordEcalConstraintClusters
           ? constraintClusters : m_chargedEcalClusters.get()) : nullptr;
-  if (selected) {
+  if (selected && primary) {
     const gsftruth::G4BremsPhotonCollection* brems=nullptr;
     const gsftruth::G4BremsPhotonStepCollection* bremsSteps=nullptr;
     try { brems=m_bremsPhotons.get(); bremsSteps=m_bremsPhotonSteps.get(); } catch (const std::exception&) {}
@@ -664,7 +725,7 @@ StatusCode RecBreakpoint::execute() {
     m_fsrPfoTuple.assign(m_event,*pidPfos,*ecalClusters,
         fsr ? *fsr : emptyPhotons,fsrSteps ? *fsrSteps : emptySteps);
     m_fsrPfoTuple.assignOrigins(origins);
-    m_neutralTree->Fill();
+    if (m_neutralTree->Fill() < 0) return StatusCode::FAILURE;
   }
   breakpoint::KalmanAdapter adapter(m_system.get(), m_bz, m_maxChi2,
       breakpoint::parseSeedHitSelection(m_seedHitSelection.value()));
@@ -685,7 +746,7 @@ StatusCode RecBreakpoint::execute() {
   const bool searchLocation = m_kickSolverName != "FixedSite";
   const std::array<bool,3> constraintEnabled{{m_beamSpotConstraint.value(),
       m_chargedEcalMeasurement.value(), m_neutralEcalMeasurement.value()}};
-  const bool needTruthData = selected && (m_intervalSelectionName == "Truth" ||
+  const bool needTruthData = selected && primary && (m_intervalSelectionName == "Truth" ||
       m_intervalSelectionName == "HitScanAll" ||
       (m_enableTruthOverride && (searchLocation || !settings.intervals.empty())));
   TruthBHLossEventData truthReader; // event-local maps, released after this event
@@ -693,7 +754,7 @@ StatusCode RecBreakpoint::execute() {
   std::string truthEventError;
   const gsftruth::G4MaterialStepCollection* truthSteps = nullptr;
   const gsftruth::SimTrackerHitG4StepLinkCollection* truthLinks = nullptr;
-  if (selected) {
+  if (selected && primary) {
     try { truthSteps = m_truthSteps.get(); truthLinks = m_truthLinks.get(); }
     catch (const std::exception& error) { truthEventError = error.what(); }
   }
@@ -839,6 +900,8 @@ StatusCode RecBreakpoint::execute() {
     m_truthRTSLoss.clear(); m_truthRTSLossVariance.clear();
     m_truthBackwardLoss.clear(); m_truthBackwardLossVariance.clear();
     m_fitStatus = -1;
+    m_ordinaryIndex = -1;
+    int ordinaryBackwardIndex = -1;
     settings.intervals = m_intervals.value(); // never reuse the previous track's truth-selected list
     bool needTruthLoss = false;
     m_intervalSelectionStatus = 0; m_intervalSelectionError.clear();
@@ -882,6 +945,8 @@ StatusCode RecBreakpoint::execute() {
       }
     auto finishRow = [&]() {
       statuses->push_back(m_fitStatus);
+      outputIndices->push_back(m_ordinaryIndex);
+      backwardOutputIndices->push_back(ordinaryBackwardIndex);
       truthResultStatuses->push_back(m_truthResultCode);
       truthRTSIndices->push_back(truthRTSIndex);
       truthBackwardIndices->push_back(truthBackwardIndex);
@@ -890,14 +955,13 @@ StatusCode RecBreakpoint::execute() {
       freeBackwardIndices->push_back(m_freeLossTracks.backwardIndex());
       diffuseStatuses->push_back(m_diffuseStatus);
       diffuseIndices->push_back(m_diffuseIndex);
-      m_tree->Fill();
+      return m_tree->Fill() >= 0;
     };
     m_electronTrackSelected = !m_selectTruthElectrons ? 0 :
         (m_electronSelection.accepts(m_trackIndex) ? 1 : -1);
     if (m_electronTrackSelected == -1) {
       m_fitStatus = 0;
-      outputIndices->push_back(-1); backwardOutputIndices->push_back(-1);
-      finishRow();
+      if (!finishRow()) return StatusCode::FAILURE;
       continue;
     }
     try {
@@ -1027,8 +1091,10 @@ StatusCode RecBreakpoint::execute() {
         }
       }
       };
-      if (m_runBothCalo) runCaloReferences(m_ecalOnly,true);
-      runCaloReferences(m_calo,false);
+      if (primary) {
+        if (m_runBothCalo) runCaloReferences(m_ecalOnly,true);
+        runCaloReferences(m_calo,false);
+      }
       if (searchLocation) {
         m_intervalSelectionStatus = 7; // material location reconstructed by the selected solver
       } else if (m_intervalSelectionName == "Truth") {
@@ -1067,11 +1133,10 @@ StatusCode RecBreakpoint::execute() {
         if (!referenceError.empty()) m_locationScan.truthError=referenceError;
         m_intervalSelectionStatus=6; // Diagnostic only: no selected interval or published refit.
         m_fitStatus=2;
-        outputIndices->push_back(-1); backwardOutputIndices->push_back(-1);
         if (m_verbose) info() << "LocationScan event=" << m_event << " track=" << m_trackIndex
             << " points=" << m_locationScan.pointCount << " entries=" << m_locationScan.setup.size()
             << " truth_point=" << m_locationScan.truthPoint << "; no location selected" << endmsg;
-        finishRow();
+        if (!finishRow()) return StatusCode::FAILURE;
         continue;
       } else {
         m_intervalSelectionStatus = 1;
@@ -1263,18 +1328,19 @@ StatusCode RecBreakpoint::execute() {
       }
       m_rtsLoss = m_fittedLoss;
       m_rtsLossVariance = m_lossVariance;
-      outputIndices->push_back(publishTrack(*output, fit, hits, m_bz, fit.smoothedTotalChi2,
-                                            adapter, m_caloStates[OrdinaryRTS]));
-      m_photonCalo[0].assign(fit,adapter);
-      backwardOutputIndices->push_back(inward ? publishTrack(*backwardOutput, *inward, hits, m_bz,
-                                                    m_backwardTotalChi2, adapter,
-                                                    m_caloStates[OrdinaryBackward]) : -1);
+      m_ordinaryIndex = publishTrack(*output, fit, hits, m_bz, fit.smoothedTotalChi2,
+                                     adapter, m_caloStates[OrdinaryRTS]);
       m_fitStatus = 1;
+      if (primary) m_photonCalo[0].assign(fit,adapter);
+      if (inward) ordinaryBackwardIndex = publishTrack(*backwardOutput, *inward, hits, m_bz,
+              m_backwardTotalChi2, adapter, m_caloStates[OrdinaryBackward]);
 
       // Retain the disabled collection's historical ordinary-copy convention.
-      m_diffuseStatus = material ? 0 : 1;
-      m_diffuseIndex = publishTrack(*diffuseRTSOutput, fit, hits, m_bz,
-                                    fit.smoothedTotalChi2, adapter, m_caloStates[DiffuseRTS]);
+      if (primary) {
+        m_diffuseStatus = material ? 0 : 1;
+        m_diffuseIndex = publishTrack(*diffuseRTSOutput, fit, hits, m_bz,
+                                      fit.smoothedTotalChi2, adapter, m_caloStates[DiffuseRTS]);
+      }
       m_diffusePt = m_fitPt;
       m_diffusePtError = m_fitPtError;
       m_diffuseIPParameters = {fit.ip.D0, fit.ip.phi, fit.ip.omega, fit.ip.Z0, fit.ip.tanLambda};
@@ -1324,7 +1390,7 @@ StatusCode RecBreakpoint::execute() {
                                            m_caloStates[FreeBackward]);
         }
         m_freeLossTracks.assign(freeResult, m_bz, freePair ? 2 : 1, freeRTSIndex, freeBackwardIndex);
-        m_photonCalo[1].assign(freeResult.rts,adapter);
+        if (primary) m_photonCalo[1].assign(freeResult.rts,adapter);
       }
       using Constrained=std::array<std::optional<breakpoint::PairedFitResult>,6>;
       auto runCaloConstraints = [&](breakpoint::CalorimeterFitTuple& calo,bool ecalOnly,
@@ -1614,6 +1680,12 @@ StatusCode RecBreakpoint::execute() {
         }
       }
 
+      if (!primary) {
+        // Oracle/reference controls belong to the primary tree. The companion
+        // has already completed and published its own material hypotheses.
+        if (!finishRow()) return StatusCode::FAILURE;
+        continue;
+      }
       // A truth-oracle failure leaves the reconstructed material solution intact.
       try {
         auto oracleSettings = settings;
@@ -1785,20 +1857,31 @@ StatusCode RecBreakpoint::execute() {
         m_freeLikelihood.reset();
         m_truthLikelihood.reset();
       }
-      outputIndices->push_back(-1);
-      backwardOutputIndices->push_back(-1);
     }
-    finishRow();
+    if (!finishRow()) return StatusCode::FAILURE;
   }
   return StatusCode::SUCCESS;
 }
 
 StatusCode RecBreakpoint::finalize() {
+  bool written = true;
   if (m_file && !m_file->IsZombie()) {
+    TDirectory::TContext restoreDirectory;
     m_file->cd();
-    m_tree->Write();
-    m_neutralTree->Write();
-    m_file->Close();
+    for (auto* tree : {m_tree, m_neutralTree}) {
+      if (!tree) continue;
+      if (tree->Write("", TObject::kOverwrite) <= 0) written = false;
+      delete tree; // Unregister from TFile while the branch addresses are alive.
+    }
+    m_tree = m_neutralTree = nullptr;
+    if (m_file.use_count() == 1) m_file->Close();
+    if (m_file->TestBit(TFile::kWriteError)) written = false;
+    m_file.reset();
   }
-  return Algorithm::finalize();
+  const auto status = Algorithm::finalize();
+  if (!written) {
+    error() << "Failed to write breakpoint tuple " << m_tupleName.value() << endmsg;
+    return StatusCode::FAILURE;
+  }
+  return status;
 }

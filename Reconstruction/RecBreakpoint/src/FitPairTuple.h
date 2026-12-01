@@ -12,7 +12,7 @@ namespace breakpoint {
 class FitPairTuple {
 public:
   void book(TTree& tree, const std::string& prefix, bool includeBackward = true,
-            bool includeIndices = true);
+            bool includeIndices = true, bool perHit = true);
   void reset();
   void assign(const PairedFitResult& pair, double bz, int status, int rtsIndex, int backwardIndex);
   void assignKF(const edm4hep::Track& track, double bz, int rtsIndex, int backwardIndex);
@@ -33,6 +33,7 @@ private:
     void assign(const std::vector<TrackState>& states);
   };
   int m_status = 0, m_rtsIndex = -1, m_backwardIndex = -1;
+  bool m_perHit = true;
   Endpoint m_rts, m_backward;
   double m_forwardChi2 = 0, m_backwardChi2 = 0, m_smoothedChi2 = 0;
   double m_kfChi2 = 0; // Only for status 3; never mislabeled as an RTS score.

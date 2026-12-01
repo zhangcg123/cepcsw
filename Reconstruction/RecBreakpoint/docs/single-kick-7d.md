@@ -35,12 +35,16 @@ charged and neutral observations separately.
 
 ## Choosing the solver
 
-The run card and batch helper accept `BP_KICK_SOLVER`. The Gaudi property is
-`KickSolver`. The branch model is `LossStateMode=SingleKick7D`.
+The maintained electron run uses `BP_KICK_SOLVER=ThreeFamilies`. One event
+loop fits each selected electron with `FixedSite` at the truth interval,
+`ContinuousSimplex`, and `Iterated7D`. The run card schedules one
+`RecBreakpoint` instance per family. Its Gaudi `KickSolver` property takes
+one of the four values below. An explicit single-solver setting runs that
+family alone using the standard output names.
 
 | Setting | Location and loss |
 | --- | --- |
-| `FixedSite` (card default) | Uses the existing truth/manual site selection. The ordinary control takes the configured actual loss. The free-loss family optimizes the physical loss at that site. |
+| `FixedSite` | Uses the existing truth/manual site selection. The ordinary control takes the configured actual loss. The free-loss family optimizes the physical loss at that site. |
 | `DiscreteScan` | Fits loss at each reconstructed silicon site and the first eligible TPC row 0. Selects the best qualified score. |
 | `ContinuousSimplex` | Searches continuous loss and position with bounded SIMPLEX. Each trial evaluates the same conditional trajectory. |
 | `Iterated7D` | Uses the seven-coordinate filter/smoother and its helix–kick correlations to propose steps. It accounts for the covariance-dependent score, checks steps against the full normalized likelihood and relinearizes after a successful step. |
@@ -54,9 +58,29 @@ when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 
 ## Reading the results
 
+The grouped run writes one ROOT file. Read its three track trees using the
+same `(event_index, input_track_index)` key and the
+`production_electron_track_selected` flag.
+
+| Tree | Track result |
+| --- | --- |
+| `breakpoint` | Truth-interval FixedSite, input observables, and shared H₀ and Hꜰ |
+| `breakpoint_ContinuousSimplex` | Continuous SIMPLEX fits and their status |
+| `breakpoint_Iterated7D` | Iterated 7D fits and their status |
+
+For example, `charged_ecal_free_loss_rts_pt` gives the BP110 electron IP
+pT for the solver identified by its tree. Read `charged_ecal_free_loss_fsr_*`
+in the same tree for that solver's floating-FSR result. Paired calorimetry
+adds the `ecal_only_` family in each tree. A failed truth-interval match can
+leave either reconstructed solver with a valid fit on the same row. Check
+the status and actual constraint mask independently for each result.
+
 - The free-loss optimizer fields `b` and `s_mm` are the physical log loss
-  and fitted coordinate. `solver`, `calls`, `iterations`, `attempts`, `converged`, status, and
-  `trial_s_mm`/ `trial_b`/ `trial_objective_nll2` record the search.
+  and fitted coordinate. The solver, call count, iteration count, attempt
+  count and convergence status summarize the search. The full diagnostic tree
+  also records the individual trials (`trial_s_mm`, `trial_b` and
+  `trial_objective_nll2`). Use the corresponding single-solver run for a
+  continuous solver's full trial history.
   Use the solver-independent fit status. Legacy Minuit-only, prior-center
   and prior-width fields can be unavailable.
 - When `b=0`, all physical locations give the same kick. A recorded trial
@@ -78,5 +102,6 @@ when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 The optional independent backward refilter uses the inverse displaced jump.
 The forward/RTS observation sequence supplies the material likelihood.
 
-The implementation and mechanical validation are recorded in
-[the December 1 branch record](../../../agents_record/2026-12-01-single-kick-7d.md).
+See the [single-kick model check](../../../agents_record/2026-12-01-single-kick-7d.md)
+and the [three-solver publication check](../../../agents_record/2026-12-01-three-breakpoint-solver-families.md)
+for the real-event inputs and results.

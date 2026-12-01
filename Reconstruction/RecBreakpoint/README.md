@@ -3,8 +3,10 @@
 The `breakpoint-7d` development branch fits a single material emission with
 five electron helix coordinates, physical log loss `b`, and location `s` in mm.
 The three reconstruction solvers share the normalized likelihood conditional
-on the same physical pair. The fixed-site truth/manual control, H₀ and Hꜰ
-remain available. See [the single-kick model, solver steering and tuple fields](docs/single-kick-7d.md)
+on the same physical pair. The maintained run publishes truth-interval
+FixedSite, continuous SIMPLEX, and iterated 7D results for each selected
+electron in one file, with shared H₀ and Hꜰ references. See
+[the single-kick model, solver steering and tuple fields](docs/single-kick-7d.md)
 for this branch. Older descriptions of Persistent6D, loss-prior-center
 optimization and diffuse fits below document earlier code and existing files.
 
@@ -15,7 +17,7 @@ native-smoothed and independent-backward diagnostics, and separate truth labels.
 
 The retired LocalMarginal comparison is preserved in the
 [historical walkthrough](../../agents_record/2026-10-19-retired-local-marginal-walkthrough.md).
-Only Persistent6D remains executable for a selected breakpoint.
+The parent branch used Persistent6D for a selected breakpoint.
 
 ## Associated pre-HCAL in the calorimeter constraint (2026-11-17)
 

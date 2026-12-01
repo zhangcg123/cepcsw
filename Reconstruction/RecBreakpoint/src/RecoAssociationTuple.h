@@ -39,7 +39,7 @@ private:
 // counts, not probabilities; truth_pt is never filled from the event gun.
 class TrackRecoTuple {
 public:
-  void book(TTree& tree);
+  void book(TTree& tree, bool truthSummaryOnly = false);
   void assign(const edm4hep::Track& track,
               const edm4hep::MCRecoTrackParticleAssociationCollection& associations,
               const edm4hep::ReconstructedParticleCollection& pfos,
@@ -48,6 +48,7 @@ public:
               const gsftruth::SimTrackerHitG4StepLinkCollection* links);
 
 private:
+  bool m_truthSummaryOnly = false;
   void assignEcalEntry(const edm4hep::MCParticle& particle,
                        const gsftruth::G4MaterialStepCollection* steps,
                        const gsftruth::SimTrackerHitG4StepLinkCollection* links);

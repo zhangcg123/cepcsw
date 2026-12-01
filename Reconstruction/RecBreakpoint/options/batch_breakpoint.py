@@ -189,9 +189,13 @@ def prepare():
                        ('BP_CHARGED_ECAL_MEASUREMENT','1'), ('BP_NEUTRAL_ECAL_MEASUREMENT','0'),
                        ('BP_LOCATION_SCAN_SETUPS','')):
         controls.setdefault(key, value)
-    controls.setdefault('BP_KICK_SOLVER', 'FixedSite')
-    if controls['BP_KICK_SOLVER'] not in ('FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
+    diagnostic_locations = (controls.get('BP_INTERVAL_SELECTION_MODE', 'Truth') != 'Truth'
+                            or controls.get('BP_INTERVALS') or controls.get('BP_LOCATION_SCAN_SETUPS'))
+    controls.setdefault('BP_KICK_SOLVER', 'FixedSite' if diagnostic_locations else 'ThreeFamilies')
+    if controls['BP_KICK_SOLVER'] not in ('ThreeFamilies', 'FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
         raise ValueError('Invalid BP_KICK_SOLVER')
+    if controls['BP_KICK_SOLVER'] == 'ThreeFamilies' and diagnostic_locations:
+        raise ValueError('ThreeFamilies requires Truth intervals and disabled location scans')
     if controls['BP_KICK_SOLVER'] != 'FixedSite' and (controls.get('BP_INTERVALS') or
             controls.get('BP_INTERVAL_SELECTION_MODE') == 'HitScanAll'):
         raise ValueError('BP_INTERVALS and HitScanAll require FixedSite')
@@ -421,8 +425,48 @@ def submit_prepared(value):
     submit_jobs(jobs,dry)
 
 
+def verify_solver_families(root_file, controls):
+    keys = ('event_index', 'input_track_index', 'production_electron_track_selected')
+    required = {'kick_solver', 'status', 'rts_pt', 'rts_kick_s_mm', 'free_loss_likelihood_nll2', *keys}
+    for prefix in (('', 'ecal_only_') if controls.get('BP_RUN_BOTH_CALO') == '1' else ('',)):
+        for family in ('charged_ecal_ordinary_', 'charged_ecal_free_loss_'):
+            required.update(prefix + family + field for field in ('result_status', 'rts_ip_parameters'))
+        if controls.get('BP_BEAM_SPOT_FSR_LOSS', '1') == '1':
+            required.update(prefix + 'charged_ecal_free_loss_fsr_' + field
+                            for field in ('status', 'energy', 'electron_p4'))
+
+    primary_rows = None
+    for solver in ('FixedSite', 'ContinuousSimplex', 'Iterated7D'):
+        name = 'breakpoint' if solver == 'FixedSite' else 'breakpoint_' + solver
+        tree = root_file.Get(name)
+        if not tree:
+            raise RuntimeError('Missing solver tree: ' + name)
+        for branch in sorted(required):
+            if not tree.GetBranch(branch):
+                raise RuntimeError(f'Missing {name}.{branch}')
+        tree.SetBranchStatus('*', 0)
+        try:
+            for branch in (*keys, 'kick_solver'):
+                tree.SetBranchStatus(branch, 1)
+            rows = []
+            for entry in tree:
+                if str(entry.kick_solver) != solver:
+                    raise RuntimeError(f'Wrong kick_solver in {name}: {entry.kick_solver}')
+                rows.append((int(entry.event_index), int(entry.input_track_index),
+                             int(entry.production_electron_track_selected)))
+        finally:
+            tree.SetBranchStatus('*', 1)
+        if primary_rows is None:
+            if len({(event, track) for event, track, selected in rows}) != len(rows):
+                raise RuntimeError('Duplicate event/track in primary breakpoint tree')
+            primary_rows = rows
+        elif rows != primary_rows:
+            raise RuntimeError(f'Event, track or electron selection differs in {name}')
+    print(f'Three solver families verified: {len(primary_rows)} aligned track rows', flush=True)
+
+
 def verify(path, stage, ecal_constraint_input=None, hit_scan=False,
-           forbidden_collections=()):
+           forbidden_collections=(), family_controls=None):
     import ROOT
     file = ROOT.TFile.Open(str(path))
     if not file or file.IsZombie() or file.TestBit(ROOT.TFile.kRecovered):
@@ -496,6 +540,8 @@ def verify(path, stage, ecal_constraint_input=None, hit_scan=False,
         good = int(tree.GetEntries('status==1'))
         invalid_truth = int(tree.GetEntries('truth_override_result_status<0'))
         print(f'Flat rows={tree.GetEntries()}, ordinary success={good}, invalid oracle={invalid_truth}', flush=True)
+        if family_controls is not None:
+            verify_solver_families(file, family_controls)
         if hit_scan=='HitScanAll':
             print(f'Scan-only rows={tree.GetEntries("status==2")}; no online breakpoint selection',flush=True)
         # Job completion/output integrity, not per-track fit success, permits
@@ -538,7 +584,9 @@ def verify_job_output(job, stage):
                   hit_scan='TruthWithLocationScan' if job.get('controls', {}).get('BP_LOCATION_SCAN_SETUPS')
                   else job.get('controls', {}).get('BP_INTERVAL_SELECTION_MODE')
                   if job.get('controls', {}).get('BP_INTERVAL_SELECTION_MODE') == 'HitScanAll' else False,
-                  forbidden_collections=job.get('rec_drop_collections', ()) if stage == 'rec' else ())
+                  forbidden_collections=job.get('rec_drop_collections', ()) if stage == 'rec' else (),
+                  family_controls=job['controls'] if stage == 'breakpoint' and
+                  job.get('controls', {}).get('BP_KICK_SOLVER') == 'ThreeFamilies' else None)
     if stage == 'breakpoint' and job.get('controls',{}).get('BP_RUN_BOTH_CALO') == '1':
         verify_calo_comparison(job)
     return ready

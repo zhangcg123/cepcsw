@@ -1,11 +1,11 @@
-"""Single-instance calorimeter comparison steering and writer registration."""
+"""Calorimeter comparison steering and solver writer registration."""
 import ast,re,unittest
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[3]
 
 class PairTest(unittest.TestCase):
-    def test_card_uses_one_algorithm_and_explicit_comparison_switch(self):
+    def test_card_shares_the_calo_comparison_within_each_solver(self):
         import os,types
         from unittest.mock import patch
         path=ROOT/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'
@@ -22,8 +22,11 @@ class PairTest(unittest.TestCase):
         apps=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='ApplicationMgr']
         self.assertEqual(len(apps),1)
         top=next(k.value for k in apps[0].keywords if k.arg=='TopAlg')
-        self.assertEqual(ast.unparse(top),'[reader, fit]')
-        self.assertNotIn('.clone(',path.read_text())
+        self.assertEqual(ast.unparse(top),'[reader, *fits]')
+        grouped = next(n for n in tree.body if isinstance(n, ast.If) and
+                       ast.unparse(n.test) == "solver_mode == 'ThreeFamilies'")
+        self.assertNotIn('RunBothCalo', ast.unparse(grouped))
+        self.assertNotIn('IncludeHcalEnergy', ast.unparse(grouped))
 
     def test_all_24_writers_have_configurable_names(self):
         base=ROOT/'Reconstruction/RecBreakpoint/src'

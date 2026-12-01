@@ -48,6 +48,7 @@ public:
   StatusCode execute() override;
   StatusCode finalize() override;
 private:
+  void bookSolverTree();
   DataHandle<edm4hep::TrackCollection> m_input{"CompleteTracks", Gaudi::DataHandle::Reader, this};
   DataHandle<edm4hep::MCParticleCollection> m_mcParticles{"MCParticle", Gaudi::DataHandle::Reader, this};
   // Cumulative RTS stages: beam, then charged, then neutral; ordinary then free-loss.
@@ -157,7 +158,10 @@ private:
   breakpoint::CalorimeterFitTuple m_calo, m_ecalOnly;
   bool m_recordRunBothCalo=false;
   double m_bz = 0;
-  std::unique_ptr<TFile> m_file;
+  std::shared_ptr<TFile> m_file; // Shared by the solver instances until the last finalizes.
+  Gaudi::Property<std::string> m_solverResultTree{this, "SolverResultTree", "",
+      "Companion endpoint tree in the flat file opened by the primary RecBreakpoint"};
+  int m_ordinaryIndex = -1;
   TTree* m_tree = nullptr; // file owned
   TTree* m_neutralTree = nullptr; // file owned; one entry per processed event
   int m_event = -1, m_trackIndex = -1, m_fitStatus = 0, m_hitCount = 0;

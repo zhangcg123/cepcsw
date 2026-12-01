@@ -30,11 +30,13 @@ struct CalorimeterFitTuple {
   std::array<int,6> status{},mask{},requestedMask{};
   std::array<std::string,6> error;
 
-  void book(TTree& tree, const std::string& prefix, bool fsrEnabled, bool primary) {
-    null110.book(tree,prefix+"null_110_");
+  void book(TTree& tree, const std::string& prefix, bool fsrEnabled, bool primary, bool fullDiagnostics = true) {
+    if (fullDiagnostics) null110.book(tree,prefix+"null_110_");
     if (fsrEnabled) {
       if (primary) fsr.book(tree);
       else for (int i=2;i<4;++i) fsr.families[i].book(tree,prefix+prefixes[2*i-1]+"fsr_");
+    }
+    if (fsrEnabled && fullDiagnostics) {
       fsrOnly110.book(tree,prefix+"fsr_only_110_");
       tree.Branch((prefix+"fsr_only_110_ecal_observed_energy").c_str(),&fsrOnlyEnergy);
       tree.Branch((prefix+"fsr_only_110_ecal_observed_error").c_str(),&fsrOnlyError);
@@ -43,14 +45,14 @@ struct CalorimeterFitTuple {
     }
     for (std::size_t i=primary ? 0 : 2;i<tracks.size();++i) {
       const auto name=prefix+prefixes[i];
-      tracks[i].book(tree,name,false,primary);
+      tracks[i].book(tree,name,false,primary,fullDiagnostics);
       calo[i].book(tree,name+"rts_");
       if (i%2==0) likelihood[i/2].book(tree,name+"likelihood_");
       tree.Branch((name+"constraint_status").c_str(),&status[i]);
       tree.Branch((name+"constraint_mask").c_str(),&mask[i]);
       tree.Branch((name+"constraint_requested_mask").c_str(),&requestedMask[i]);
       tree.Branch((name+"constraint_error").c_str(),&error[i]);
-      if (i%2) optimization[i/2].book(tree,name+"optimizer_");
+      if (i%2) optimization[i/2].book(tree,name+"optimizer_",fullDiagnostics);
     }
   }
   void reset(const std::array<bool,3>& enabled, bool freeLoss,

@@ -27,7 +27,7 @@ class BatchTest(unittest.TestCase):
         self.assertNotIn('breakpoint_ecal_only',job['files'])
         card=Path(job['cards']['breakpoint']).read_text()
         self.assertIn("'BP_RUN_BOTH_CALO': '1'",card);self.assertIn('fit.RunBothCalo =',card)
-        self.assertNotIn('.clone(',card)
+        self.assertIn("'BP_KICK_SOLVER': 'ThreeFamilies'",card)
         with self.assertRaisesRegex(ValueError,'BP_INCLUDE_HCAL'):
             self.prepare(OUTPUT_TUPLEPATH='pair_conflict',BP_RUN_BOTH_CALO='1',BP_INCLUDE_HCAL='0')
         with self.assertRaisesRegex(ValueError,'scans disabled'):
@@ -50,6 +50,7 @@ class BatchTest(unittest.TestCase):
         with patch.object(batch,'verify',return_value=True) as verify,patch.object(batch,'verify_calo_comparison') as comparison:
             self.assertTrue(batch.verify_job_output(job,'breakpoint'))
         self.assertEqual(verify.call_count,1);comparison.assert_called_once_with(job)
+        self.assertEqual(verify.call_args.kwargs['family_controls'], job['controls'])
 
     def test_same_file_verification_rejects_flags_missing_families_and_event_coverage(self):
         import numpy as np
@@ -425,16 +426,55 @@ class BatchTest(unittest.TestCase):
             self.assertRegex(header, r'"' + name + r'",\s*' + re.escape(literal) + r'\}')
 
     def test_kick_solver_is_frozen_and_conflicting_locations_rejected(self):
-        for solver in ('FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
+        for solver in ('ThreeFamilies', 'FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
             self.prepare(OUTPUT_TUPLEPATH=solver, BP_KICK_SOLVER=solver)
             self.assertEqual(self.manifest(solver)['controls']['BP_KICK_SOLVER'], solver)
         for controls in ({'BP_KICK_SOLVER': 'unknown'},
+                         {'BP_KICK_SOLVER': 'ThreeFamilies', 'BP_INTERVAL_SELECTION_MODE': 'Manual'},
+                         {'BP_KICK_SOLVER': 'ThreeFamilies', 'BP_LOCATION_SCAN_SETUPS': '110'},
                          {'BP_KICK_SOLVER': 'ContinuousSimplex', 'BP_INTERVALS': '3'},
                          {'BP_KICK_SOLVER': 'Iterated7D', 'BP_INTERVAL_SELECTION_MODE': 'HitScanAll'},
                          {'BP_DIFFUSE_AUGMENTED_RTS': '1'},
                          {'BP_LOSS_STATE_MODE': 'Persistent6D'}):
             with self.subTest(controls=controls), self.assertRaises(ValueError):
                 self.prepare(**controls)
+
+    def test_implicit_solver_for_production_and_location_diagnostics(self):
+        for name, options, expected in (
+                ('standard', {}, 'ThreeFamilies'),
+                ('manual', {'BP_INTERVAL_SELECTION_MODE': 'Manual', 'BP_INTERVALS': '3'}, 'FixedSite'),
+                ('scan_only', {'BP_INTERVAL_SELECTION_MODE': 'HitScanAll', 'BP_BEAM_SPOT_FSR_LOSS': '0'}, 'FixedSite'),
+                ('truth_scan', {'BP_LOCATION_SCAN_SETUPS': '110'}, 'FixedSite')):
+            self.prepare(OUTPUT_TUPLEPATH=name, **options)
+            job = self.manifest(name)
+            self.assertEqual(job['controls']['BP_KICK_SOLVER'], expected)
+            self.assertIn(f"'BP_KICK_SOLVER': '{expected}'", Path(job['cards']['breakpoint']).read_text())
+
+    def test_three_solver_output_checks_row_identity_and_selection(self):
+        solvers = ('FixedSite', 'ContinuousSimplex', 'Iterated7D')
+        for failure in ('none', 'missing_tree', 'missing_endpoint', 'solver', 'row', 'order', 'selection'):
+            file = MagicMock()
+            trees = {}
+            for solver in solvers:
+                name = 'breakpoint' if solver == 'FixedSite' else 'breakpoint_' + solver
+                tree = MagicMock()
+                rows = [types.SimpleNamespace(event_index=0, input_track_index=i, kick_solver=solver,
+                                              production_electron_track_selected=(i == 1)) for i in range(2)]
+                if solver == 'Iterated7D':
+                    if failure == 'missing_tree': continue
+                    if failure == 'missing_endpoint':
+                        tree.GetBranch.side_effect = lambda b: b != 'charged_ecal_free_loss_fsr_energy'
+                    if failure == 'solver': rows[0].kick_solver = 'FixedSite'
+                    if failure == 'row': rows.pop()
+                    if failure == 'order': rows.reverse()
+                    if failure == 'selection': rows[0].production_electron_track_selected = True
+                tree.__iter__.return_value = rows
+                trees[name] = tree
+            file.Get.side_effect = trees.get
+            with self.subTest(failure=failure):
+                if failure == 'none': batch.verify_solver_families(file, {})
+                else:
+                    with self.assertRaises(RuntimeError): batch.verify_solver_families(file, {})
 
     def test_retired_ecal_controls_are_rejected_before_outputs(self):
         import runpy
