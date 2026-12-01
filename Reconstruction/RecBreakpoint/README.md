@@ -1042,8 +1042,8 @@ extended KF; the separate terms make those differences auditable.
 
 ## Properties
 
-`ExperimentalBeamSpotFsrLoss` defaults to **true** in the compiled plugin,
-maintained card and batch helper (`BP_BEAM_SPOT_FSR_LOSS=1`). It adds separate
+`BP_FSR_LOSS=1` is the default in the maintained card and batch helper. It
+sets the compiled Gaudi property `ExperimentalBeamSpotFsrLoss`. It adds separate
 110/111 electron + FSR-photon output families; ordinary control endpoints remain
 separate. 000/100 keep FSR undetermined. Set the variable to `0` to disable.
 The same switch now also writes the independent `fsr_only_110_*` H_F fit for

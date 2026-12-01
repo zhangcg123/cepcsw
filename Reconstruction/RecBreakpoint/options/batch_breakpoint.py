@@ -13,6 +13,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import warnings
 
 ORDER = ('sim', 'trk', 'calodigi', 'rec', 'breakpoint')
 SIM_CALO_COLLECTIONS = (
@@ -61,7 +62,7 @@ BP_CONTROLS = ('BP_INTERVALS', 'BP_INTERVAL_SELECTION_MODE', 'BP_LOSS_STATE_MODE
                'BP_MEAN_LOG_LOSS', 'BP_SIGMA_LOG_LOSS', 'BP_BACKWARD_SEED_SCALE',
                'BP_ORDINARY_BACKWARD_FILTER', 'BP_FREE_LOSS_BACKWARD_FILTER',
                'BP_TRUTH_BACKWARD_FILTER',
-               'BP_FREE_LOSS_FIT', 'BP_BEAM_SPOT_FSR_LOSS', 'BP_CHARGED_ECAL_MEASUREMENT',
+               'BP_FREE_LOSS_FIT', 'BP_FSR_LOSS', 'BP_CHARGED_ECAL_MEASUREMENT',
                'BP_ECAL_CONSTRAINT_INPUT', 'BP_CHARGED_ECAL_INPUT_CLUSTERS', 'BP_CHARGED_ECAL_ENERGY_MODE',
                'BP_NEUTRAL_ECAL_MEASUREMENT', 'BP_EXPERIMENTAL_DELAYED_NEUTRAL',
                'BP_CHARGED_ECAL_STOCHASTIC', 'BP_CHARGED_ECAL_CONSTANT',
@@ -77,6 +78,16 @@ def boolean(value):
     if value.lower() in ('1', 'true', 'yes', 'on'): return True
     if value.lower() in ('0', 'false', 'no', 'off'): return False
     raise ValueError('Expected a boolean, got ' + repr(value))
+
+
+def fsr_loss_enabled(controls):
+    old_key = 'BP_BEAM_SPOT_FSR_LOSS'
+    enabled = boolean(controls.get('BP_FSR_LOSS', controls.get(old_key, '1')))
+    if old_key in controls:
+        if boolean(controls[old_key]) != enabled:
+            raise ValueError('Conflicting BP_FSR_LOSS and BP_BEAM_SPOT_FSR_LOSS')
+        warnings.warn(old_key + ' was renamed to BP_FSR_LOSS', FutureWarning)
+    return enabled
 
 
 def integer(name, minimum):
@@ -184,8 +195,9 @@ def prepare():
         raise ValueError('HitScan and BP_HIT_SCAN_MIN_NLL_GAIN were removed; use HitScanAll')
     # Freeze fit environment and card content now, not when a queued job starts.
     controls = {key: os.environ[key] for key in BP_CONTROLS if key in os.environ}
+    controls['BP_FSR_LOSS'] = str(int(fsr_loss_enabled(os.environ)))
     for key, value in (('BP_SELECT_TRUTH_PRODUCTION_ELECTRONS','1'),
-                       ('BP_FREE_LOSS_FIT','1'), ('BP_BEAM_SPOT_FSR_LOSS','1'), ('BP_BEAM_SPOT_CONSTRAINT','1'),
+                       ('BP_FREE_LOSS_FIT','1'), ('BP_BEAM_SPOT_CONSTRAINT','1'),
                        ('BP_CHARGED_ECAL_MEASUREMENT','1'), ('BP_NEUTRAL_ECAL_MEASUREMENT','0'),
                        ('BP_LOCATION_SCAN_SETUPS','')):
         controls.setdefault(key, value)
@@ -210,7 +222,7 @@ def prepare():
     controls.setdefault('BP_HCAL_CONSTANT', '0.07')
     for key in ('BP_SELECT_TRUTH_PRODUCTION_ELECTRONS',
                 'BP_TRUTH_OVERRIDE', 'BP_VERBOSE', 'BP_VERIFY_KF', 'BP_FREE_LOSS_FIT',
-                'BP_BEAM_SPOT_FSR_LOSS', 'BP_INCLUDE_HCAL', 'BP_RUN_BOTH_CALO',
+                'BP_INCLUDE_HCAL', 'BP_RUN_BOTH_CALO',
                 'BP_CHARGED_ECAL_MEASUREMENT',
                 'BP_NEUTRAL_ECAL_MEASUREMENT', 'BP_EXPERIMENTAL_DELAYED_NEUTRAL',
                 'BP_DIFFUSE_AUGMENTED_RTS',
@@ -248,8 +260,8 @@ def prepare():
                     raise ValueError('BP_LOCATION_SCAN_SETUPS requires '+key+'=1')
         controls['BP_LOCATION_SCAN_SETUPS'] = ','.join(map(str, sorted(setups)))
     if (controls.get('BP_INTERVAL_SELECTION_MODE', 'Truth') == 'HitScanAll' and
-            controls['BP_BEAM_SPOT_FSR_LOSS'] == '1'):
-        raise ValueError('HitScanAll requires BP_BEAM_SPOT_FSR_LOSS=0; FSR supports Truth or Manual')
+            controls['BP_FSR_LOSS'] == '1'):
+        raise ValueError('HitScanAll requires BP_FSR_LOSS=0; FSR supports Truth or Manual')
     templates = {}
     paths = {'sim': repo/'DumpGsfTrks/sim.py.bk', 'trk': repo/'DumpGsfTrks/trk.py.bk',
              'calodigi': repo/'DumpGsfTrks/calodigi.py.bk',
@@ -431,7 +443,7 @@ def verify_solver_families(root_file, controls):
     for prefix in (('', 'ecal_only_') if controls.get('BP_RUN_BOTH_CALO') == '1' else ('',)):
         for family in ('charged_ecal_ordinary_', 'charged_ecal_free_loss_'):
             required.update(prefix + family + field for field in ('result_status', 'rts_ip_parameters'))
-        if controls.get('BP_BEAM_SPOT_FSR_LOSS', '1') == '1':
+        if fsr_loss_enabled(controls):
             required.update(prefix + 'charged_ecal_free_loss_fsr_' + field
                             for field in ('status', 'energy', 'electron_p4'))
 
@@ -602,7 +614,7 @@ def verify_calo_comparison(job):
         for family in ('charged_ecal_ordinary_','charged_ecal_free_loss_',
                        'neutral_ecal_ordinary_','neutral_ecal_free_loss_'):
             required.update(prefix+family+suffix for suffix in ('result_status','rts_ip_parameters','constraint_mask'))
-        if job.get('controls',{}).get('BP_BEAM_SPOT_FSR_LOSS','1') == '1':
+        if fsr_loss_enabled(job.get('controls',{})):
             for family in ('fsr_only_110_','charged_ecal_free_loss_fsr_','neutral_ecal_free_loss_fsr_'):
                 required.update(prefix+family+suffix for suffix in ('status','energy','electron_p4'))
     missing=required-set(map(str,frame.GetColumnNames()))

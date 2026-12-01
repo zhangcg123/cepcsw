@@ -1,4 +1,4 @@
-# Floating collected FSR energy at the beam boundary
+# Fitting collected FSR energy in the calorimeter observation
 
 Promoted to the project source/default installation by user request on 2026-11-12.
 This is a research model, not a validated production correction. The option name
@@ -7,7 +7,9 @@ massless collinear photon are exported separately; no pre-FSR TrackState exists.
 
 ## Corresponding families
 
-The property `ExperimentalBeamSpotFsrLoss` and card/batch switch `BP_BEAM_SPOT_FSR_LOSS` default ON. Set the switch to `0` to disable. Newly prepared cards freeze the setting; existing frozen campaigns are unchanged. When enabled it books:
+The card and batch switch is `BP_FSR_LOSS` (default `1`). Set it to `0` to disable floating FSR. It steers the Gaudi property `ExperimentalBeamSpotFsrLoss`. The beam-position measurement has its own switch, `BP_BEAM_SPOT_CONSTRAINT`.
+
+New job manifests store `BP_FSR_LOSS`. The earlier spelling `BP_BEAM_SPOT_FSR_LOSS` is accepted for compatibility. Supplying both names with conflicting values raises an error.
 
 | Setup | New FSR subfamily prefix |
 |---|---|

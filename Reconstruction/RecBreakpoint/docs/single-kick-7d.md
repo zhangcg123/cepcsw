@@ -27,8 +27,8 @@ on the physical loss are shared across solvers. Frozen cards may still specify
 The 000, 100, 110 and 111 families select their usual tracker, beam and
 calorimeter observations. For BP110 ElectronPhoton, charged plus collected
 neutral energy constrains the propagated electron momentum times exp(b).
-Floating FSR, when selected, profiles a separate nonnegative energy in the
-calorimeter observation. The H₀ and Hꜰ references retain their genuine
+The run-card switch `BP_FSR_LOSS=1` profiles a separate nonnegative FSR
+energy in the calorimeter observation. The H₀ and Hꜰ references retain their genuine
 five-coordinate tracker fit with zero material loss and inactive location.
 Hꜰ profiles the FSR energy. The 111 separate-observation family uses its
 charged and neutral observations separately.
@@ -83,6 +83,28 @@ in the same tree for that solver's floating-FSR result. Paired calorimetry
 adds the `ecal_only_` family in each tree. A failed truth-interval match can
 leave either reconstructed solver with a valid fit on the same row. Check
 the status and actual constraint mask independently for each result.
+
+### BP110 branches for offline hypothesis selection
+
+The analysis chooses the hypothesis per track. For each field below,
+concatenate the row's prefix and suffix. The FSR families use the same
+track and photon suffixes. The material-only family groups its score under
+`optimizer_` and its IP state under `rts_`.
+
+| Hypothesis | Prefix | −2 log L | Electron IP helix | Status and actual mask |
+| --- | --- | --- | --- | --- |
+| H₀ | `null_110_` | `nll2` | `ip_parameters` | `fit_status`, `actual_constraint_mask` |
+| Hꜰ | `fsr_only_110_` | `nll2` | `electron_ip_parameters` | `status`, `constraint_mask` |
+| Hβ | `charged_ecal_free_loss_` | `optimizer_nll2` | `rts_ip_parameters` | `optimizer_status`, `constraint_status`, `constraint_mask` |
+| Hβꜰ | `charged_ecal_free_loss_fsr_` | `nll2` | `electron_ip_parameters` | `status`, `constraint_mask` |
+
+H₀ uses one-element score, fit-status and mask vectors for its single
+reference entry. The three other scores are scalars. For a fitted FSR
+result, `electron_p4` is the electron four-vector and `energy`, `px`,
+`py`, `pz` are the fitted photon's components under the same prefix.
+`charged_ecal_free_loss_*` also matches the longer Hβꜰ prefix; read the
+exact branch names when comparing the two. The shared track key and the
+input measurements are independent of these hypothesis prefixes.
 
 - The free-loss optimizer fields `b` and `s_mm` are the physical log loss
   and fitted coordinate. The solver, call count, iteration count, attempt

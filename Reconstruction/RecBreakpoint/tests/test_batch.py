@@ -71,7 +71,12 @@ class BatchTest(unittest.TestCase):
                 event.AsNumpy.return_value={'event_index':np.array([0] if failure=='events' else [0,1])}
                 root.RDataFrame.side_effect=lambda tree,path: frame if tree=='breakpoint' else event
                 with patch.dict('sys.modules',ROOT=root),contextlib.redirect_stdout(io.StringIO()):
-                    if failure=='none':batch.verify_calo_comparison(job)
+                    if failure=='none':
+                        batch.verify_calo_comparison(job)
+                        frame.GetColumnNames.return_value = {name for name in required if 'fsr_' not in name}
+                        for switch in ('BP_FSR_LOSS', 'BP_BEAM_SPOT_FSR_LOSS'):
+                            with patch.dict(job['controls'], {switch: '0'}, clear=True):
+                                batch.verify_calo_comparison(job)
                     else:
                         with self.assertRaises(RuntimeError):batch.verify_calo_comparison(job)
 
@@ -141,13 +146,19 @@ class BatchTest(unittest.TestCase):
                       'ChargedEcalMeasurement': True, 'NeutralEcalMeasurement': False,
                       'LocationScanSetups': [], 'ChargedEcalEnergyMode': 'ElectronPhoton'}
         expected = {'BP_FREE_LOSS_FIT':'1', 'BP_BEAM_SPOT_CONSTRAINT':'1',
-                    'BP_BEAM_SPOT_FSR_LOSS':'1',
+                    'BP_FSR_LOSS':'1',
                     'BP_CHARGED_ECAL_MEASUREMENT':'1', 'BP_NEUTRAL_ECAL_MEASUREMENT':'0',
                     'BP_LOCATION_SCAN_SETUPS':'', 'BP_CHARGED_ECAL_ENERGY_MODE':'ElectronPhoton'}
         text=(REPO/'Reconstruction/RecBreakpoint/options/run_breakpoint.py').read_text()
         nodes=[]
         for node in ast.parse(text).body:
-            if isinstance(node,ast.Assign) and any(
+            if isinstance(node, ast.ImportFrom) and node.module == 'configparser':
+                nodes.append(node)
+            elif isinstance(node, ast.Import) and any(alias.name == 'warnings' for alias in node.names):
+                nodes.append(node)
+            elif isinstance(node, ast.FunctionDef) and node.name == 'fsr_loss_enabled':
+                nodes.append(node)
+            elif isinstance(node,ast.Assign) and any(
                     isinstance(t,ast.Attribute) and isinstance(t.value,ast.Name)
                     and t.value.id=='fit' and t.attr in properties or
                     isinstance(t,ast.Name) and t.id=='location_scan_setups' for t in node.targets):
@@ -217,13 +228,26 @@ class BatchTest(unittest.TestCase):
                 self.assertEqual(job['controls']['BP_NEUTRAL_PHI_MRAD'], '200')
 
     def test_floating_fsr_switch_is_validated_and_frozen(self):
-        self.prepare(OUTPUT_TUPLEPATH='fsr_on', BP_BEAM_SPOT_FSR_LOSS='true')
-        self.assertEqual(self.manifest('fsr_on')['controls']['BP_BEAM_SPOT_FSR_LOSS'], '1')
-        self.prepare(OUTPUT_TUPLEPATH='fsr_off', BP_BEAM_SPOT_FSR_LOSS='0')
-        self.assertEqual(self.manifest('fsr_off')['controls']['BP_BEAM_SPOT_FSR_LOSS'], '0')
+        self.prepare(OUTPUT_TUPLEPATH='fsr_on', BP_FSR_LOSS='true')
+        self.assertEqual(self.manifest('fsr_on')['controls']['BP_FSR_LOSS'], '1')
+        self.prepare(OUTPUT_TUPLEPATH='fsr_off', BP_FSR_LOSS='0')
+        self.assertEqual(self.manifest('fsr_off')['controls']['BP_FSR_LOSS'], '0')
+        legacy = 'BP_BEAM_SPOT_FSR_LOSS'
+        with self.assertWarnsRegex(FutureWarning, 'BP_FSR_LOSS'):
+            self.prepare(OUTPUT_TUPLEPATH='legacy_off', **{legacy: '0'})
+        controls = self.manifest('legacy_off')['controls']
+        self.assertEqual(controls['BP_FSR_LOSS'], '0')
+        self.assertNotIn(legacy, controls)
+        with self.assertWarnsRegex(FutureWarning, 'BP_FSR_LOSS'):
+            self.prepare(OUTPUT_TUPLEPATH='agree', BP_FSR_LOSS='false', **{legacy: '0'})
+        self.assertNotIn(legacy, self.manifest('agree')['controls'])
+        with self.assertRaises(ValueError) as conflict:
+            self.prepare(OUTPUT_TUPLEPATH='conflict', BP_FSR_LOSS='1', **{legacy: '0'})
+        self.assertIn('BP_FSR_LOSS', str(conflict.exception))
+        self.assertIn(legacy, str(conflict.exception))
         with self.assertRaisesRegex(ValueError, 'Expected a boolean'):
-            self.prepare(OUTPUT_TUPLEPATH='fsr_bad', BP_BEAM_SPOT_FSR_LOSS='maybe')
-        with self.assertRaisesRegex(ValueError, 'HitScanAll requires BP_BEAM_SPOT_FSR_LOSS=0'):
+            self.prepare(OUTPUT_TUPLEPATH='fsr_bad', BP_FSR_LOSS='maybe')
+        with self.assertRaisesRegex(ValueError, 'HitScanAll requires BP_FSR_LOSS=0'):
             self.prepare(OUTPUT_TUPLEPATH='fsr_scan', BP_INTERVAL_SELECTION_MODE='HitScanAll')
 
     def test_truth_endpoints_and_scan_setups_are_independently_frozen(self):
@@ -292,7 +316,7 @@ class BatchTest(unittest.TestCase):
 
     def test_scan_only_controls_are_frozen_without_retired_threshold(self):
         self.prepare(STAGES='breakpoint', BP_INTERVAL_SELECTION_MODE='HitScanAll',
-                     BP_TRUTH_OVERRIDE='0', BP_LOCATION_SCAN_SETUPS='', BP_BEAM_SPOT_FSR_LOSS='0')
+                     BP_TRUTH_OVERRIDE='0', BP_LOCATION_SCAN_SETUPS='', BP_FSR_LOSS='0')
         job = self.manifest()
         self.assertEqual(job['controls']['BP_INTERVAL_SELECTION_MODE'], 'HitScanAll')
         self.assertNotIn('BP_HIT_SCAN_MIN_NLL_GAIN', job['controls'])
@@ -445,7 +469,7 @@ class BatchTest(unittest.TestCase):
         for name, options, expected in (
                 ('standard', {}, 'ThreeFamilies'),
                 ('manual', {'BP_INTERVAL_SELECTION_MODE': 'Manual', 'BP_INTERVALS': '3'}, 'FixedSite'),
-                ('scan_only', {'BP_INTERVAL_SELECTION_MODE': 'HitScanAll', 'BP_BEAM_SPOT_FSR_LOSS': '0'}, 'FixedSite'),
+                ('scan_only', {'BP_INTERVAL_SELECTION_MODE': 'HitScanAll', 'BP_FSR_LOSS': '0'}, 'FixedSite'),
                 ('truth_scan', {'BP_LOCATION_SCAN_SETUPS': '110'}, 'FixedSite')):
             self.prepare(OUTPUT_TUPLEPATH=name, **options)
             job = self.manifest(name)
@@ -477,6 +501,9 @@ class BatchTest(unittest.TestCase):
                 if failure == 'none': batch.verify_solver_families(file, {})
                 else:
                     with self.assertRaises(RuntimeError): batch.verify_solver_families(file, {})
+                if failure == 'missing_endpoint':
+                    for switch in ('BP_FSR_LOSS', 'BP_BEAM_SPOT_FSR_LOSS'):
+                        batch.verify_solver_families(file, {switch: '0'})
 
     def test_retired_ecal_controls_are_rejected_before_outputs(self):
         import runpy

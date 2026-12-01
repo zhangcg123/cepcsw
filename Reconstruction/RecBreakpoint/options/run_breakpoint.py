@@ -4,6 +4,22 @@ Edit the controls below, or use the BP_* environment variables for isolated
 diagnostic jobs. Existing GSF/tracker cards are not involved.
 """
 import os
+import warnings
+from configparser import ConfigParser
+
+
+def fsr_loss_enabled(controls):
+    old_key = "BP_BEAM_SPOT_FSR_LOSS"
+    value = controls.get("BP_FSR_LOSS", controls.get(old_key, "1"))
+    try:
+        enabled = ConfigParser.BOOLEAN_STATES[value.lower()]
+        if old_key in controls:
+            if ConfigParser.BOOLEAN_STATES[controls[old_key].lower()] != enabled:
+                raise ValueError("Conflicting BP_FSR_LOSS and BP_BEAM_SPOT_FSR_LOSS")
+            warnings.warn(old_key + " was renamed to BP_FSR_LOSS", FutureWarning)
+    except KeyError as error:
+        raise ValueError("Expected a boolean for BP_FSR_LOSS") from error
+    return enabled
 
 # Reject retired steering before loading Gaudi or opening any input/output.
 if "BP_LOSS_PRIOR_MODE" in os.environ:
@@ -191,7 +207,7 @@ fit.NeutralLossConstantError = float(os.environ.get("BP_NEUTRAL_CONSTANT", "0.00
 fit.FreeLossFit = os.environ.get("BP_FREE_LOSS_FIT", "1") == "1"
 # FSR families for 110/111 plus independent no-material fsr_only_110_* (H_F).
 # 000/100 keep FSR undetermined; this switch controls H_F too.
-fit.ExperimentalBeamSpotFsrLoss = os.environ.get("BP_BEAM_SPOT_FSR_LOSS", "1") == "1"
+fit.ExperimentalBeamSpotFsrLoss = fsr_loss_enabled(os.environ)
 # Cumulative constraint stages for ordinary augmented KF/RTS and free-loss.
 # The original rts_* and free_loss_rts_* remain unconstrained. Each ON switch
 # saves TWO RTS families, accumulating enabled constraints in this output order:

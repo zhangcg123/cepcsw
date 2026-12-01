@@ -387,8 +387,9 @@ The model uses five electron helix coordinates, physical material loss
 `b=log(p_before/p_after)`, and reconstructed path location `s` in mm.
 The discrete scan, continuous SIMPLEX, and iterated joint 7D solver compare the
 same normalized likelihood conditional on actual `(s,b)`. H₀ and Hꜰ retain
-zero material loss and inactive location. Floating FSR remains an energy in
-the calorimeter observation. The maintained electron card runs the
+zero material loss and inactive location. `BP_FSR_LOSS` steers the floating
+FSR energy in the calorimeter observation. Hypothesis selection takes
+place in analysis using the saved per-track scores. The maintained electron card runs the
 truth-interval FixedSite control, continuous SIMPLEX and iterated 7D on
 each selected track in one event loop. The flat file contains three track
 trees sharing one set of observations and no-kick references.
