@@ -396,7 +396,12 @@ generic batch helper require an explicit `BP_KICK_SOLVER`. The named eeHX
 launchers request `ThreeFamilies`, which runs the
 truth-interval FixedSite control, continuous SIMPLEX and iterated 7D on
 each selected track in one event loop. The flat file contains three track
-trees sharing one set of observations and no-kick references.
+trees sharing one set of observations. Ordinary tracks always have no
+material site. Their tracker, beam and charged-ECAL endpoints are published
+only by the primary instance. Its BP110 ordinary track is the H₀ fit itself.
+Hꜰ is also shared. Kick solvers operate only on free material-loss fits.
+The [ordinary-track regression](agents_record/2026-12-02-shared-ordinary-no-kick.md)
+records the branch migration and the matched eeHX checks.
 An explicit hit index requires `FixedSite` with `Manual`. Standalone
 reconstructed solvers require an unset interval mode and find their own
 sites. For a discrete location search, `BP_KICK_SOLVER=DiscreteScan`

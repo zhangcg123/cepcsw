@@ -5,13 +5,16 @@ five electron helix coordinates, physical log loss `b`, and location `s` in mm.
 The three reconstruction solvers share the normalized likelihood conditional
 on the same physical pair. The maintained run publishes truth-interval
 FixedSite, continuous SIMPLEX, and iterated 7D results for each selected
-electron in one file, with shared H₀ and Hꜰ references. See
+electron in one file. The ordinary track is the shared **no-material-kick**
+KF/RTS refit. At BP110 its endpoint is H₀. Hꜰ also runs once and floats
+FSR energy. Each material solver publishes Hβ and Hβꜰ in its own tree when
+their fits are enabled. See
 [the single-kick model, solver steering and tuple fields](docs/single-kick-7d.md)
 for solver steering. Set `BP_KICK_SOLVER` explicitly for a standalone run or generic batch preparation. The Gaussian material-loss width and the diffuse
 fit were removed from this branch. Descriptions of Persistent6D, prior-center
 optimization and diffuse outputs below apply to archived software and files.
-Regenerate frozen run cards that assign the removed Gaudi properties before
-using them with this version.
+Regenerate frozen run cards that assign the removed Gaudi properties,
+including `MeanLogLoss`, before using them with this version.
 
 For the separate baseline-KF dataset producer (no breakpoint or ECAL fit), see
 [interval-identification tuple](docs/interval-identification-tuple.md) and

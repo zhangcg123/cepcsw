@@ -75,6 +75,7 @@ struct CalorimeterFitTuple {
       tree.Branch((name+"measurement_dimensions").c_str(),&fsrOnlyDimensions);
     }
     for (std::size_t i=primary ? 0 : 2;i<tracks.size();++i) {
+      if (!fullDiagnostics && i%2==0) continue; // Ordinary tracks are shared by all material solvers.
       const bool material110 = i==3;
       const auto name=prefix+(material110 ? "bp110_ebrem_only_" : prefixes[i]);
       tracks[i].book(tree,name,false,primary,fullDiagnostics,material110);

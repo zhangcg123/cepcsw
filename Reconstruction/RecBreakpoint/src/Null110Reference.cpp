@@ -5,7 +5,7 @@
 
 namespace breakpoint {
 
-void Null110Reference::run(const BreakpointFitter& fitter,
+std::optional<PairedFitResult> Null110Reference::run(const BreakpointFitter& fitter,
     const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& observations, double bz) {
   reset();
   // Keep the original singleton metadata for readers of the no-kick reference.
@@ -20,7 +20,7 @@ void Null110Reference::run(const BreakpointFitter& fitter,
   if (!observations.beamSpot || !observations.chargedEcalEnergy) {
     error.front()="110 reference requires beam and charged ECAL observations";
     appendIP(nullptr);
-    return;
+    return std::nullopt;
   }
   try {
     auto settings=observations;
@@ -51,10 +51,12 @@ void Null110Reference::run(const BreakpointFitter& fitter,
     resolvedEcalSum={sum};
     actualMask={(fit.beamSpot ? 1 : 0) | (fit.chargedEcalStep ? 2 : 0) | (fit.neutralEcal ? 4 : 0)};
     fitStatus={2}; attemptStatus={2}; sourceSetup={110};
+    return pair;
   } catch (const std::exception& failure) {
     error.front()=failure.what();
     attemptStatus={-2};
     appendIP(nullptr);
+    return std::nullopt;
   }
 }
 } // namespace breakpoint

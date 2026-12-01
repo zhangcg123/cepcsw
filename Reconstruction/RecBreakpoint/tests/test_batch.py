@@ -392,7 +392,8 @@ class BatchTest(unittest.TestCase):
         invalid = [{}, manual, {'BP_KICK_SOLVER': ''}, {'BP_KICK_SOLVER': 'unknown'},
                    dict(manual, BP_KICK_SOLVER='ThreeFamilies'),
                    dict(truth, BP_KICK_SOLVER='FixedSite', BP_INTERVALS='0'),
-                   {'BP_KICK_SOLVER': 'FixedSite', 'BP_LOSS_STATE_MODE': 'Persistent6D'}]
+                   {'BP_KICK_SOLVER': 'FixedSite', 'BP_LOSS_STATE_MODE': 'Persistent6D'},
+                   {'BP_KICK_SOLVER': 'FixedSite', 'BP_MEAN_LOG_LOSS': '0.1'}]
         for solver in reco:
             invalid.extend([dict(manual, BP_KICK_SOLVER=solver), dict(truth, BP_KICK_SOLVER=solver),
                             {'BP_KICK_SOLVER': solver, 'BP_INTERVALS': '0'}])
@@ -408,7 +409,8 @@ class BatchTest(unittest.TestCase):
 
         # A prepared card contains the same pre-Gaudi validation as a direct run.
         valid = [{'BP_KICK_SOLVER': solver} for solver in (*reco, 'ThreeFamilies', 'FixedSite')]
-        valid.extend([dict(truth, BP_KICK_SOLVER='ThreeFamilies'),
+        valid.extend([{'BP_KICK_SOLVER': 'FixedSite', 'BP_MEAN_LOG_LOSS': '0.0'},
+                      dict(truth, BP_KICK_SOLVER='ThreeFamilies'),
                       dict(truth, BP_KICK_SOLVER='FixedSite'),
                       dict(manual, BP_KICK_SOLVER='FixedSite', BP_INTERVALS=''),
                       dict(manual, BP_KICK_SOLVER='FixedSite', BP_INTERVALS='0'),
@@ -419,9 +421,12 @@ class BatchTest(unittest.TestCase):
                 self.prepare(OUTPUT_TUPLEPATH=output, **controls)
                 job = self.manifest(output)
                 self.assertEqual(job['controls']['BP_KICK_SOLVER'], controls['BP_KICK_SOLVER'])
+                self.assertNotIn('BP_MEAN_LOG_LOSS', job['controls'])
                 frozen = Path(job['cards']['breakpoint']).read_text().split('from Gaudi.Configuration import', 1)[0]
                 with patch.dict(os.environ, {}, clear=True):
                     exec(frozen, {})
+                with patch.dict(os.environ, controls, clear=True):
+                    exec(card.read_text().split('from Gaudi.Configuration import', 1)[0], {})
 
     def test_no_kick_solver_needed_for_tracker_only_batch(self):
         del self.env['BP_KICK_SOLVER']
@@ -434,7 +439,8 @@ class BatchTest(unittest.TestCase):
 
     def test_three_solver_output_checks_row_identity_and_selection(self):
         solvers = ('FixedSite', 'ContinuousSimplex', 'Iterated7D')
-        for failure in ('none', 'missing_tree', 'missing_endpoint', 'solver', 'row', 'order', 'selection'):
+        for failure in ('none', 'missing_tree', 'missing_endpoint', 'missing_ordinary',
+                        'solver', 'row', 'order', 'selection'):
             file = MagicMock()
             trees = {}
             for solver in solvers:
@@ -442,10 +448,15 @@ class BatchTest(unittest.TestCase):
                 tree = MagicMock()
                 rows = [types.SimpleNamespace(event_index=0, input_track_index=i, kick_solver=solver,
                                               production_electron_track_selected=(i == 1)) for i in range(2)]
+                if solver == 'FixedSite' and failure == 'missing_ordinary':
+                    tree.GetBranch.side_effect = lambda name: name != 'charged_ecal_ordinary_rts_ip_parameters'
+                if solver != 'FixedSite':
+                    missing = {'rts_pt', 'rts_ip_parameters'}
+                    if failure == 'missing_endpoint' and solver == 'Iterated7D':
+                        missing.add('bp110_ebrem_and_fsr_fsr_photon_energy_gev')
+                    tree.GetBranch.side_effect = lambda name, absent=missing: 'ordinary_' not in name and name not in absent
                 if solver == 'Iterated7D':
                     if failure == 'missing_tree': continue
-                    if failure == 'missing_endpoint':
-                        tree.GetBranch.side_effect = lambda b: b != 'bp110_ebrem_and_fsr_fsr_photon_energy_gev'
                     if failure == 'solver': rows[0].kick_solver = 'FixedSite'
                     if failure == 'row': rows.pop()
                     if failure == 'order': rows.reverse()
@@ -490,18 +501,18 @@ class BatchTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'LossPriorMode was removed'):
                     runpy.run_path(str(card))
 
-    def test_physical_kick_model_and_fixed_loss_default(self):
+    def test_physical_kick_model_and_shared_ordinary(self):
         self.prepare()
         card = Path(self.manifest()['cards']['breakpoint']).read_text()
         assignments = '\n'.join(line for line in card.splitlines()
-                                if line.startswith(('fit.MeanLogLoss =', 'fit.LossStateMode =')))
+                                if line.startswith('fit.LossStateMode ='))
         for mode in (None, 'SingleKick7D'):
             fit = types.SimpleNamespace()
             overrides = {} if mode is None else {'BP_LOSS_STATE_MODE': mode}
             with self.subTest(mode=mode), patch.dict(os.environ, overrides, clear=True):
                 exec(assignments, {'fit':fit, 'os':os})
             self.assertEqual(fit.LossStateMode, mode or 'SingleKick7D')
-            self.assertEqual(fit.MeanLogLoss, 0)
+        self.assertNotIn('fit.MeanLogLoss', card)
         self.assertNotIn('fit.LossPriorMode', card)
 
     def test_local_marginal_is_rejected_before_outputs(self):

@@ -33,8 +33,10 @@ neutral energy constrains the propagated electron momentum times exp(b).
 The run-card switch `BP_FSR_LOSS=1` profiles a separate nonnegative FSR
 energy in the calorimeter observation. The H₀ and Hꜰ references retain their genuine
 five-coordinate tracker fit with zero material loss and inactive location.
-Hꜰ profiles the FSR energy. The 111 separate-observation family uses its
-charged and neutral observations separately.
+Hꜰ profiles the FSR energy. The 111 material fit uses the charged and neutral
+observations separately. The ordinary track has no emitted eBrem photon to
+constrain at that stage. Its 111 output carries the preceding ordinary
+endpoint and the actual mask of that endpoint.
 
 For BP110, compare H₀, Hꜰ, Hβ and Hβꜰ for one track using the same
 calorimeter measurement. The default is ECAL-only. Require successful
@@ -58,6 +60,9 @@ observation, respectively. `BP_FSR_LOSS` is a separate hypothesis switch.
 
 This table assumes the separate neutral observation is off. Per-track input
 availability and fit status determine which eligible scores have `score_valid=true`.
+`BP_FREE_LOSS_FIT=0` disables the material solves. H₀ and, when FSR is
+enabled, Hꜰ remain available. Read the validity flags before interpreting
+a material output, especially when it carries a fallback track.
 For example, ECAL-only eeHX event 3, track 25 gave H₀, Hꜰ, Hβ and Hβꜰ
 scores of 2452.383843, 1504.320209, −104.136954 and −104.288847 at the
 truth-selected fixed site. Turning off FSR preserved the H₀ and Hβ scores.
@@ -86,7 +91,7 @@ family alone using the standard output names.
 
 | Setting | Location and loss |
 | --- | --- |
-| `FixedSite` | Uses the existing truth/manual site selection. The ordinary control takes the configured actual loss. The free-loss family optimizes the physical loss at that site. |
+| `FixedSite` | Uses the truth or manual site and optimizes the physical loss there. |
 | `DiscreteScan` | Fits loss at each reconstructed silicon site and the first eligible TPC row 0. Selects the best qualified score. |
 | `ContinuousSimplex` | Searches continuous loss and position with bounded SIMPLEX. Each trial evaluates the same conditional trajectory. |
 | `Iterated7D` | Uses the seven-coordinate filter/smoother and its helix–kick correlations to propose steps. It accounts for the covariance-dependent score, checks steps against the full normalized likelihood and relinearizes after a successful step. |
@@ -110,7 +115,8 @@ The group accepts an omitted interval mode or explicit `Truth`, with an empty
 index list. For standalone DiscreteScan, ContinuousSimplex or Iterated7D,
 leave the interval mode unset and the list empty. These solvers choose their
 own sites. An explicit index requires both `FixedSite` and `Manual`.
-H₀ and Hꜰ have no material location.
+H₀ and Hꜰ have no material location. The ordinary track always has an empty
+site list, including in runs with a manual site for the material fit.
 
 ```bash
 export BP_KICK_SOLVER=ThreeFamilies  # normal eeHX run
@@ -120,6 +126,9 @@ For a manual control, set `BP_KICK_SOLVER=FixedSite`,
 `BP_INTERVAL_SELECTION_MODE=Manual` and e.g. `BP_INTERVALS=5`.
 Regenerate frozen breakpoint cards that inferred a solver or passed a fixed
 interval mode to a reconstructed solver, including grouped companion fits.
+Regenerate cards assigning the retired Gaudi property `MeanLogLoss`.
+An explicit zero in the old environment variable `BP_MEAN_LOG_LOSS` is
+accepted. Use the fixed-site free-loss result to estimate an eBrem loss.
 
 To migrate a card that used `BP_INTERVAL_SELECTION_MODE=HitScanAll`, remove
 that setting and set `BP_KICK_SOLVER=DiscreteScan` for the discrete search.
@@ -133,13 +142,25 @@ gives a measured zero-loss tie and a track with a distinct minimum.
 
 The grouped run writes one ROOT file. Read its three track trees using the
 same `(event_index, input_track_index)` key and the
-`production_electron_track_selected` flag.
-Each tree saves the ordinary RTS helix and covariance at the interaction
-point as `rts_ip_parameters` and `rts_ip_covariance`.
+`production_electron_track_selected == 1` when the selector is enabled.
+The primary tree saves the shared tracker-only ordinary RTS helix and
+covariance at the interaction point as `rts_ip_parameters` and
+`rts_ip_covariance`. This is a new fit to the selected hits with no material
+site. The input Baseline KF momentum is `kf_pt`. The beam and charged-ECAL
+ordinary outputs likewise belong to the primary tree. For a successful
+BP110 observation, the charged ordinary endpoint and H₀ come from the same
+fit. Hꜰ uses the same no-kick model and profiles FSR energy.
+
+All four kick solvers apply to the free-loss families. Each solver tree
+exposes its tracker-only material endpoint through
+`free_loss_rts_ip_parameters` and its BP110 results through the Hβ and
+Hβꜰ prefixes below. In earlier 7D files, a reconstructed solver could put
+an optimized material endpoint in `rts_ip_parameters`. Use the named H₀
+prefix to compare no-kick BP110 across file versions.
 
 | Tree | Track result |
 | --- | --- |
-| `breakpoint` | Truth-interval FixedSite, input observables, and shared H₀ and Hꜰ |
+| `breakpoint` | Truth-interval FixedSite material results, input observables, shared ordinary fits and Hꜰ |
 | `breakpoint_ContinuousSimplex` | Continuous SIMPLEX fits and their status |
 | `breakpoint_Iterated7D` | Iterated 7D fits and their status |
 

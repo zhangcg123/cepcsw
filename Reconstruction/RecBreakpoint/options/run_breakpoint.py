@@ -22,6 +22,8 @@ def fsr_loss_enabled(controls):
     return enabled
 
 # Reject retired steering before loading Gaudi or opening any input/output.
+if float(os.environ.get("BP_MEAN_LOG_LOSS", "0")) != 0:
+    raise ValueError("BP_MEAN_LOG_LOSS was retired: ordinary is the no-kick fit; use BP_FREE_LOSS_FIT=1 to fit the loss")
 for _retired in ("BP_SIGMA_LOG_LOSS", "BP_DIFFUSE_AUGMENTED_RTS"):
     if _retired in os.environ:
         raise ValueError(_retired + " was removed from the single-kick model")
@@ -55,7 +57,7 @@ if solver_mode == "ThreeFamilies" and interval_mode != "Truth":
 if solver_mode not in ("FixedSite", "ThreeFamilies") and interval_mode is not None:
     raise ValueError("BP_INTERVAL_SELECTION_MODE supplies a FixedSite location; leave it unset for " + solver_mode)
 
-# A manual index places the kick after that zero-based hit. Empty gives the no-kick control.
+# A manual index places the material kick after that zero-based hit. Empty supplies no site.
 try:
     breakpoint_intervals = [int(v) for v in os.environ.get("BP_INTERVALS", "").split(",") if v.strip()]
     if len(breakpoint_intervals) > 1 or any(i < 0 for i in breakpoint_intervals):
@@ -147,14 +149,12 @@ fit.BreakpointIntervals = breakpoint_intervals
 # Other loss locations are not fitted;
 # keep BreakpointIntervals empty here, since the list is built for each track.
 # Manual: use only BreakpointIntervals above, even if actual eBrem occurs elsewhere.
-# Selection provides locations, not truth loss amounts, to the ordinary fit.
+# Selection provides the location for the FixedSite material fit. Ordinary always has no site.
 fit.IntervalSelectionMode = interval_mode or ""
 # FixedSite uses the Truth/Manual location. Other solvers locate the material
 # kick from reconstructed hits and fit its physical log momentum loss.
 fit.KickSolver = "FixedSite" if solver_mode == "ThreeFamilies" else solver_mode
 fit.SolverResultTree = ""
-# FixedSite ordinary and truth controls evaluate an exact physical b.
-fit.MeanLogLoss = float(os.environ.get("BP_MEAN_LOG_LOSS", "0.0"))
 fit.SeedScale = 1.0
 # Scale the full copied first-forward endpoint covariance for BackwardFilter
 # only. The mean and RTS are unchanged. Positive finite values; 1 preserves it.
@@ -182,23 +182,18 @@ fit.NeutralLossPhiWindowMrad = float(os.environ.get("BP_NEUTRAL_PHI_MRAD", "200"
 # variances are added. These are provisional resolution assumptions.
 fit.NeutralLossStochasticError = float(os.environ.get("BP_NEUTRAL_STOCHASTIC", "0.011"))
 fit.NeutralLossConstantError = float(os.environ.get("BP_NEUTRAL_CONSTANT", "0.004"))
-# FreeLossFit optimizes actual b at the selected site with FixedSite.
-# A floating-location solver always optimizes both physical parameters.
+# Enable material fits. FixedSite optimizes b at the selected location;
+# reconstructed-location solvers fit both b and s. Ordinary needs no solver.
 fit.FreeLossFit = os.environ.get("BP_FREE_LOSS_FIT", "1") == "1"
 # FSR families for 110/111 plus independent no-material bp110_fsr_only_* (H_F).
 # 000/100 keep FSR undetermined; this switch controls H_F too.
 fit.ExperimentalBeamSpotFsrLoss = fsr_loss_enabled(os.environ)
-# Cumulative constraint stages for ordinary augmented KF/RTS and free-loss.
-# The original rts_* and free_loss_rts_* remain unconstrained. Each ON switch
-# saves TWO RTS families, accumulating enabled constraints in this output order:
-# beam -> charged -> neutral. All ON: beam; beam+charged; beam+charged+neutral.
-# This is output-stage order; the fitter applies measurements at their physical sites.
-# Each stage starts from the original seed/prior with its accumulated measurements,
-# not from an earlier fitted posterior. Each free stage has its own optimization.
-# OFF: empty collection, NaN scalar endpoints, empty vectors, index -1.
-# ON but unavailable/failed: preceding accepted stage copy, constraint_status 1/-1.
+# Cumulative observations are beam -> charged -> separate neutral. The primary
+# publishes the shared ordinary KF/RTS result for each enabled stage, and each
+# material solver publishes its own free-loss result. At BP110 the ordinary
+# endpoint and H0 use the same fit. Tracker-only endpoints omit all three observations.
+# Unavailable or failed measurements retain the preceding available endpoint.
 # constraint_mask records applied observations: beam=1, charged=2, neutral=4.
-# FreeLossFit=False copies the constrained ordinary result into its free variant.
 # Old free-loss-only environment names must not silently disable a requested measurement.
 for retired, replacement in (("BP_FREE_LOSS_CHARGED_ECAL_MEASUREMENT", "BP_CHARGED_ECAL_MEASUREMENT"),
                              ("BP_FREE_LOSS_NEUTRAL_ECAL_MEASUREMENT", "BP_NEUTRAL_ECAL_MEASUREMENT")):
@@ -232,14 +227,13 @@ fit.ChargedEcalInputClusters = os.environ.get("BP_CHARGED_ECAL_INPUT_CLUSTERS", 
 # Default ElectronPhoton:110 measures electron+photon energy using p_ECAL*exp(b), mass ignored;
 # use charged energy alone without a collected neutral, charged+neutral sum otherwise.
 # 111 always uses separate charged-electron and neutral-photon measurements.
-# No breakpoint: charged energy measures electron only. Neutral collection stays
-# passive even when its separate-measurement switch is OFF.
+# In BP110 the no-kick hypothesis uses the same collected sum and predicts p_ECAL.
 # ElectronPhoton requires ElossOn=False for its sum model.
 # Requested/base mode and effective110 mode are saved separately.
 fit.ChargedEcalEnergyMode = os.environ.get("BP_CHARGED_ECAL_ENERGY_MODE", "ElectronPhoton")
 # Optional measurement in the final cumulative neutral-stage families. Uses the
 # collected hit-supported ECAL energy as a scalar observation of p_after*(exp(b)-1)
-# at the breakpoint, updating all six coordinates and their correlations.
+# at the fitted material breakpoint.
 # Uses the same native KalTest Filter() as charged energy; no photon-position hit.
 # No usable neutral/no selected breakpoint retains earlier enabled constraints;
 # a failed stage also retains the preceding accepted result and records the error.
@@ -251,8 +245,7 @@ fit.NeutralEcalMeasurement = os.environ.get("BP_NEUTRAL_ECAL_MEASUREMENT", "0") 
 # E=E_charged+E_neutral, sigma=hypot(sigma_charged,sigma_neutral), predicted
 # p_ECAL*exp(b). Stage111 ALWAYS refits charged electron + separate neutral;
 # it does not add neutral on top of110's sum. Delayed-neutral still steers111.
-# 000/100 stay unchanged. Missing either part retains the ordinary routing;
-# no-breakpoint controls remain electron-only and 111 copies 110. Requires ElossOn=False.
+# A no-kick track has no separate material-photon measurement at 111.
 if "BP_RESOLVED_ECAL_ENERGY_MODE" in os.environ:
     raise ValueError("BP_RESOLVED_ECAL_ENERGY_MODE was removed; use BP_CHARGED_ECAL_ENERGY_MODE")
 # Branch experiment: delay only the neutral free-loss update until after the
@@ -346,8 +339,8 @@ if solver_mode != "FixedSite" and not globals().get("_in_memory_chain", False):
 # writer = PodioOutput("PodioWriter", filename="breakpoint_edm.root",
 #                      outputCommands=["keep *"])
 # Append writer to TopAlg below when wanted.
-# Each solver processes the same input rows; the primary owns the shared truth
-# and calorimeter records. Each solver evaluates its own enabled calo branches.
+# Each solver processes the same input rows. The primary owns the ordinary fits,
+# H0/H_F, truth controls and common observations. Companions publish material fits.
 fits = [fit]
 if solver_mode == "ThreeFamilies":
     writers = [name for name, default in fit.getDefaultProperties().items()
@@ -355,7 +348,7 @@ if solver_mode == "ThreeFamilies":
     for solver in ("ContinuousSimplex", "Iterated7D"):
         companion = fit.clone("RecBreakpoint" + solver, KickSolver=solver, IntervalSelectionMode="",
                               SolverResultTree="breakpoint_" + solver,
-                              TruthOverride=False, TruthOverrideBackwardFilter=False)
+                              OrdinaryBackwardFilter=False, TruthOverride=False, TruthOverrideBackwardFilter=False)
         for name in writers:
             setattr(companion, name, str(getattr(fit, name)) + "_" + solver)
         fits.append(companion)

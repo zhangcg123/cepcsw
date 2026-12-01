@@ -61,7 +61,7 @@ BP_CONTROLS = ('BP_INTERVALS', 'BP_INTERVAL_SELECTION_MODE', 'BP_LOSS_STATE_MODE
                'BP_NEUTRAL_THETA_MRAD', 'BP_NEUTRAL_PHI_MRAD',
                'BP_NEUTRAL_STOCHASTIC', 'BP_NEUTRAL_CONSTANT',
                'BP_INCLUDE_HCAL', 'BP_HCAL_SCALE', 'BP_HCAL_STOCHASTIC', 'BP_HCAL_CONSTANT', 'BP_RUN_BOTH_CALO',
-               'BP_MEAN_LOG_LOSS', 'BP_BACKWARD_SEED_SCALE',
+               'BP_BACKWARD_SEED_SCALE',
                'BP_ORDINARY_BACKWARD_FILTER', 'BP_FREE_LOSS_BACKWARD_FILTER',
                'BP_TRUTH_BACKWARD_FILTER',
                'BP_FREE_LOSS_FIT', 'BP_FSR_LOSS', 'BP_CHARGED_ECAL_MEASUREMENT',
@@ -145,6 +145,8 @@ def create(path, text):
 
 
 def validate_kick_steering(controls):
+    if float(controls.get('BP_MEAN_LOG_LOSS', '0')) != 0:
+        raise ValueError('BP_MEAN_LOG_LOSS was retired: ordinary is the no-kick fit')
     if controls.get('BP_LOCATION_SCAN_SETUPS', '').strip():
         raise ValueError('BP_LOCATION_SCAN_SETUPS was removed; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites')
     if 'BP_HIT_SCAN_MIN_NLL_GAIN' in controls:
@@ -441,12 +443,14 @@ def submit_prepared(value):
 
 def verify_solver_families(root_file, controls):
     keys = ('event_index', 'input_track_index', 'production_electron_track_selected')
-    required = {'kick_solver', 'status', 'rts_pt', 'rts_kick_s_mm', 'free_loss_likelihood_nll2', *keys}
+    required = {'kick_solver', 'status', 'free_loss_rts_pt', 'free_loss_likelihood_nll2', *keys}
+    shared = {'rts_pt', 'rts_ip_parameters'}
     bases = ('', 'ecal_only_') if controls.get('BP_RUN_BOTH_CALO') == '1' else ('',)
     fsr = fsr_loss_enabled(controls)
     for prefix in bases:
-        for family in ('charged_ecal_ordinary_', 'charged_ecal_free_loss_'):
-            required.update(prefix + family + field for field in ('result_status', 'rts_ip_parameters'))
+        for field in ('result_status', 'rts_ip_parameters'):
+            required.add(prefix + 'charged_ecal_free_loss_' + field)
+            shared.add(prefix + 'charged_ecal_ordinary_' + field)
         if fsr:
             required.update(prefix + 'charged_ecal_free_loss_fsr_' + field
                             for field in ('status', 'energy', 'electron_p4'))
@@ -460,9 +464,9 @@ def verify_solver_families(root_file, controls):
             raise RuntimeError('Missing solver tree: ' + name)
         if primary_rows is None:
             canonical = bool(tree.GetBranch(HB + 'result_status'))
-        tree_required = required
+        tree_required = required | shared if solver == 'FixedSite' else required
         if canonical:
-            tree_required = {canonical_name(branch) for branch in required}
+            tree_required = {canonical_name(branch) for branch in tree_required}
             for base in bases:
                 tree_required.update(required_hypothesis_fields(base, solver == 'FixedSite', fsr))
         for branch in sorted(tree_required):

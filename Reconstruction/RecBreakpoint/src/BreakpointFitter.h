@@ -32,7 +32,7 @@ struct FitSettings {
 };
 
 // One terminal total-energy observation replaces, never supplements, the two parts.
-// Independent H0/H_F references opt in without a breakpoint; ordinary fits do not.
+// The shared ordinary and FSR-only hypotheses can use the sum without a material site.
 inline bool combineResolvedEcalMeasurements(FitSettings& settings, bool allowNoBreakpoint=false) {
   if (settings.resolvedEcalSum && settings.chargedEcalEnergyMode != ChargedEnergyMode::ElectronPhoton)
     throw std::invalid_argument("Resolved ECAL sum requires ElectronPhoton");
