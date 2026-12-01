@@ -125,8 +125,8 @@ StatusCode RecBreakpoint::initialize() {
   m_seedSelectionName = m_seedHitSelection.value();
   m_lossStateModeName = m_lossStateMode.value();
   m_kickSolverName = m_kickSolver.value();
-  if (m_kickSolverName != "FixedSite" && (m_intervalSelection.value()=="HitScanAll" || !m_intervals.value().empty())) {
-    error() << "BreakpointIntervals and HitScanAll require KickSolver=FixedSite" << endmsg;
+  if (m_kickSolverName != "FixedSite" && !m_intervals.value().empty()) {
+    error() << "BreakpointIntervals require KickSolver=FixedSite" << endmsg;
     return StatusCode::FAILURE;
   }
   m_intervalSelectionName = m_intervalSelection.value();
@@ -169,22 +169,12 @@ StatusCode RecBreakpoint::initialize() {
             << " Use Truth for this diagnostic or Manual for a fixed list." << endmsg;
     return StatusCode::FAILURE;
   }
-  if (m_intervalSelectionName != "Truth" && m_intervalSelectionName != "Manual" &&
-      m_intervalSelectionName != "HitScanAll") {
-    error() << "IntervalSelectionMode must be Truth, Manual, HitScanAll, or reserved Auto" << endmsg;
+  if (m_intervalSelectionName != "Truth" && m_intervalSelectionName != "Manual") {
+    error() << "IntervalSelectionMode must be Truth or Manual" << endmsg;
     return StatusCode::FAILURE;
   }
-  if (m_intervalSelectionName=="HitScanAll" && (!m_freeLossFit || !m_beamSpotConstraint ||
-      !m_chargedEcalMeasurement || m_enableTruthOverride)) {
-    error() << "HitScanAll requires FreeLossFit and beam/charged switches ON, TruthOverride OFF; neutral is optional" << endmsg;
-    return StatusCode::FAILURE;
-  }
-  if (m_beamFsrLoss && m_intervalSelectionName=="HitScanAll") {
-    error()<<"ExperimentalBeamSpotFsrLoss supports Truth or Manual locations only"<<endmsg;
-    return StatusCode::FAILURE;
-  }
-  if (m_runBothCalo && (!m_includeHcal || m_intervalSelectionName=="HitScanAll")) {
-    error()<<"RunBothCalo requires IncludeHcalEnergy=True and is unavailable with HitScanAll"<<endmsg;
+  if (m_runBothCalo && !m_includeHcal) {
+    error()<<"RunBothCalo requires IncludeHcalEnergy=True"<<endmsg;
     return StatusCode::FAILURE;
   }
   if (m_intervalSelectionName != "Manual" && !m_intervals.value().empty()) {
@@ -451,7 +441,6 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("loss_state_mode", &m_lossStateModeName);
   m_tree->Branch("interval_selection_mode", &m_intervalSelectionName);
   m_truthOwnership.book(*m_tree);
-  m_locationScan.book(*m_tree);
   m_tree->Branch("interval_selection_status", &m_intervalSelectionStatus);
   m_tree->Branch("interval_selection_error", &m_intervalSelectionError);
   m_tree->Branch("selected_breakpoint_interval", &m_selectedIntervals);
@@ -691,7 +680,6 @@ StatusCode RecBreakpoint::execute() {
   const std::array<bool,3> constraintEnabled{{m_beamSpotConstraint.value(),
       m_chargedEcalMeasurement.value(), m_neutralEcalMeasurement.value()}};
   const bool needTruthData = selected && primary && (m_intervalSelectionName == "Truth" ||
-      m_intervalSelectionName == "HitScanAll" ||
       (m_enableTruthOverride && (searchLocation || !settings.intervals.empty())));
   TruthBHLossEventData truthReader; // event-local maps, released after this event
   bool truthPrepared = false;
@@ -842,7 +830,6 @@ StatusCode RecBreakpoint::execute() {
     m_intervalTruthTrack = -1; m_intervalTruthDistance = nan;
     settings.intervalMeanLogLoss.clear();
     m_truthOwnership.reset();
-    m_locationScan.reset();
     m_truthOverrideStatus = 0; m_truthG4Track = -1; m_truthMaxDistance = nan;
     m_truthOverrideError.clear(); m_truthIntervals.clear(); m_truthZ.clear(); m_truthB.clear();
     m_truthMomentumBefore.clear(); m_truthEbremLoss.clear(); m_truthTX0.clear();
@@ -940,7 +927,7 @@ StatusCode RecBreakpoint::execute() {
           if (loss.ebremLoss>0 && (!largest || loss.ebremLoss>largest->ebremLoss)) largest=&loss;
         return largest;
       };
-      auto locationObservations = [&](bool ecalOnly=false) {
+      auto referenceObservations = [&](bool ecalOnly) {
         auto observations=settings;
         if (m_beamSpotConstraint) observations.beamSpot=m_recordBeamSpotSettings;
         if (m_chargedEcalMeasurement && m_chargedEcalMeasurementStatus==2)
@@ -957,8 +944,7 @@ StatusCode RecBreakpoint::execute() {
       auto runCaloReferences = [&](breakpoint::CalorimeterFitTuple& calo,bool ecalOnly) {
       // This reference must survive truth-location and breakpoint-fit failures.
       try {
-        calo.null110.run(fitter,hits,locationObservations(ecalOnly),freeLossControls,
-                         m_bz,std::nullopt,false,/*referenceOnly=*/true);
+        calo.null110.run(fitter,hits,referenceObservations(ecalOnly),m_bz);
         if (m_verbose) {
           std::ostringstream dump;
           dump << std::setprecision(17) << "Null110 mode="<<(ecalOnly ? "ECAL" : "primary")<<" event=" << m_event << " track=" << m_trackIndex;
@@ -984,7 +970,7 @@ StatusCode RecBreakpoint::execute() {
       // H_F must not inherit a material candidate or depend on truth-hook success.
       if (m_beamFsrLoss) {
         try {
-          auto variant=locationObservations(ecalOnly);
+          auto variant=referenceObservations(ecalOnly);
           if (!variant.beamSpot || !variant.chargedEcalEnergy)
             throw std::runtime_error("FSR-only110 requires beam and charged ECAL observations");
           variant.intervals.clear();variant.intervalMeanLogLoss.clear();
@@ -1052,25 +1038,6 @@ StatusCode RecBreakpoint::execute() {
           m_intervalTruthZ.push_back(largest->retainedFraction);
         }
         m_intervalSelectionStatus = largest ? 2 : ownedMatch.emissions.empty() ? 3 : 4;
-      } else if (m_intervalSelectionName=="HitScanAll") {
-        auto observations=locationObservations();
-        std::optional<int> owner;
-        std::string referenceError;
-        try {
-          if (!truthPrepared) throw std::runtime_error(truthEventError);
-          if (!matchTruth()) throw std::runtime_error(matchError);
-          const auto* largest=largestOwnedBreakpoint();
-          owner=largest ? largest->hitIndex : -1;
-        } catch (const std::exception& failure) { referenceError=failure.what(); }
-        m_locationScan.run(fitter,hits,observations,freeLossControls,m_bz,owner,m_neutralEcalMeasurement.value());
-        if (!referenceError.empty()) m_locationScan.truthError=referenceError;
-        m_intervalSelectionStatus=6; // Diagnostic only: no selected interval or published refit.
-        m_fitStatus=2;
-        if (m_verbose) info() << "LocationScan event=" << m_event << " track=" << m_trackIndex
-            << " points=" << m_locationScan.pointCount << " entries=" << m_locationScan.setup.size()
-            << " truth_point=" << m_locationScan.truthPoint << "; no location selected" << endmsg;
-        if (!finishRow()) return StatusCode::FAILURE;
-        continue;
       } else {
         m_intervalSelectionStatus = 1;
       }

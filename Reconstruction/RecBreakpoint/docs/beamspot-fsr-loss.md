@@ -119,7 +119,7 @@ can update the electron. The existing outer material prior-center optimization
 and its bounds remain. The covariance is conditional on that optimized center.
 
 Supported: Truth/Manual, RTS, nominal zero beam pivot, zero/one material
-breakpoint. The standalone `HitScanAll` diagnostic requires floating FSR off. 111 stays
+breakpoint. 111 stays
 disabled by default, with status -2 in its FSR family; enabling it without a
 usable neutral retains 110 with status 3. 000/100 introduce no ECAL constraint.
 

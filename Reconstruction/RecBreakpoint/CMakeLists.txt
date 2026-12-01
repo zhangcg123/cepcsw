@@ -22,8 +22,8 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     SOURCES src/RecBreakpoint.cpp src/TrackState.cpp src/KalmanAdapter.cpp
             src/RecBreakpointIdentification.cpp src/BaselineKFDiagnostics.cpp
             src/BreakpointFitter.cpp src/BeamSpotFsrFitter.cpp
-            src/SevenDimensionalFit.cpp src/FreeLossFitter.cpp src/FreeLossTuple.cpp src/FitPairTuple.cpp src/LocationFitScan.cpp
-            src/LocationScanTuple.cpp
+            src/SevenDimensionalFit.cpp src/FreeLossFitter.cpp src/FreeLossTuple.cpp src/FitPairTuple.cpp src/Null110Reference.cpp
+            src/Null110Tuple.cpp
             src/CaloStateTuple.cpp src/RecoAssociationTuple.cpp src/TruthElectronSelector.cpp
             src/PhotonCaloProjection.cpp src/PhotonCaloTuple.cpp
             src/NeutralLossCandidate.cpp src/NeutralEnergyMeasurement.cpp
@@ -54,11 +54,11 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 if(BUILD_TESTING)
-  add_executable(RecBreakpointLocationScanPointsTest tests/LocationScanPointsTest.cpp)
-  target_compile_features(RecBreakpointLocationScanPointsTest PRIVATE cxx_std_17)
-  target_compile_options(RecBreakpointLocationScanPointsTest PRIVATE -UNDEBUG)
-  target_include_directories(RecBreakpointLocationScanPointsTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  add_test(NAME RecBreakpointLocationScanPoints COMMAND RecBreakpointLocationScanPointsTest)
+  add_executable(RecBreakpointMaterialSitesTest tests/MaterialSitesTest.cpp)
+  target_compile_features(RecBreakpointMaterialSitesTest PRIVATE cxx_std_17)
+  target_compile_options(RecBreakpointMaterialSitesTest PRIVATE -UNDEBUG)
+  target_include_directories(RecBreakpointMaterialSitesTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  add_test(NAME RecBreakpointMaterialSites COMMAND RecBreakpointMaterialSitesTest)
   add_executable(RecBreakpointTransportTest tests/TransportTest.cpp)
   target_link_libraries(RecBreakpointTransportTest PRIVATE RecBreakpointHelpers)
   add_test(NAME RecBreakpointTransport COMMAND RecBreakpointTransportTest)
@@ -104,13 +104,13 @@ if(BUILD_TESTING)
     target_include_directories(RecBreakpointTruthElectronSelectorTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(RecBreakpointTruthElectronSelectorTest PRIVATE EDM4HEP::edm4hep)
     add_test(NAME RecBreakpointTruthElectronSelector COMMAND RecBreakpointTruthElectronSelectorTest)
-    add_executable(RecBreakpointLocationScanTupleTest tests/LocationScanTupleTest.cpp
-      src/LocationScanTuple.cpp)
-    target_compile_features(RecBreakpointLocationScanTupleTest PRIVATE cxx_std_17)
-    target_compile_options(RecBreakpointLocationScanTupleTest PRIVATE -UNDEBUG)
-    target_include_directories(RecBreakpointLocationScanTupleTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(RecBreakpointLocationScanTupleTest PRIVATE EDM4HEP::edm4hep ROOT::Tree)
-    add_test(NAME RecBreakpointLocationScanTuple COMMAND RecBreakpointLocationScanTupleTest)
+    add_executable(RecBreakpointNull110TupleTest tests/Null110TupleTest.cpp
+      src/Null110Tuple.cpp)
+    target_compile_features(RecBreakpointNull110TupleTest PRIVATE cxx_std_17)
+    target_compile_options(RecBreakpointNull110TupleTest PRIVATE -UNDEBUG)
+    target_include_directories(RecBreakpointNull110TupleTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(RecBreakpointNull110TupleTest PRIVATE EDM4HEP::edm4hep ROOT::Tree)
+    add_test(NAME RecBreakpointNull110Tuple COMMAND RecBreakpointNull110TupleTest)
     add_executable(RecBreakpointTruthEcalTupleTest tests/TruthEcalTupleTest.cpp
       src/RecoAssociationTuple.cpp)
     target_compile_features(RecBreakpointTruthEcalTupleTest PRIVATE cxx_std_17)

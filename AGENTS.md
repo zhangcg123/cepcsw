@@ -200,8 +200,8 @@ validation.
 
 RecBreakpoint now independently attempts a genuine 5D no-breakpoint110
 reference for each processed track, before truth-location matching and
-regardless of scans or floating FSR. The 7D branch writes it under `bp110_no_ebrem_no_fsr_` with the same
-configured beam/ECAL observations as the scan null, no loss/FSR coordinate,
+regardless of scans or floating FSR. The 7D branch writes it under `bp110_no_ebrem_no_fsr_` with the
+configured beam and ECAL observations, no loss/FSR coordinate,
 and an explicit score-validity flag. The original fit gate is documented in
 `agents_record/2026-11-13-always-null110-reference.md`.
 
@@ -396,8 +396,8 @@ truth-interval FixedSite control, continuous SIMPLEX and iterated 7D on
 each selected track in one event loop. The flat file contains three track
 trees sharing one set of observations and no-kick references.
 Interval selection supplies the site for FixedSite. The reconstructed solvers
-find their own sites. Only the standalone HitScanAll diagnostic fills the
-per-site scan table.
+find their own sites. For a discrete location search, `BP_KICK_SOLVER=DiscreteScan`
+fits the material loss at each eligible reconstructed site and publishes the winner.
 The normal run uses ECAL-only. Associated HCAL and paired calorimeter
 comparisons require explicit steering.
 The [three-solver publication check](agents_record/2026-12-01-three-breakpoint-solver-families.md)

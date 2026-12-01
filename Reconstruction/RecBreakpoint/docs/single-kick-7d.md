@@ -74,26 +74,25 @@ interval where the jump is applied. The production-electron truth selector,
 when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 **where to fit the loss** using the reconstructed measurements.
 
-### FixedSite interval selection and the standalone per-site diagnostic
+### FixedSite interval selection
 
 | `BP_INTERVAL_SELECTION_MODE` | What happens for each track |
 | --- | --- |
 | `Truth` (default) | Choose the eligible interval with the largest assigned Geant4 eBrem loss for the FixedSite control. The free-loss fit estimates the amount. |
 | `Manual` | Supply one zero-based hit index through `BP_INTERVALS`. For example, `5` places the kick just after hit 5 on the way to hit 6. An empty list gives the no-kick control. |
-| `HitScanAll` | Run the per-site diagnostic alone. Requires free-loss, beam and charged ECAL on, truth override and floating FSR off. Site results are written for analysis. |
 
 In the default grouped run, `Truth` supplies a location only for FixedSite.
 ContinuousSimplex and Iterated7D find their own sites. The standalone
 DiscreteScan solver also picks its own site and publishes the winning fit.
 The independent H₀ and Hꜰ references have no material location.
 
-For the per-site table, run `HitScanAll` separately. At each eligible silicon
-site and the first eligible TPC row-0 hit it fits the loss with setups 000, 100
-and 110, plus 111 when the separate neutral measurement is enabled. It also
-records the no-kick reference and any extra eligible truth-only site. Only
-this diagnostic fills `location_scan_*`. Ordinary runs have empty scan vectors.
-When migrating old cards, remove `BP_LOCATION_SCAN_SETUPS` and any explicit
-assignment to `fit.LocationScanSetups`.
+To migrate a card that used `BP_INTERVAL_SELECTION_MODE=HitScanAll`, remove
+that setting and set `BP_KICK_SOLVER=DiscreteScan` for the discrete search.
+It uses the same per-site loss optimizer and normalized likelihood for the same
+observations and material hypothesis. It publishes the winning fit. The old
+per-setup endpoint table (`location_scan_*`) belongs to historical tuples.
+The [per-site comparison](../../../agents_record/2026-12-01-retire-hitscanall.md)
+gives a measured zero-loss tie and a track with a distinct minimum.
 
 ## Reading the results
 

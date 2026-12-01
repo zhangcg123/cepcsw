@@ -26,13 +26,15 @@ for _retired in ("BP_SIGMA_LOG_LOSS", "BP_DIFFUSE_AUGMENTED_RTS"):
     if _retired in os.environ:
         raise ValueError(_retired + " was removed from the single-kick model")
 if os.environ.get("BP_LOCATION_SCAN_SETUPS", "").strip():
-    raise ValueError("BP_LOCATION_SCAN_SETUPS was removed; use BP_INTERVAL_SELECTION_MODE=HitScanAll for the scan diagnostic")
+    raise ValueError("BP_LOCATION_SCAN_SETUPS was removed; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites")
 if "BP_LOSS_PRIOR_MODE" in os.environ:
     raise ValueError("BP_LOSS_PRIOR_MODE/LossPriorMode was removed; material fits condition on physical kick parameters")
 if os.environ.get("BP_LOSS_STATE_MODE", "SingleKick7D") != "SingleKick7D":
     raise ValueError("BP_LOSS_STATE_MODE only accepts SingleKick7D; LocalMarginal was removed and Persistent6D is retired")
-_diagnostic_locations = (os.environ.get("BP_INTERVAL_SELECTION_MODE", "Truth") != "Truth"
-                         or os.environ.get("BP_INTERVALS"))
+interval_mode = os.environ.get("BP_INTERVAL_SELECTION_MODE", "Truth")
+if interval_mode not in ("Truth", "Manual"):
+    raise ValueError("BP_INTERVAL_SELECTION_MODE accepts Truth or Manual; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites")
+_diagnostic_locations = interval_mode != "Truth" or os.environ.get("BP_INTERVALS")
 solver_mode = os.environ.get("BP_KICK_SOLVER", "FixedSite" if _diagnostic_locations else "ThreeFamilies")
 if solver_mode not in ("ThreeFamilies", "FixedSite", "DiscreteScan", "ContinuousSimplex", "Iterated7D"):
     raise ValueError("Invalid BP_KICK_SOLVER")
@@ -44,8 +46,8 @@ for _retired in ("BP_ABSOLUTE_NEUTRAL_RTS", "BP_ABSOLUTE_NEUTRAL_DIFFUSE_REFEREN
     if _retired in os.environ:
         raise ValueError(_retired + " was removed with neutral-cluster-constrained breakpoint fits")
 
-if os.environ.get("BP_INTERVAL_SELECTION_MODE") == "HitScan" or "BP_HIT_SCAN_MIN_NLL_GAIN" in os.environ:
-    raise ValueError("HitScan and BP_HIT_SCAN_MIN_NLL_GAIN were removed; use HitScanAll")
+if "BP_HIT_SCAN_MIN_NLL_GAIN" in os.environ:
+    raise ValueError("BP_HIT_SCAN_MIN_NLL_GAIN was removed; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites")
 
 from Gaudi.Configuration import INFO
 from GaudiKernel.DataHandle import DataHandle
@@ -135,24 +137,8 @@ fit.BreakpointIntervals = breakpoint_intervals
 # Other loss locations are not fitted;
 # keep BreakpointIntervals empty here, since the list is built for each track.
 # Manual: use only BreakpointIntervals above, even if actual eBrem occurs elsewhere.
-# HitScanAll: scan-only diagnostic, no ranking or NLL-gain cut. Save optimized
-# 000/100/110 fits at EVERY silicon site and the first exact TPC row-0 hit,
-# plus111 only when NeutralEcalMeasurement is ON,
-# plus 5D null and truth-location
-# controls in location_scan_* vectors. No refitted track family is published.
-# Requires FreeLossFit and beam/charged switches ON, TruthOverride and floating FSR OFF.
-# The neutral switch controls only inclusion of111, not passive collection for110.
-# ExperimentalDelayedNeutral steers 111. Missing/failed observations retain the
-# preceding accepted setup, with actual mask/source/status saved. The 111 null
-# copies 110 because it has no loss parameter; do not compare its NLL gain to a
-# neutral-constrained fit. TPC row0 is kind=3, independent of truth; if absent,
-# no other TPC row substitutes. Other truth-only sites (kind=2) are not candidates.
-# Every point/setup also saves the IP helix parameters (5), native covariance
-# (21), reference point (3), time and location; use these SAME-entry states for
-# momentum directions/recoil mass, never an inactive endpoint family's state.
-# Auto: reserved; initialization fails, regardless of TruthOverride.
 # Selection provides locations, not truth loss amounts, to the ordinary fit.
-fit.IntervalSelectionMode = os.environ.get("BP_INTERVAL_SELECTION_MODE", "Truth")
+fit.IntervalSelectionMode = interval_mode
 # FixedSite uses the Truth/Manual location. Other solvers locate the material
 # kick from reconstructed hits and fit its physical log momentum loss.
 fit.KickSolver = "FixedSite" if solver_mode == "ThreeFamilies" else solver_mode
@@ -327,7 +313,7 @@ if fit.ChargedEcalMeasurement:
     _charged_source = str(fit.ChargedEcalInputClusters)
     if _charged_source and _charged_source not in reader.collections:
         reader.collections.append(_charged_source)
-if fit.IntervalSelectionMode in ("Truth", "HitScanAll") or (fit.TruthOverride and (fit.KickSolver != "FixedSite" or fit.BreakpointIntervals)):
+if fit.IntervalSelectionMode == "Truth" or (fit.TruthOverride and (fit.KickSolver != "FixedSite" or fit.BreakpointIntervals)):
     reader.collections += [
         "VXDTrackerHitAssociation", "ITKBarrelTrackerHitAssociation", "ITKEndcapTrackerHitAssociation",
         "TPCTrackerHitAss", "OTKBarrelTrackerHitAssociation", "OTKEndcapTrackerHitAssociation",

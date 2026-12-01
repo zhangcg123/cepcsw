@@ -26,7 +26,6 @@
 #include "ChargedEnergyCandidate.h"
 #include "HcalEnergyCandidate.h"
 #include "TruthBreakpointTuple.h"
-#include "LocationFitScan.h"
 #include "TruthElectronSelector.h"
 
 #include <array>
@@ -148,7 +147,6 @@ private:
   std::unique_ptr<breakpoint::BreakpointTrackSystem> m_system;
   std::unique_ptr<TGeoNavigator> m_truthNavigator;
   breakpoint::TruthBreakpointTuple m_truthOwnership;
-  breakpoint::LocationFitScan m_locationScan;
   breakpoint::CalorimeterFitTuple m_calo, m_ecalOnly;
   bool m_recordRunBothCalo=false;
   double m_bz = 0;

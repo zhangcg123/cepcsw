@@ -31,8 +31,6 @@ class BatchTest(unittest.TestCase):
         self.assertIn("'BP_KICK_SOLVER': 'ThreeFamilies'",card)
         with self.assertRaisesRegex(ValueError,'BP_INCLUDE_HCAL'):
             self.prepare(OUTPUT_TUPLEPATH='pair_conflict',BP_RUN_BOTH_CALO='1',BP_INCLUDE_HCAL='0')
-        with self.assertRaisesRegex(ValueError,'incompatible with HitScanAll'):
-            self.prepare(OUTPUT_TUPLEPATH='pair_scans',BP_RUN_BOTH_CALO='1',BP_INTERVAL_SELECTION_MODE='HitScanAll')
         with self.assertRaisesRegex(ValueError,'WALLTIME_FLAVOUR'):
             self.prepare(OUTPUT_TUPLEPATH='pair_time',WALLTIME_FLAVOUR='invalid')
 
@@ -242,8 +240,6 @@ class BatchTest(unittest.TestCase):
         self.assertIn(legacy, str(conflict.exception))
         with self.assertRaisesRegex(ValueError, 'Expected a boolean'):
             self.prepare(OUTPUT_TUPLEPATH='fsr_bad', BP_FSR_LOSS='maybe')
-        with self.assertRaisesRegex(ValueError, 'HitScanAll requires BP_FSR_LOSS=0'):
-            self.prepare(OUTPUT_TUPLEPATH='fsr_scan', BP_INTERVAL_SELECTION_MODE='HitScanAll')
 
     def test_post_fit_scan_option_is_retired(self):
         import runpy
@@ -257,16 +253,6 @@ class BatchTest(unittest.TestCase):
             self.prepare(OUTPUT_TUPLEPATH='obsolete', **retired)
         with patch.dict(os.environ, retired, clear=True), self.assertRaisesRegex(ValueError, 'BP_LOCATION_SCAN_SETUPS was removed'):
             runpy.run_path(str(self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'))
-
-    def test_historical_truth_scan_output_requires_scan_schema(self):
-        tree=MagicMock(); tree.GetEntries.return_value=2
-        tree.GetBranch.side_effect=lambda name: None if name=='location_scan_setup' else object()
-        file=MagicMock(); file.Get.return_value=tree
-        file.IsZombie.return_value=False; file.TestBit.return_value=False
-        root=types.SimpleNamespace(TFile=types.SimpleNamespace(Open=lambda path:file,kRecovered=1))
-        with patch.dict('sys.modules',ROOT=root):
-            with self.assertRaisesRegex(RuntimeError,'Missing location-scan branch'):
-                batch.verify(Path('fixture.root'),'breakpoint',hit_scan='TruthWithLocationScan')
 
     def test_resolved_ecal_mode_removed(self):
         self.prepare()
@@ -289,61 +275,34 @@ class BatchTest(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError,missing):
                         batch.verify(Path('fixture.root'),'breakpoint')
 
-    def test_retired_hit_scan_requests_are_rejected(self):
+    def test_retired_hit_scan_requests_point_to_discrete_solver(self):
         import runpy
         for controls in ({'BP_INTERVAL_SELECTION_MODE': 'HitScan'},
+                         {'BP_INTERVAL_SELECTION_MODE': 'HitScanAll'},
+                         {'BP_INTERVAL_SELECTION_MODE': 'Auto'},
                          {'BP_HIT_SCAN_MIN_NLL_GAIN': '0'}):
             with self.subTest(controls=controls):
-                with self.assertRaisesRegex(ValueError, 'were removed; use HitScanAll'):
+                with self.assertRaisesRegex(ValueError, 'BP_KICK_SOLVER=DiscreteScan'):
                     self.prepare(STAGES='breakpoint', **controls)
-                with patch.dict(os.environ, controls, clear=True):
-                    with self.assertRaisesRegex(ValueError, 'were removed; use HitScanAll'):
-                        runpy.run_path(str(self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'))
+                with patch.dict(os.environ, controls, clear=True), self.assertRaisesRegex(ValueError, 'BP_KICK_SOLVER=DiscreteScan'):
+                    runpy.run_path(str(self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'))
         self.assertFalse((self.repo/'outputs/runcards').exists())
 
-    def test_scan_only_controls_are_frozen_without_retired_threshold(self):
-        self.prepare(STAGES='breakpoint', BP_INTERVAL_SELECTION_MODE='HitScanAll',
-                     BP_TRUTH_OVERRIDE='0', BP_FSR_LOSS='0')
+    def test_frozen_scan_manifest_is_rejected_before_submission_run_or_verification(self):
+        self.prepare(STAGES='breakpoint')
         job = self.manifest()
-        self.assertEqual(job['controls']['BP_INTERVAL_SELECTION_MODE'], 'HitScanAll')
-        self.assertNotIn('BP_HIT_SCAN_MIN_NLL_GAIN', job['controls'])
-        card = Path(job['cards']['breakpoint']).read_text()
-        self.assertNotIn('fit.HitScanMinNllGain', card)
-
-    def test_scan_only_verification_requires_all_setup_schema(self):
-        tree=MagicMock(); tree.GetEntries.return_value=2
-        tree.GetBranch.side_effect=lambda name: None if name=='location_scan_setup' else object()
-        file=MagicMock(); file.Get.return_value=tree
-        file.IsZombie.return_value=False; file.TestBit.return_value=False
-        root=types.SimpleNamespace(TFile=types.SimpleNamespace(Open=lambda path:file,kRecovered=1))
-        with patch.dict('sys.modules',ROOT=root):
-            with self.assertRaisesRegex(RuntimeError,'Missing scan-only branch: location_scan_setup'):
-                batch.verify(Path('fixture.root'),'breakpoint',hit_scan='HitScanAll')
-
-    def test_scan_only_verification_requires_full_ip_state(self):
-        for missing in ('location_scan_ip_parameters','location_scan_ip_covariance',
-                        'location_scan_ip_reference_point','location_scan_ip_time','location_scan_ip_location'):
-            with self.subTest(missing=missing):
-                tree=MagicMock(); tree.GetEntries.return_value=2
-                tree.GetBranch.side_effect=lambda name: None if name==missing else object()
-                file=MagicMock(); file.Get.return_value=tree
-                file.IsZombie.return_value=False; file.TestBit.return_value=False
-                root=types.SimpleNamespace(TFile=types.SimpleNamespace(Open=lambda path:file,kRecovered=1))
-                with patch.dict('sys.modules',ROOT=root):
-                    with self.assertRaisesRegex(RuntimeError,'Missing scan-only branch: '+missing):
-                        batch.verify(Path('fixture.root'),'breakpoint',hit_scan='HitScanAll')
-
-    def test_scan_only_reads_truth_associations_without_loss_override(self):
-        import ast
-        text=(self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py').read_text()
-        block=next(n for n in ast.parse(text).body if isinstance(n,ast.If)
-                   and ast.unparse(n.test).startswith("fit.IntervalSelectionMode in ('Truth', 'HitScanAll')"))
-        reader=types.SimpleNamespace(collections=[])
-        fit=types.SimpleNamespace(IntervalSelectionMode='HitScanAll',TruthOverride=False)
-        exec(compile(ast.Module(body=[block],type_ignores=[]),'<truth-inputs>','exec'),
-             {'fit':fit,'reader':reader})
-        self.assertIn('VXDTrackerHitAssociation',reader.collections)
-        self.assertIn('TPCTrackerHitAss',reader.collections)
+        manifest = Path(job['cards']['breakpoint']).parent/'job.json'
+        for old_controls in ({'BP_INTERVAL_SELECTION_MODE': 'HitScanAll'}, {'BP_LOCATION_SCAN_SETUPS': '110'}):
+            with self.subTest(old_controls=old_controls):
+                stale_job = dict(job, controls=dict(job['controls'], **old_controls))
+                manifest.write_text(json.dumps(stale_job))
+                with patch.dict(os.environ, self.env, clear=True), self.assertRaisesRegex(ValueError, 'DiscreteScan'):
+                    batch.submit_prepared('outputs')
+                with self.assertRaisesRegex(ValueError, 'DiscreteScan'):
+                    batch.run(manifest)
+                with self.assertRaisesRegex(ValueError, 'DiscreteScan'):
+                    batch.verify_job_output(stale_job, 'breakpoint')
+                self.assertFalse((manifest.parent/'started.json').exists())
 
     def test_higgs_scan_launcher_prepares_all_rec_events_and_submits_only_on_request(self):
         import subprocess
@@ -426,7 +385,6 @@ class BatchTest(unittest.TestCase):
         for controls in ({'BP_KICK_SOLVER': 'unknown'},
                          {'BP_KICK_SOLVER': 'ThreeFamilies', 'BP_INTERVAL_SELECTION_MODE': 'Manual'},
                          {'BP_KICK_SOLVER': 'ContinuousSimplex', 'BP_INTERVALS': '3'},
-                         {'BP_KICK_SOLVER': 'Iterated7D', 'BP_INTERVAL_SELECTION_MODE': 'HitScanAll'},
                          {'BP_LOSS_STATE_MODE': 'Persistent6D'}):
             with self.subTest(controls=controls), self.assertRaises(ValueError):
                 self.prepare(**controls)
@@ -434,8 +392,7 @@ class BatchTest(unittest.TestCase):
     def test_implicit_solver_for_production_and_location_diagnostics(self):
         for name, options, expected in (
                 ('standard', {}, 'ThreeFamilies'),
-                ('manual', {'BP_INTERVAL_SELECTION_MODE': 'Manual', 'BP_INTERVALS': '3'}, 'FixedSite'),
-                ('scan_only', {'BP_INTERVAL_SELECTION_MODE': 'HitScanAll', 'BP_FSR_LOSS': '0'}, 'FixedSite')):
+                ('manual', {'BP_INTERVAL_SELECTION_MODE': 'Manual', 'BP_INTERVALS': '3'}, 'FixedSite')):
             self.prepare(OUTPUT_TUPLEPATH=name, **options)
             job = self.manifest(name)
             self.assertEqual(job['controls']['BP_KICK_SOLVER'], expected)

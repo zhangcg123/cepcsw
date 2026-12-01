@@ -144,6 +144,17 @@ def create(path, text):
     with path.open('x') as stream: stream.write(text)
 
 
+def interval_selection(controls):
+    if controls.get('BP_LOCATION_SCAN_SETUPS', '').strip():
+        raise ValueError('BP_LOCATION_SCAN_SETUPS was removed; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites')
+    if 'BP_HIT_SCAN_MIN_NLL_GAIN' in controls:
+        raise ValueError('BP_HIT_SCAN_MIN_NLL_GAIN was removed; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites')
+    mode = controls.get('BP_INTERVAL_SELECTION_MODE', 'Truth')
+    if mode not in ('Truth', 'Manual'):
+        raise ValueError('BP_INTERVAL_SELECTION_MODE accepts Truth or Manual; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites')
+    return mode
+
+
 def prepare():
     repo = Path(os.environ['CEPCSW_BREAKPOINT_DIR']).resolve()
     source = directory(repo, os.environ['INPUT_TUPLEPATH'])
@@ -178,8 +189,6 @@ def prepare():
     for retired in ('BP_SIGMA_LOG_LOSS', 'BP_DIFFUSE_AUGMENTED_RTS'):
         if retired in os.environ:
             raise ValueError(retired + ' was removed from the single-kick model')
-    if os.environ.get('BP_LOCATION_SCAN_SETUPS', '').strip():
-        raise ValueError('BP_LOCATION_SCAN_SETUPS was removed; use BP_INTERVAL_SELECTION_MODE=HitScanAll for the scan diagnostic')
     if 'BP_LOSS_PRIOR_MODE' in os.environ:
         raise ValueError('BP_LOSS_PRIOR_MODE/LossPriorMode was removed; material fits condition on physical kick parameters')
     if os.environ.get('BP_LOSS_STATE_MODE', 'SingleKick7D') != 'SingleKick7D':
@@ -198,8 +207,6 @@ def prepare():
             raise ValueError(retired + ' was removed; use BP_BEAM_SPOT_CONSTRAINT')
     if 'BP_RESOLVED_ECAL_ENERGY_MODE' in os.environ:
         raise ValueError('BP_RESOLVED_ECAL_ENERGY_MODE was removed; use BP_CHARGED_ECAL_ENERGY_MODE')
-    if os.environ.get('BP_INTERVAL_SELECTION_MODE') == 'HitScan' or 'BP_HIT_SCAN_MIN_NLL_GAIN' in os.environ:
-        raise ValueError('HitScan and BP_HIT_SCAN_MIN_NLL_GAIN were removed; use HitScanAll')
     # Freeze fit environment and card content now, not when a queued job starts.
     controls = {key: os.environ[key] for key in BP_CONTROLS if key in os.environ}
     controls['BP_FSR_LOSS'] = str(int(fsr_loss_enabled(os.environ)))
@@ -207,16 +214,15 @@ def prepare():
                        ('BP_FREE_LOSS_FIT','1'), ('BP_BEAM_SPOT_CONSTRAINT','1'),
                        ('BP_CHARGED_ECAL_MEASUREMENT','1'), ('BP_NEUTRAL_ECAL_MEASUREMENT','0')):
         controls.setdefault(key, value)
-    diagnostic_locations = (controls.get('BP_INTERVAL_SELECTION_MODE', 'Truth') != 'Truth'
-                            or controls.get('BP_INTERVALS'))
+    interval_mode = interval_selection(os.environ)
+    diagnostic_locations = interval_mode != 'Truth' or controls.get('BP_INTERVALS')
     controls.setdefault('BP_KICK_SOLVER', 'FixedSite' if diagnostic_locations else 'ThreeFamilies')
     if controls['BP_KICK_SOLVER'] not in ('ThreeFamilies', 'FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
         raise ValueError('Invalid BP_KICK_SOLVER')
     if controls['BP_KICK_SOLVER'] == 'ThreeFamilies' and diagnostic_locations:
         raise ValueError('ThreeFamilies requires Truth interval selection and an empty BP_INTERVALS')
-    if controls['BP_KICK_SOLVER'] != 'FixedSite' and (controls.get('BP_INTERVALS') or
-            controls.get('BP_INTERVAL_SELECTION_MODE') == 'HitScanAll'):
-        raise ValueError('BP_INTERVALS and HitScanAll require FixedSite')
+    if controls['BP_KICK_SOLVER'] != 'FixedSite' and controls.get('BP_INTERVALS'):
+        raise ValueError('BP_INTERVALS requires FixedSite')
     controls.setdefault('BP_ECAL_CONSTRAINT_INPUT', 'PreReclustering')
     controls.setdefault('BP_CHARGED_ECAL_ENERGY_MODE', 'ElectronPhoton')
     controls.setdefault('BP_NEUTRAL_THETA_MRAD', '25')
@@ -241,17 +247,12 @@ def prepare():
         raise ValueError('BP_INCLUDE_HCAL requires PreReclustering')
     if controls['BP_RUN_BOTH_CALO'] == '1' and controls['BP_INCLUDE_HCAL'] != '1':
         raise ValueError('BP_RUN_BOTH_CALO requires BP_INCLUDE_HCAL=1')
-    if controls['BP_RUN_BOTH_CALO'] == '1' and controls.get('BP_INTERVAL_SELECTION_MODE') == 'HitScanAll':
-        raise ValueError('BP_RUN_BOTH_CALO is incompatible with HitScanAll')
     hcal = [float(controls[k]) for k in ('BP_HCAL_SCALE', 'BP_HCAL_STOCHASTIC', 'BP_HCAL_CONSTANT')]
     if any(not math.isfinite(v) for v in hcal) or hcal[0] <= 0 or min(hcal[1:]) < 0 or sum(hcal[1:]) <= 0:
         raise ValueError('Invalid HCAL calibration/resolution')
     charged_mode = controls['BP_CHARGED_ECAL_ENERGY_MODE']
     if charged_mode not in ('ElectronOnly', 'ElectronPhoton'):
         raise ValueError('BP_CHARGED_ECAL_ENERGY_MODE must be ElectronOnly or ElectronPhoton')
-    if (controls.get('BP_INTERVAL_SELECTION_MODE', 'Truth') == 'HitScanAll' and
-            controls['BP_FSR_LOSS'] == '1'):
-        raise ValueError('HitScanAll requires BP_FSR_LOSS=0; FSR supports Truth or Manual')
     templates = {}
     paths = {'sim': repo/'DumpGsfTrks/sim.py.bk', 'trk': repo/'DumpGsfTrks/trk.py.bk',
              'calodigi': repo/'DumpGsfTrks/calodigi.py.bk',
@@ -363,7 +364,7 @@ def prepare():
     print(f'Prepared {len(jobs)} jobs: {",".join(stages)}; output={output}', flush=True)
     print(f'Skipped {skipped} samples with missing or empty external inputs.', flush=True)
     print('Fit steering is frozen from run_breakpoint.py and explicit BP_* overrides.', flush=True)
-    print('Interval selection follows the frozen card (Truth by default; Auto not implemented).', flush=True)
+    print('Interval selection follows the frozen card (FixedSite accepts Truth (default) or Manual).', flush=True)
     print('Sample naming: ' + (sample_region + '-<seed>' if sample_region else 'legacy particle-pT-theta-seed'), flush=True)
     print('If simulation runs here, its gun energy stays in sim.py.bk and its theta range follows SAMPLE_REGION.', flush=True)
     submit_jobs([(carddir, job) for carddir, job, _ in jobs], dry)
@@ -412,6 +413,8 @@ def submit_prepared(value):
         if job.get('sample_region', '') != sample_region: continue
         if Path(job['repo']) != repo: raise ValueError('Manifest belongs to another worktree')
         if 'breakpoint_ecal_only' in job['files']: raise ValueError('Retired two-file calorimeter manifest; regenerate this campaign')
+        if 'breakpoint' in job['stages']:
+            interval_selection(job.get('controls', {}))
         if (manifest.parent/'submitted.json').exists(): raise ValueError('Job already submitted: ' + str(manifest))
         if (manifest.parent/'started.json').exists(): raise ValueError('Job already started: ' + str(manifest))
         for path in [Path(job['files'][stage]) for stage in job['stages']]:
@@ -477,7 +480,7 @@ def verify_solver_families(root_file, controls):
     print(f'Three solver families verified: {len(primary_rows)} aligned track rows', flush=True)
 
 
-def verify(path, stage, ecal_constraint_input=None, hit_scan=False,
+def verify(path, stage, ecal_constraint_input=None,
            forbidden_collections=(), family_controls=None):
     import ROOT
     file = ROOT.TFile.Open(str(path))
@@ -510,19 +513,6 @@ def verify(path, stage, ecal_constraint_input=None, hit_scan=False,
                                        '; install the PFA snapshot exporter and rerun rec')
         print(f'rec events={tree.GetEntries()}', flush=True)
     elif stage == 'breakpoint':
-        if hit_scan in ('HitScanAll', 'TruthWithLocationScan'):
-            for name in ('location_scan_status','location_scan_point','location_scan_kind',
-                         'location_scan_hit','location_scan_setup','location_scan_actual_constraint_mask',
-                         'location_scan_fit_status','location_scan_nll2','location_scan_pt',
-                         'location_scan_pt_error','location_scan_ip_parameters','location_scan_ip_covariance',
-                         'location_scan_ip_reference_point','location_scan_ip_time','location_scan_ip_location',
-                         'location_scan_resolved_ecal_sum_applied',
-                         'location_scan_truth_status','location_scan_truth_point'):
-                if not tree.GetBranch(name):
-                    raise RuntimeError(('Missing scan-only branch: ' if hit_scan=='HitScanAll'
-                                        else 'Missing location-scan branch: ')+name)
-        elif hit_scan:
-            raise ValueError('Unsupported location-scan verification mode: ' + repr(hit_scan))
         for name in ('rts_pt','backward_pt','truth_override_rts_pt','truth_override_backward_pt',
                      'truth_override_result_status', 'beam_spot_constraint_enabled',
                      'ordinary_beam_spot_applied', 'free_loss_beam_spot_applied',
@@ -561,8 +551,6 @@ def verify(path, stage, ecal_constraint_input=None, hit_scan=False,
         print(f'Flat rows={tree.GetEntries()}, ordinary success={good}, invalid oracle={invalid_truth}', flush=True)
         if family_controls is not None:
             verify_solver_families(file, family_controls)
-        if hit_scan=='HitScanAll':
-            print(f'Scan-only rows={tree.GetEntries("status==2")}; no online breakpoint selection',flush=True)
         # Job completion/output integrity, not per-track fit success, permits
         # cleanup. Failed ordinary/oracle rows remain tagged in the flat tuple.
     else: print(f'{stage} events={tree.GetEntries()}', flush=True)
@@ -598,12 +586,10 @@ def cleanup_intermediate(job, manifest, stage, produced_identity, cleanup_ready)
 
 
 def verify_job_output(job, stage):
-    # Frozen historical jobs can request a post-fit scan alongside ordinary tracks.
+    if stage == 'breakpoint':
+        interval_selection(job.get('controls', {}))
     ready = verify(Path(job['files'][stage]), stage,
                   job.get('controls', {}).get('BP_ECAL_CONSTRAINT_INPUT'),
-                  hit_scan='TruthWithLocationScan' if job.get('controls', {}).get('BP_LOCATION_SCAN_SETUPS')
-                  else job.get('controls', {}).get('BP_INTERVAL_SELECTION_MODE')
-                  if job.get('controls', {}).get('BP_INTERVAL_SELECTION_MODE') == 'HitScanAll' else False,
                   forbidden_collections=job.get('rec_drop_collections', ()) if stage == 'rec' else (),
                   family_controls=job['controls'] if stage == 'breakpoint' and
                   job.get('controls', {}).get('BP_KICK_SOLVER') == 'ThreeFamilies' else None)
@@ -646,6 +632,8 @@ def verify_calo_comparison(job):
 def run(manifest):
     job = json.loads(manifest.read_text())
     if 'breakpoint_ecal_only' in job['files']: raise ValueError('Retired two-file calorimeter manifest; regenerate this campaign')
+    if 'breakpoint' in job['stages']:
+        interval_selection(job.get('controls', {}))
     repo = Path(job['repo'])
     if Path.cwd().resolve() != repo: raise ValueError('Manifest belongs to a different worktree')
     # dump_breakpoint.sh sources the project's installed runtime via setup.sh.

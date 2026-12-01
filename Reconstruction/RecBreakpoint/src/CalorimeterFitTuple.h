@@ -6,7 +6,7 @@
 #include "FitPairTuple.h"
 #include "FreeLossTuple.h"
 #include "LikelihoodTuple.h"
-#include "LocationFitScan.h"
+#include "Null110Reference.h"
 #include "TTree.h"
 #include <array>
 #include <cmath>
@@ -19,7 +19,7 @@ struct CalorimeterFitTuple {
     "charged_ecal_ordinary_", "charged_ecal_free_loss_",
     "neutral_ecal_ordinary_", "neutral_ecal_free_loss_"
   };
-  LocationFitScan null110;
+  Null110Reference null110;
   FsrFamilyTuple fsrOnly110;
   double fsrOnlyEnergy=FsrFamilyTuple::missing, fsrOnlyError=FsrFamilyTuple::missing;
   int fsrOnlyResolvedSum=0, fsrOnlyDimensions=0;
@@ -31,7 +31,6 @@ struct CalorimeterFitTuple {
   std::array<int,6> status{},mask{},requestedMask{};
   std::array<std::string,6> error;
 
-  // The independent no-kick reference is a singleton in the scan engine.
   // Publish one scalar per track for likelihood comparisons.
   double nullScore = FsrFamilyTuple::missing;
   int nullMask = 0;
@@ -57,7 +56,7 @@ struct CalorimeterFitTuple {
   void book(TTree& tree, const std::string& prefix, bool fsrEnabled, bool primary, bool fullDiagnostics = true) {
     if (fullDiagnostics) {
       const auto name = prefix+"bp110_no_ebrem_no_fsr_";
-      null110.book(tree,name,true);
+      null110.book(tree,name);
       tree.Branch((name+"minus2_log_likelihood").c_str(),&nullScore);
       tree.Branch((name+"constraint_mask").c_str(),&nullMask);
       tree.Branch((name+"score_valid").c_str(),&nullScoreValid);

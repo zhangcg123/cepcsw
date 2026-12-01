@@ -1,7 +1,9 @@
 #ifndef RECBREAKPOINT_MATERIALKICKPATH_H
 #define RECBREAKPOINT_MATERIALKICKPATH_H
 
-#include "LocationFitScan.h"
+#include "MaterialSites.h"
+#include <algorithm>
+#include <cmath>
 #include "UTIL/BitField64.h"
 #include "UTIL/ILDConf.h"
 #include "edm4hep/TrackerHit.h"
@@ -27,8 +29,7 @@ public:
       systems.push_back(id["subdet"]);
       layers.push_back(id["layer"]);
     }
-    m_sites = locationScanPoints(systems, layers);
-    m_sites.erase(m_sites.begin()); // The first scan entry is the independent null hypothesis.
+    m_sites = materialSites(systems, layers);
   }
 
   const std::vector<int>& sites() const { return m_sites; }
