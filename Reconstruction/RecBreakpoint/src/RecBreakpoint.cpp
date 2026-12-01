@@ -125,11 +125,17 @@ StatusCode RecBreakpoint::initialize() {
   m_seedSelectionName = m_seedHitSelection.value();
   m_lossStateModeName = m_lossStateMode.value();
   m_kickSolverName = m_kickSolver.value();
-  if (m_kickSolverName != "FixedSite" && !m_intervals.value().empty()) {
-    error() << "BreakpointIntervals require KickSolver=FixedSite" << endmsg;
+  m_intervalSelectionName = m_intervalSelection.value();
+  if (m_kickSolverName == "FixedSite") {
+    if (m_intervalSelectionName.empty()) m_intervalSelectionName = "Truth";
+    if (m_intervalSelectionName != "Truth" && m_intervalSelectionName != "Manual") {
+      error() << "FixedSite IntervalSelectionMode must be Truth or Manual" << endmsg;
+      return StatusCode::FAILURE;
+    }
+  } else if (!m_intervalSelectionName.empty() || !m_intervals.value().empty()) {
+    error() << "IntervalSelectionMode and BreakpointIntervals require KickSolver=FixedSite" << endmsg;
     return StatusCode::FAILURE;
   }
-  m_intervalSelectionName = m_intervalSelection.value();
   m_recordEcalConstraintInput = m_ecalConstraintInput.value();
   if (m_recordEcalConstraintInput != "PreReclustering" && m_recordEcalConstraintInput != "FinalPFO") {
     error() << "EcalConstraintInput must be PreReclustering or FinalPFO" << endmsg;
@@ -162,15 +168,6 @@ StatusCode RecBreakpoint::initialize() {
       (m_recordChargedEcalEnergyMode == "ElectronPhoton" && m_eloss))) {
     error() << "ChargedEcalInputClusters must be nonempty; ElectronPhoton requires"
             << " ElossOn=False" << endmsg;
-    return StatusCode::FAILURE;
-  }
-  if (m_intervalSelectionName == "Auto") {
-    error() << "IntervalSelectionMode=Auto is reserved: the reconstruction-based interval finder is not implemented."
-            << " Use Truth for this diagnostic or Manual for a fixed list." << endmsg;
-    return StatusCode::FAILURE;
-  }
-  if (m_intervalSelectionName != "Truth" && m_intervalSelectionName != "Manual") {
-    error() << "IntervalSelectionMode must be Truth or Manual" << endmsg;
     return StatusCode::FAILURE;
   }
   if (m_runBothCalo && !m_includeHcal) {

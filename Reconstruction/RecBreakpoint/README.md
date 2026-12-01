@@ -7,7 +7,7 @@ on the same physical pair. The maintained run publishes truth-interval
 FixedSite, continuous SIMPLEX, and iterated 7D results for each selected
 electron in one file, with shared H₀ and Hꜰ references. See
 [the single-kick model, solver steering and tuple fields](docs/single-kick-7d.md)
-for the FixedSite interval controls and the reconstructed-location solvers. The Gaussian material-loss width and the diffuse
+for solver steering. Set `BP_KICK_SOLVER` explicitly for a standalone run or generic batch preparation. The Gaussian material-loss width and the diffuse
 fit were removed from this branch. Descriptions of Persistent6D, prior-center
 optimization and diffuse outputs below apply to archived software and files.
 Regenerate frozen run cards that assign the removed Gaudi properties before
@@ -101,7 +101,7 @@ mode flags and complete event coverage before
 completion. Retired two-file manifests are rejected before submission/start;
 regenerate the unsubmitted campaign rather than editing frozen cards.
 
-For REC-only production use `SAMPLE_REGION=higgs STAGES=breakpoint` with
+For REC-only production use `SAMPLE_REGION=higgs STAGES=breakpoint BP_KICK_SOLVER=ThreeFamilies` with
 `subbreakpointjobs.sh`. `WALLTIME_FLAVOUR=mid` is frozen in each manifest and
 submitted with `hep_sub -wt mid`; `default` leaves scheduler selection unchanged.
 Truth-assisted locations, H0/HF, floating FSR, neutral-delay handling and the
@@ -115,7 +115,7 @@ cmake --build build.105.0.0.x86_64-el9-gcc11-opt --target RecBreakpoint -j4
 cmake -P build.105.0.0.x86_64-el9-gcc11-opt/Reconstruction/RecBreakpoint/cmake_install.cmake
 BP_INPUT=/absolute/path/to/tracker.root \
 BP_OUTPUT=/absolute/path/to/new_breakpoint_flat.root \
-BP_INTERVAL_SELECTION_MODE=Truth BP_EVENTS=18 BP_SELECTED=11,16,17 BP_VERBOSE=1 \
+BP_KICK_SOLVER=ThreeFamilies BP_EVENTS=18 BP_SELECTED=11,16,17 BP_VERBOSE=1 \
 build.105.0.0.x86_64-el9-gcc11-opt/run \
   gaudirun.py Reconstruction/RecBreakpoint/options/run_breakpoint.py
 ```
@@ -500,9 +500,8 @@ from reconstructed measurements.
 
 | IntervalSelectionMode | Behavior |
 |---|---|
-| Truth (compiled/card default) | Select the eligible layer-owned breakpoint with the largest summed Geant4 eBrem momentum loss; ties choose innermost |
+| Truth (FixedSite default) | Select the eligible layer-owned breakpoint with the largest summed Geant4 eBrem momentum loss; ties choose innermost |
 | Manual | Use BreakpointIntervals exactly; [] is the no-breakpoint reference |
-| Auto | Reserved reconstruction-based finder; initialization fails explicitly until implemented |
 
 ### Independent no-kick BP110 reference
 
@@ -1437,8 +1436,8 @@ PodioOutput lines remain in the dedicated card for optional serialization.
 
 Use the root scripts `subbreakpointjobs.sh` and `dump_breakpoint.sh`.
 This workflow is independent of GSF and does not run its fitter.
-The standalone card and batch helpers use the grouped solver workflow with free
-loss, beam and charged ECAL enabled. The separate BP111 neutral observation is
+For a grouped run set `BP_KICK_SOLVER=ThreeFamilies`. The dedicated Higgs launchers
+set this in their campaign recipes. Free loss, beam and charged ECAL are enabled. The separate BP111 neutral observation is
 off. Enable `BP_NEUTRAL_ECAL_MEASUREMENT=1` to request it. Set
 `BP_KICK_SOLVER=DiscreteScan` to publish the best reconstructed discrete site. The batch helper freezes
 the effective steering along with the complete card at preparation.
@@ -1447,8 +1446,8 @@ explicitly assigned in the maintained card; a source/card audit test checks cove
 Prepared cards containing the retired likelihood-audit property must be
 regenerated before use with the updated plugin; do not edit checksummed cards.
 For FixedSite, the default Truth selection chooses the location from embedded
-Geant4 provenance. The Auto spelling is reserved. Manual
-uses one configured list for every track; an empty Manual list is the baseline.
+Geant4 provenance. Manual uses the supplied hit index for every selected track.
+An empty Manual list gives a fresh no-material refit.
 
 The current submission helper defaults to `STAGES=breakpoint`, reading existing
 REC files in `sim_large_barrel_20261026` and writing new flat tuples under
@@ -1456,7 +1455,7 @@ REC files in `sim_large_barrel_20261026` and writing new flat tuples under
 `BP_EXPERIMENTAL_DELAYED_NEUTRAL=1`, which is inert unless the separate-neutral
 stage is explicitly enabled. Default110 still collects neutrals passively for
 ElectronPhoton's resolved sum. Earlier flat tuples and REC inputs are retained.
-Run `./subbreakpointjobs.sh` to prepare and submit this campaign, or override
+Run `BP_KICK_SOLVER=ThreeFamilies ./subbreakpointjobs.sh` to prepare and submit this campaign, or override
 `DRY_RUN=1` and a separate output path to prepare without submitting.
 For a new full simulation campaign explicitly set
 `STAGES=sim,trk,calodigi,rec,breakpoint` and a fresh output directory.
@@ -1478,7 +1477,7 @@ OUTPUT_TUPLEPATH. Existing outputs/cards are never overwritten.
 Prepare a new full-chain campaign without submitting:
 
 ```bash
-DRY_RUN=1 STAGES=sim,trk,calodigi,rec,breakpoint \
+BP_KICK_SOLVER=ThreeFamilies DRY_RUN=1 STAGES=sim,trk,calodigi,rec,breakpoint \
 OUTPUT_TUPLEPATH=breakpoint_barrel_full_20261018 \
 ./subbreakpointjobs.sh
 ```
@@ -1487,7 +1486,7 @@ For partial chains, explicitly set STAGES. For example, prepare from existing
 simulation files without submitting:
 
 ```bash
-DRY_RUN=1 NEVT=200 SEED_FIRST=1 SEED_LAST=2 \
+BP_KICK_SOLVER=ThreeFamilies DRY_RUN=1 NEVT=200 SEED_FIRST=1 SEED_LAST=2 \
 SAMPLE_REGION=barrel INPUT_TUPLEPATH=sim_large_barrel_20261001 \
 OUTPUT_TUPLEPATH=breakpoint_barrel STAGES=trk,calodigi,rec,breakpoint \
 ./subbreakpointjobs.sh
@@ -1579,7 +1578,7 @@ To regenerate the current barrel flat tuples with newly added passive photon
 fields, keep the existing REC files and use a **new** output directory:
 
 ```bash
-STAGES=breakpoint INPUT_TUPLEPATH=sim_large_barrel_20261001 \
+BP_KICK_SOLVER=ThreeFamilies STAGES=breakpoint INPUT_TUPLEPATH=sim_large_barrel_20261001 \
 OUTPUT_TUPLEPATH=breakpoint_barrel_photonlast_20261003 \
 SAMPLE_REGION=barrel NEVT=200 SEED_FIRST=1 SEED_LAST=100 \
 ./subbreakpointjobs.sh
@@ -1598,7 +1597,8 @@ cards with:
 When STAGES includes sim, SAMPLE_REGION also sets its gun
 theta range (endcap 10--40 degrees, barrel 40--85 degrees); gun energy remains
 configured in `DumpGsfTrks/sim.py.bk`. Examples of optional fit
-overrides: `BP_INTERVAL_SELECTION_MODE=Truth BP_TRUTH_OVERRIDE=1`, or
+overrides for `BP_KICK_SOLVER=FixedSite` include
+`BP_INTERVAL_SELECTION_MODE=Truth BP_TRUTH_OVERRIDE=1` or
 `BP_INTERVAL_SELECTION_MODE=Manual BP_INTERVALS=5 BP_BACKWARD_SEED_SCALE=100`.
 Interval5 here is only an example, NOT a recommended automatic truth interval.
 All BP_* values supported by the dedicated card except its job I/O/event-count

@@ -31,15 +31,6 @@ if "BP_LOSS_PRIOR_MODE" in os.environ:
     raise ValueError("BP_LOSS_PRIOR_MODE/LossPriorMode was removed; material fits condition on physical kick parameters")
 if os.environ.get("BP_LOSS_STATE_MODE", "SingleKick7D") != "SingleKick7D":
     raise ValueError("BP_LOSS_STATE_MODE only accepts SingleKick7D; LocalMarginal was removed and Persistent6D is retired")
-interval_mode = os.environ.get("BP_INTERVAL_SELECTION_MODE", "Truth")
-if interval_mode not in ("Truth", "Manual"):
-    raise ValueError("BP_INTERVAL_SELECTION_MODE accepts Truth or Manual; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites")
-_diagnostic_locations = interval_mode != "Truth" or os.environ.get("BP_INTERVALS")
-solver_mode = os.environ.get("BP_KICK_SOLVER", "FixedSite" if _diagnostic_locations else "ThreeFamilies")
-if solver_mode not in ("ThreeFamilies", "FixedSite", "DiscreteScan", "ContinuousSimplex", "Iterated7D"):
-    raise ValueError("Invalid BP_KICK_SOLVER")
-if solver_mode == "ThreeFamilies" and _diagnostic_locations:
-    raise ValueError("ThreeFamilies requires Truth interval selection and an empty BP_INTERVALS")
 for _retired in ("BP_ABSOLUTE_NEUTRAL_RTS", "BP_ABSOLUTE_NEUTRAL_DIFFUSE_REFERENCE",
                  "BP_ABSOLUTE_NEUTRAL_REFERENCE_SOURCE", "BP_ECAL_LOSS_REFERENCE_MODE",
                  "BP_FREE_LOSS_ECAL"):
@@ -48,6 +39,31 @@ for _retired in ("BP_ABSOLUTE_NEUTRAL_RTS", "BP_ABSOLUTE_NEUTRAL_DIFFUSE_REFEREN
 
 if "BP_HIT_SCAN_MIN_NLL_GAIN" in os.environ:
     raise ValueError("BP_HIT_SCAN_MIN_NLL_GAIN was removed; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites")
+
+solver_mode = os.environ.get("BP_KICK_SOLVER", "")
+interval_mode = os.environ.get("BP_INTERVAL_SELECTION_MODE")
+if interval_mode is not None and interval_mode not in ("Truth", "Manual"):
+    raise ValueError("BP_INTERVAL_SELECTION_MODE accepts Truth or Manual; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites")
+if not solver_mode.strip():
+    raise ValueError("BP_KICK_SOLVER is required; select ThreeFamilies, FixedSite, DiscreteScan, ContinuousSimplex or Iterated7D")
+if solver_mode not in ("ThreeFamilies", "FixedSite", "DiscreteScan", "ContinuousSimplex", "Iterated7D"):
+    raise ValueError("Invalid BP_KICK_SOLVER: " + solver_mode)
+if solver_mode in ("FixedSite", "ThreeFamilies") and interval_mode is None:
+    interval_mode = "Truth"
+if solver_mode == "ThreeFamilies" and interval_mode != "Truth":
+    raise ValueError("ThreeFamilies requires Truth interval selection")
+if solver_mode not in ("FixedSite", "ThreeFamilies") and interval_mode is not None:
+    raise ValueError("BP_INTERVAL_SELECTION_MODE supplies a FixedSite location; leave it unset for " + solver_mode)
+
+# A manual index places the kick after that zero-based hit. Empty gives the no-kick control.
+try:
+    breakpoint_intervals = [int(v) for v in os.environ.get("BP_INTERVALS", "").split(",") if v.strip()]
+    if len(breakpoint_intervals) > 1 or any(i < 0 for i in breakpoint_intervals):
+        raise ValueError
+except ValueError as error:
+    raise ValueError("BP_INTERVALS accepts one nonnegative hit index or an empty value") from error
+if breakpoint_intervals and (solver_mode != "FixedSite" or interval_mode != "Manual"):
+    raise ValueError("BP_INTERVALS requires FixedSite and BP_INTERVAL_SELECTION_MODE=Manual")
 
 from Gaudi.Configuration import INFO
 from GaudiKernel.DataHandle import DataHandle
@@ -62,12 +78,6 @@ input_file = os.environ.get("BP_INPUT", "rec.root")
 output_file = os.environ.get("BP_OUTPUT", "breakpoint_flat.root")
 event_count = int(os.environ.get("BP_EVENTS", "10"))
 selected_events = [int(v) for v in os.environ.get("BP_SELECTED", "").split(",") if v]
-
-# Zero-based ordered-hit intervals: 5 means a loss AT hit[5], before outward
-# propagation to hit[6]; inward propagation reaches hit[5] before inverse loss.
-# Used only with IntervalSelectionMode=Manual. Empty then means the 5D reference.
-# The single-kick material model accepts at most one interval.
-breakpoint_intervals = [int(v) for v in os.environ.get("BP_INTERVALS", "").split(",") if v]
 
 dsvc = k4DataSvc("EventDataSvc", input=input_file)
 geometry = DetGeomSvc("GeomSvc")
@@ -138,7 +148,7 @@ fit.BreakpointIntervals = breakpoint_intervals
 # keep BreakpointIntervals empty here, since the list is built for each track.
 # Manual: use only BreakpointIntervals above, even if actual eBrem occurs elsewhere.
 # Selection provides locations, not truth loss amounts, to the ordinary fit.
-fit.IntervalSelectionMode = interval_mode
+fit.IntervalSelectionMode = interval_mode or ""
 # FixedSite uses the Truth/Manual location. Other solvers locate the material
 # kick from reconstructed hits and fit its physical log momentum loss.
 fit.KickSolver = "FixedSite" if solver_mode == "ThreeFamilies" else solver_mode
@@ -343,7 +353,7 @@ if solver_mode == "ThreeFamilies":
     writers = [name for name, default in fit.getDefaultProperties().items()
                if isinstance(default, DataHandle) and default.mode() == "W"]
     for solver in ("ContinuousSimplex", "Iterated7D"):
-        companion = fit.clone("RecBreakpoint" + solver, KickSolver=solver,
+        companion = fit.clone("RecBreakpoint" + solver, KickSolver=solver, IntervalSelectionMode="",
                               SolverResultTree="breakpoint_" + solver,
                               TruthOverride=False, TruthOverrideBackwardFilter=False)
         for name in writers:

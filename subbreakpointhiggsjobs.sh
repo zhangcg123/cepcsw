@@ -6,6 +6,7 @@ export STDHEP_INPUT_PATTERN=${STDHEP_INPUT_PATTERN:-$eehx_stdhep_pattern}
 export SAMPLE_REGION=higgs PARTICLES=e-
 export NEVT=${NEVT:-200} SEED_FIRST=${SEED_FIRST:-1} SEED_LAST=${SEED_LAST:-500}
 export STAGES=sim,trk,calodigi,rec,breakpoint
+export BP_KICK_SOLVER=${BP_KICK_SOLVER-ThreeFamilies}
 export SUBMIT_GROUP=${SUBMIT_GROUP:-cms}
 export OUTPUT_TUPLEPATH=${OUTPUT_TUPLEPATH:-higgs_eeHX_full_20261105}
 # Preserve the full reconstructed event; refit/scan only the production pair.

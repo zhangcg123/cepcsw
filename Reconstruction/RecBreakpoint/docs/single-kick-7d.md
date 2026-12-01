@@ -45,6 +45,25 @@ subtract the Hβꜰ score from the Hβ score for the same solver. A small
 positive difference can arise from fitting a fluctuation with the extra
 nonnegative energy. The difference needs calibration to classify tracks.
 
+The digits in 110 refer to beam, charged ECAL and the separate neutral
+observation, respectively. `BP_FSR_LOSS` is a separate hypothesis switch.
+
+| Beam spot | Charged ECAL | FSR loss | Eligible named BP110 scores |
+| --- | --- | --- | --- |
+| On | On | On | H₀, Hꜰ, Hβ and Hβꜰ |
+| On | On | Off | H₀ and Hβ |
+| Off | On | Either | None. The ordinary charged stage can still fit tracker + ECAL (010). |
+| On | Off | Either | None. The beam stage can still fit tracker + beam (100). |
+| Off | Off | Either | None. The tracker-only fit (000) remains available. |
+
+This table assumes the separate neutral observation is off. Per-track input
+availability and fit status determine which eligible scores have `score_valid=true`.
+For example, ECAL-only eeHX event 3, track 25 gave H₀, Hꜰ, Hβ and Hβꜰ
+scores of 2452.383843, 1504.320209, −104.136954 and −104.288847 at the
+truth-selected fixed site. Turning off FSR preserved the H₀ and Hβ scores.
+Turning off the beam left a finite material-fit score of −95.889535 with
+mask 2 and `score_valid=false`.
+
 ## Choosing the solver
 
 `BP_LOSS_STATE_MODE` identifies the **model**. Its only supported value on
@@ -52,6 +71,11 @@ this branch is `SingleKick7D`. In the earlier `Persistent6D` model, the site
 was fixed and the tracker carried the loss as a sixth coordinate downstream
 of the kick. The older `LocalMarginal` mode integrated the loss into the
 five-coordinate track covariance. These two modes describe archived fits.
+
+Set `BP_KICK_SOLVER` explicitly in the standalone card environment or when
+preparing breakpoint jobs with the generic batch helper. The two named Higgs
+launchers declare `ThreeFamilies` in their campaign recipes. Jobs containing
+only upstream stages can omit the solver.
 
 The maintained electron run uses `BP_KICK_SOLVER=ThreeFamilies`. One event
 loop fits each selected electron with `FixedSite` at the truth interval,
@@ -81,10 +105,21 @@ when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 | `Truth` (default) | Choose the eligible interval with the largest assigned Geant4 eBrem loss for the FixedSite control. The free-loss fit estimates the amount. |
 | `Manual` | Supply one zero-based hit index through `BP_INTERVALS`. For example, `5` places the kick just after hit 5 on the way to hit 6. An empty list gives the no-kick control. |
 
-In the default grouped run, `Truth` supplies a location only for FixedSite.
-ContinuousSimplex and Iterated7D find their own sites. The standalone
-DiscreteScan solver also picks its own site and publishes the winning fit.
-The independent H₀ and Hꜰ references have no material location.
+In the grouped run, `Truth` supplies a location only for FixedSite.
+The group accepts an omitted interval mode or explicit `Truth`, with an empty
+index list. For standalone DiscreteScan, ContinuousSimplex or Iterated7D,
+leave the interval mode unset and the list empty. These solvers choose their
+own sites. An explicit index requires both `FixedSite` and `Manual`.
+H₀ and Hꜰ have no material location.
+
+```bash
+export BP_KICK_SOLVER=ThreeFamilies  # normal eeHX run
+```
+
+For a manual control, set `BP_KICK_SOLVER=FixedSite`,
+`BP_INTERVAL_SELECTION_MODE=Manual` and e.g. `BP_INTERVALS=5`.
+Regenerate frozen breakpoint cards that inferred a solver or passed a fixed
+interval mode to a reconstructed solver, including grouped companion fits.
 
 To migrate a card that used `BP_INTERVAL_SELECTION_MODE=HitScanAll`, remove
 that setting and set `BP_KICK_SOLVER=DiscreteScan` for the discrete search.

@@ -144,15 +144,31 @@ def create(path, text):
     with path.open('x') as stream: stream.write(text)
 
 
-def interval_selection(controls):
+def validate_kick_steering(controls):
     if controls.get('BP_LOCATION_SCAN_SETUPS', '').strip():
         raise ValueError('BP_LOCATION_SCAN_SETUPS was removed; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites')
     if 'BP_HIT_SCAN_MIN_NLL_GAIN' in controls:
         raise ValueError('BP_HIT_SCAN_MIN_NLL_GAIN was removed; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites')
-    mode = controls.get('BP_INTERVAL_SELECTION_MODE', 'Truth')
-    if mode not in ('Truth', 'Manual'):
+    mode = controls.get('BP_INTERVAL_SELECTION_MODE')
+    if mode is not None and mode not in ('Truth', 'Manual'):
         raise ValueError('BP_INTERVAL_SELECTION_MODE accepts Truth or Manual; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites')
-    return mode
+    solver = controls.get('BP_KICK_SOLVER', '')
+    if not solver.strip():
+        raise ValueError('BP_KICK_SOLVER is required; select ThreeFamilies, FixedSite, DiscreteScan, ContinuousSimplex or Iterated7D')
+    if solver not in ('ThreeFamilies', 'FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
+        raise ValueError('Invalid BP_KICK_SOLVER: ' + solver)
+    if solver == 'ThreeFamilies' and mode not in (None, 'Truth'):
+        raise ValueError('ThreeFamilies requires Truth interval selection')
+    if solver not in ('FixedSite', 'ThreeFamilies') and mode is not None:
+        raise ValueError('BP_INTERVAL_SELECTION_MODE supplies a FixedSite location; leave it unset for ' + solver)
+    try:
+        intervals = [int(v) for v in controls.get('BP_INTERVALS', '').split(',') if v.strip()]
+        if len(intervals) > 1 or any(i < 0 for i in intervals):
+            raise ValueError
+    except ValueError as error:
+        raise ValueError('BP_INTERVALS accepts one nonnegative hit index or an empty value') from error
+    if intervals and (solver != 'FixedSite' or mode != 'Manual'):
+        raise ValueError('BP_INTERVALS requires FixedSite and BP_INTERVAL_SELECTION_MODE=Manual')
 
 
 def prepare():
@@ -214,15 +230,8 @@ def prepare():
                        ('BP_FREE_LOSS_FIT','1'), ('BP_BEAM_SPOT_CONSTRAINT','1'),
                        ('BP_CHARGED_ECAL_MEASUREMENT','1'), ('BP_NEUTRAL_ECAL_MEASUREMENT','0')):
         controls.setdefault(key, value)
-    interval_mode = interval_selection(os.environ)
-    diagnostic_locations = interval_mode != 'Truth' or controls.get('BP_INTERVALS')
-    controls.setdefault('BP_KICK_SOLVER', 'FixedSite' if diagnostic_locations else 'ThreeFamilies')
-    if controls['BP_KICK_SOLVER'] not in ('ThreeFamilies', 'FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
-        raise ValueError('Invalid BP_KICK_SOLVER')
-    if controls['BP_KICK_SOLVER'] == 'ThreeFamilies' and diagnostic_locations:
-        raise ValueError('ThreeFamilies requires Truth interval selection and an empty BP_INTERVALS')
-    if controls['BP_KICK_SOLVER'] != 'FixedSite' and controls.get('BP_INTERVALS'):
-        raise ValueError('BP_INTERVALS requires FixedSite')
+    if 'breakpoint' in stages:
+        validate_kick_steering(os.environ)
     controls.setdefault('BP_ECAL_CONSTRAINT_INPUT', 'PreReclustering')
     controls.setdefault('BP_CHARGED_ECAL_ENERGY_MODE', 'ElectronPhoton')
     controls.setdefault('BP_NEUTRAL_THETA_MRAD', '25')
@@ -414,7 +423,7 @@ def submit_prepared(value):
         if Path(job['repo']) != repo: raise ValueError('Manifest belongs to another worktree')
         if 'breakpoint_ecal_only' in job['files']: raise ValueError('Retired two-file calorimeter manifest; regenerate this campaign')
         if 'breakpoint' in job['stages']:
-            interval_selection(job.get('controls', {}))
+            validate_kick_steering(job.get('controls', {}))
         if (manifest.parent/'submitted.json').exists(): raise ValueError('Job already submitted: ' + str(manifest))
         if (manifest.parent/'started.json').exists(): raise ValueError('Job already started: ' + str(manifest))
         for path in [Path(job['files'][stage]) for stage in job['stages']]:
@@ -587,7 +596,7 @@ def cleanup_intermediate(job, manifest, stage, produced_identity, cleanup_ready)
 
 def verify_job_output(job, stage):
     if stage == 'breakpoint':
-        interval_selection(job.get('controls', {}))
+        validate_kick_steering(job.get('controls', {}))
     ready = verify(Path(job['files'][stage]), stage,
                   job.get('controls', {}).get('BP_ECAL_CONSTRAINT_INPUT'),
                   forbidden_collections=job.get('rec_drop_collections', ()) if stage == 'rec' else (),
@@ -633,7 +642,7 @@ def run(manifest):
     job = json.loads(manifest.read_text())
     if 'breakpoint_ecal_only' in job['files']: raise ValueError('Retired two-file calorimeter manifest; regenerate this campaign')
     if 'breakpoint' in job['stages']:
-        interval_selection(job.get('controls', {}))
+        validate_kick_steering(job.get('controls', {}))
     repo = Path(job['repo'])
     if Path.cwd().resolve() != repo: raise ValueError('Manifest belongs to a different worktree')
     # dump_breakpoint.sh sources the project's installed runtime via setup.sh.

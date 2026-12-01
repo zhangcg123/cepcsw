@@ -97,7 +97,7 @@ private:
   DataHandle<edm4hep::MCRecoTrackerAssociationCollection> m_otkeAssociations{"OTKEndcapTrackerHitAssociation", Gaudi::DataHandle::Reader, this};
 
   Gaudi::Property<std::vector<int>> m_intervals{this, "BreakpointIntervals", {}};
-  Gaudi::Property<std::string> m_intervalSelection{this, "IntervalSelectionMode", "Truth"};
+  Gaudi::Property<std::string> m_intervalSelection{this, "IntervalSelectionMode", ""};
   Gaudi::Property<double> m_meanLoss{this, "MeanLogLoss", 0.0};
   Gaudi::Property<double> m_seedScale{this, "SeedScale", 1.0};
   Gaudi::Property<double> m_backwardSeedScale{this, "BackwardSeedScale", 100.0};
@@ -106,7 +106,7 @@ private:
   Gaudi::Property<bool> m_truthBackwardFilter{this, "TruthOverrideBackwardFilter", false};
   Gaudi::Property<std::string> m_seedHitSelection{this, "SeedHitSelection", "FirstMiddleLast"};
   Gaudi::Property<std::string> m_lossStateMode{this, "LossStateMode", "SingleKick7D"};
-  Gaudi::Property<std::string> m_kickSolver{this, "KickSolver", "FixedSite"};
+  Gaudi::Property<std::string> m_kickSolver{this, "KickSolver", ""};
   Gaudi::Property<bool> m_freeLossFit{this, "FreeLossFit", true};
   Gaudi::Property<bool> m_beamFsrLoss{this, "ExperimentalBeamSpotFsrLoss", true};
   Gaudi::Property<bool> m_chargedEcalMeasurement{this, "ChargedEcalMeasurement", true};

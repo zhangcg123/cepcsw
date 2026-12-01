@@ -384,19 +384,22 @@ notes, files and direct PNG URLs. Preserve this flag during gallery upkeep.
 
 ## 2. Current focus
 
-**Unified material breakpoint on local branch `breakpoint-7d` (December 1, 2026).**
+**Unified material breakpoint on local branch `breakpoint-7d` (December 2, 2026).**
 The model uses five electron helix coordinates, physical material loss
 `b=log(p_before/p_after)`, and reconstructed path location `s` in mm.
 The discrete scan, continuous SIMPLEX, and iterated joint 7D solver compare the
 same normalized likelihood conditional on actual `(s,b)`. H₀ and Hꜰ retain
 zero material loss and inactive location. `BP_FSR_LOSS` steers the floating
 FSR energy in the calorimeter observation. Hypothesis selection takes
-place in analysis using the saved per-track scores. The maintained electron card runs the
+place in analysis using the saved per-track scores. The breakpoint card and
+generic batch helper require an explicit `BP_KICK_SOLVER`. The named eeHX
+launchers request `ThreeFamilies`, which runs the
 truth-interval FixedSite control, continuous SIMPLEX and iterated 7D on
 each selected track in one event loop. The flat file contains three track
 trees sharing one set of observations and no-kick references.
-Interval selection supplies the site for FixedSite. The reconstructed solvers
-find their own sites. For a discrete location search, `BP_KICK_SOLVER=DiscreteScan`
+An explicit hit index requires `FixedSite` with `Manual`. Standalone
+reconstructed solvers require an unset interval mode and find their own
+sites. For a discrete location search, `BP_KICK_SOLVER=DiscreteScan`
 fits the material loss at each eligible reconstructed site and publishes the winner.
 The normal run uses ECAL-only. Associated HCAL and paired calorimeter
 comparisons require explicit steering.

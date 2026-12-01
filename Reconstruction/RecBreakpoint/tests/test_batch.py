@@ -103,6 +103,7 @@ class BatchTest(unittest.TestCase):
         env = dict(self.env, PATH=os.environ.get('PATH', '/usr/bin:/bin'),
                    STDHEP_INPUT_PATTERN=str(source/'eehx.{seed:04d}.stdhep'),
                    NEVT='200', SEED_FIRST='1', SEED_LAST='2')
+        del env['BP_KICK_SOLVER']
         result = batch.subprocess.run(['bash', str(launcher)], env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
         for index in (1, 2):
@@ -110,6 +111,7 @@ class BatchTest(unittest.TestCase):
             job = json.loads((carddir/'job.json').read_text())
             self.assertEqual(job['stages'], ['sim', 'trk', 'calodigi', 'rec', 'breakpoint'])
             self.assertEqual(job['nevt'], 200)
+            self.assertEqual(job['controls']['BP_KICK_SOLVER'], 'ThreeFamilies')
             self.assertEqual(job['controls']['BP_SELECT_TRUTH_PRODUCTION_ELECTRONS'], '1')
             self.assertNotIn('BP_LOCATION_SCAN_SETUPS', job['controls'])
             self.assertEqual(job['controls']['BP_NEUTRAL_THETA_MRAD'], '25')
@@ -306,6 +308,7 @@ class BatchTest(unittest.TestCase):
 
     def test_higgs_scan_launcher_prepares_all_rec_events_and_submits_only_on_request(self):
         import subprocess
+        del self.env['BP_KICK_SOLVER']
         for seed in range(1,251):
             if seed!=123:
                 (self.repo/'inputs'/f'rec-higgs-{seed}.root').write_bytes(b'planning fixture')
@@ -321,7 +324,8 @@ class BatchTest(unittest.TestCase):
         for job in jobs:
             self.assertEqual(job['nevt'],200)
             self.assertEqual(job['stages'],['breakpoint'])
-            self.assertEqual(job['controls']['BP_INTERVAL_SELECTION_MODE'],'Truth')
+            self.assertEqual(job['controls'].get('BP_INTERVAL_SELECTION_MODE', 'Truth'), 'Truth')
+            self.assertEqual(job['controls']['BP_KICK_SOLVER'],'ThreeFamilies')
             self.assertNotIn('BP_LOCATION_SCAN_SETUPS', job['controls'])
             self.assertEqual(job['controls']['BP_TRUTH_OVERRIDE'],'0')
             self.assertEqual(job['controls']['BP_NEUTRAL_ECAL_MEASUREMENT'],'0')
@@ -378,25 +382,55 @@ class BatchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'BP_ECAL_CONSTRAINT_INPUT'):
             self.prepare(OUTPUT_TUPLEPATH='invalid', BP_ECAL_CONSTRAINT_INPUT='typo')
 
-    def test_kick_solver_is_frozen_and_conflicting_locations_rejected(self):
-        for solver in ('ThreeFamilies', 'FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
-            self.prepare(OUTPUT_TUPLEPATH=solver, BP_KICK_SOLVER=solver)
-            self.assertEqual(self.manifest(solver)['controls']['BP_KICK_SOLVER'], solver)
-        for controls in ({'BP_KICK_SOLVER': 'unknown'},
-                         {'BP_KICK_SOLVER': 'ThreeFamilies', 'BP_INTERVAL_SELECTION_MODE': 'Manual'},
-                         {'BP_KICK_SOLVER': 'ContinuousSimplex', 'BP_INTERVALS': '3'},
-                         {'BP_LOSS_STATE_MODE': 'Persistent6D'}):
-            with self.subTest(controls=controls), self.assertRaises(ValueError):
-                self.prepare(**controls)
+    def test_explicit_kick_solver_and_interval_validation(self):
+        import runpy
+        del self.env['BP_KICK_SOLVER']
+        card = self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'
+        manual = {'BP_INTERVAL_SELECTION_MODE': 'Manual'}
+        truth = {'BP_INTERVAL_SELECTION_MODE': 'Truth'}
+        reco = ('DiscreteScan', 'ContinuousSimplex', 'Iterated7D')
+        invalid = [{}, manual, {'BP_KICK_SOLVER': ''}, {'BP_KICK_SOLVER': 'unknown'},
+                   dict(manual, BP_KICK_SOLVER='ThreeFamilies'),
+                   dict(truth, BP_KICK_SOLVER='FixedSite', BP_INTERVALS='0'),
+                   {'BP_KICK_SOLVER': 'FixedSite', 'BP_LOSS_STATE_MODE': 'Persistent6D'}]
+        for solver in reco:
+            invalid.extend([dict(manual, BP_KICK_SOLVER=solver), dict(truth, BP_KICK_SOLVER=solver),
+                            {'BP_KICK_SOLVER': solver, 'BP_INTERVALS': '0'}])
+        for idx in ('-1', '1,2', 'one'):
+            invalid.append(dict(manual, BP_KICK_SOLVER='FixedSite', BP_INTERVALS=idx))
+        for controls in invalid:
+            with self.subTest(controls=controls):
+                with self.assertRaises(ValueError):
+                    self.prepare(**controls)
+                with patch.dict(os.environ, controls, clear=True), self.assertRaises(ValueError):
+                    runpy.run_path(str(card))
+        self.assertFalse((self.repo/'outputs').exists())
 
-    def test_implicit_solver_for_production_and_location_diagnostics(self):
-        for name, options, expected in (
-                ('standard', {}, 'ThreeFamilies'),
-                ('manual', {'BP_INTERVAL_SELECTION_MODE': 'Manual', 'BP_INTERVALS': '3'}, 'FixedSite')):
-            self.prepare(OUTPUT_TUPLEPATH=name, **options)
-            job = self.manifest(name)
-            self.assertEqual(job['controls']['BP_KICK_SOLVER'], expected)
-            self.assertIn(f"'BP_KICK_SOLVER': '{expected}'", Path(job['cards']['breakpoint']).read_text())
+        # A prepared card contains the same pre-Gaudi validation as a direct run.
+        valid = [{'BP_KICK_SOLVER': solver} for solver in (*reco, 'ThreeFamilies', 'FixedSite')]
+        valid.extend([dict(truth, BP_KICK_SOLVER='ThreeFamilies'),
+                      dict(truth, BP_KICK_SOLVER='FixedSite'),
+                      dict(manual, BP_KICK_SOLVER='FixedSite', BP_INTERVALS=''),
+                      dict(manual, BP_KICK_SOLVER='FixedSite', BP_INTERVALS='0'),
+                      dict(manual, BP_KICK_SOLVER='FixedSite', BP_INTERVALS='+5,')])
+        for i, controls in enumerate(valid):
+            with self.subTest(controls=controls):
+                output = f'solver-{i}'
+                self.prepare(OUTPUT_TUPLEPATH=output, **controls)
+                job = self.manifest(output)
+                self.assertEqual(job['controls']['BP_KICK_SOLVER'], controls['BP_KICK_SOLVER'])
+                frozen = Path(job['cards']['breakpoint']).read_text().split('from Gaudi.Configuration import', 1)[0]
+                with patch.dict(os.environ, {}, clear=True):
+                    exec(frozen, {})
+
+    def test_no_kick_solver_needed_for_tracker_only_batch(self):
+        del self.env['BP_KICK_SOLVER']
+        result = batch.subprocess.run(['bash', str(self.repo/'subbreakpointjobs.sh')], env=self.env,
+                                      capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('BP_KICK_SOLVER', result.stdout + result.stderr)
+        self.prepare(STAGES='trk')
+        self.assertEqual(self.manifest()['stages'], ['trk'])
 
     def test_three_solver_output_checks_row_identity_and_selection(self):
         solvers = ('FixedSite', 'ContinuousSimplex', 'Iterated7D')
@@ -514,7 +548,7 @@ class BatchTest(unittest.TestCase):
             (self.repo/'inputs'/f'{stage}-barrel-12.root').write_bytes(b'planning fixture')
         self.env = dict(CEPCSW_BREAKPOINT_DIR=str(self.repo), INPUT_TUPLEPATH='inputs', OUTPUT_TUPLEPATH='outputs',
                         STAGES='trk,breakpoint', NEVT='2', SEED_FIRST='12', SEED_LAST='12', MEMORY_MB='5000',
-                        DRY_RUN='1', PARTICLES='e-', THETAS='85', TRANSVERSE_MOMENTA='2.0')
+                        BP_KICK_SOLVER='ThreeFamilies', DRY_RUN='1', PARTICLES='e-', THETAS='85', TRANSVERSE_MOMENTA='2.0')
 
     def prepare(self, **overrides):
         with patch.dict(os.environ, dict(self.env, **overrides), clear=True), contextlib.redirect_stdout(io.StringIO()):
@@ -579,7 +613,8 @@ class BatchTest(unittest.TestCase):
     def test_controls_frozen_and_originals_unchanged(self):
         source = self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'
         before = source.read_bytes()
-        self.prepare(BP_TRUTH_OVERRIDE='true', BP_INTERVAL_SELECTION_MODE='Manual', BP_INTERVALS='5', BP_BACKWARD_SEED_SCALE='100')
+        self.prepare(BP_TRUTH_OVERRIDE='true', BP_KICK_SOLVER='FixedSite', BP_INTERVAL_SELECTION_MODE='Manual',
+                     BP_INTERVALS='5', BP_BACKWARD_SEED_SCALE='100')
         job = self.manifest()
         self.assertEqual(job['controls']['BP_TRUTH_OVERRIDE'],'1')
         self.assertEqual(job['controls']['BP_INTERVALS'],'5')
