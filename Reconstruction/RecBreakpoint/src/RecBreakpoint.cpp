@@ -183,25 +183,8 @@ StatusCode RecBreakpoint::initialize() {
     error()<<"ExperimentalBeamSpotFsrLoss supports Truth or Manual locations only"<<endmsg;
     return StatusCode::FAILURE;
   }
-  if (m_runBothCalo && (!m_includeHcal || m_intervalSelectionName=="HitScanAll" ||
-      !m_locationScanSetups.value().empty())) {
-    error()<<"RunBothCalo requires IncludeHcalEnergy=True and location scans disabled"<<endmsg;
-    return StatusCode::FAILURE;
-  }
-  try {
-    m_locationScanSetups = breakpoint::checkedLocationScanSetups(m_locationScanSetups.value());
-    if (!m_locationScanSetups.value().empty()) {
-      if (m_intervalSelectionName!="Truth" || !m_freeLossFit)
-        throw std::invalid_argument("LocationScanSetups requires IntervalSelectionMode=Truth and FreeLossFit=True");
-      for (int setup : m_locationScanSetups.value()) {
-        if ((setup>=100 && !m_beamSpotConstraint) ||
-            (setup>=110 && !m_chargedEcalMeasurement) ||
-            (setup==111 && !m_neutralEcalMeasurement))
-          throw std::invalid_argument("LocationScanSetups must select enabled free-loss approaches: 100 needs beam, 110 beam+charged, 111 all three");
-      }
-    }
-  } catch (const std::exception& failure) {
-    error() << failure.what() << endmsg;
+  if (m_runBothCalo && (!m_includeHcal || m_intervalSelectionName=="HitScanAll")) {
+    error()<<"RunBothCalo requires IncludeHcalEnergy=True and is unavailable with HitScanAll"<<endmsg;
     return StatusCode::FAILURE;
   }
   if (m_intervalSelectionName != "Manual" && !m_intervals.value().empty()) {
@@ -303,9 +286,9 @@ StatusCode RecBreakpoint::initialize() {
   const auto& treeName = m_solverResultTree.value();
   if (!treeName.empty()) {
     if (m_kickSolverName == "FixedSite" || treeName != "breakpoint_" + m_kickSolverName ||
-        m_enableTruthOverride || !m_locationScanSetups.value().empty()) {
+        m_enableTruthOverride) {
       error() << "SolverResultTree requires breakpoint_<KickSolver>, a location solver,"
-              << " TruthOverride=False and empty LocationScanSetups" << endmsg;
+              << " and TruthOverride=False" << endmsg;
       return StatusCode::FAILURE;
     }
     const auto owner = flatFiles.find(path);
@@ -975,7 +958,7 @@ StatusCode RecBreakpoint::execute() {
       // This reference must survive truth-location and breakpoint-fit failures.
       try {
         calo.null110.run(fitter,hits,locationObservations(ecalOnly),freeLossControls,
-                              m_bz,std::nullopt,false,{},true);
+                         m_bz,std::nullopt,false,/*referenceOnly=*/true);
         if (m_verbose) {
           std::ostringstream dump;
           dump << std::setprecision(17) << "Null110 mode="<<(ecalOnly ? "ECAL" : "primary")<<" event=" << m_event << " track=" << m_trackIndex;
@@ -1773,25 +1756,6 @@ StatusCode RecBreakpoint::execute() {
         m_truthBackwardLoss.clear(); m_truthBackwardLossVariance.clear();
         m_truthOverrideError = exception.what();
         warning() << "Ordinary pair retained; additional truth pair failed: " << exception.what() << endmsg;
-      }
-      if (!m_locationScanSetups.value().empty()) {
-        try {
-          std::optional<int> owner;
-          if (!searchLocation) owner=settings.intervals.empty() ? -1 : settings.intervals.front();
-          else if (truthPrepared && matchTruth()) {
-            const auto* largest=largestOwnedBreakpoint();
-            owner=largest ? largest->hitIndex : -1;
-          }
-          m_locationScan.run(fitter,hits,locationObservations(),freeLossControls,m_bz,owner,
-                            m_neutralEcalMeasurement.value(),m_locationScanSetups.value());
-          if (m_verbose) info() << "Truth endpoints retained; additional location scan event=" << m_event
-              << " track=" << m_trackIndex << " points=" << m_locationScan.pointCount
-              << " entries=" << m_locationScan.setup.size() << endmsg;
-        } catch (const std::exception& failure) {
-          m_locationScan.status=-1;
-          m_locationScan.truthError=failure.what();
-          warning() << "Truth endpoints retained; optional location scan failed: " << failure.what() << endmsg;
-        }
       }
     } catch (const std::exception& exception) {
       warning() << "event=" << m_event << " track=" << m_trackIndex << ": " << exception.what() << endmsg;

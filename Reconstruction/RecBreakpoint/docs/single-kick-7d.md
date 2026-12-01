@@ -74,7 +74,7 @@ interval where the jump is applied. The production-electron truth selector,
 when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 **where to fit the loss** using the reconstructed measurements.
 
-### Fixed intervals and the optional per-site diagnostic
+### FixedSite interval selection and the standalone per-site diagnostic
 
 | `BP_INTERVAL_SELECTION_MODE` | What happens for each track |
 | --- | --- |
@@ -82,29 +82,18 @@ when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 | `Manual` | Supply one zero-based hit index through `BP_INTERVALS`. For example, `5` places the kick just after hit 5 on the way to hit 6. An empty list gives the no-kick control. |
 | `HitScanAll` | Run the per-site diagnostic alone. Requires free-loss, beam and charged ECAL on, truth override and floating FSR off. Site results are written for analysis. |
 
-`BP_LOCATION_SCAN_SETUPS` asks **which measurements to use at every trial
-site** for an additional diagnostic alongside the ordinary truth-interval
-results. Empty (default) skips it. For example, with `FixedSite`, `Truth`
-and free loss enabled, `BP_LOCATION_SCAN_SETUPS=110` tries a kick after
-each eligible silicon hit and after the first eligible TPC row-0 hit. At each
-site it fixes the location, refits the loss with tracker hits, beam spot
-and ECAL, and saves the site, fit status, fitted loss, IP track and score in
-`location_scan_*`. It also records a no-kick reference and any eligible
-truth-only control site. The normal FixedSite output keeps its truth interval.
-The separate solver `BP_KICK_SOLVER=DiscreteScan` selects a site and
-publishes the resulting material fit.
+In the default grouped run, `Truth` supplies a location only for FixedSite.
+ContinuousSimplex and Iterated7D find their own sites. The standalone
+DiscreteScan solver also picks its own site and publishes the winning fit.
+The independent H₀ and Hꜰ references have no material location.
 
-The allowed entries are `0` (tracker only), `100` (tracker and beam),
-`110` (tracker, beam and the ECAL sum in the default ElectronPhoton mode)
-and `111` (tracker, beam, charged ECAL and a separate neutral observation).
-A comma-separated list such as `100,110` requests both at each site.
-Entries must be unique and their observation switches enabled. The grouped
-`ThreeFamilies` run requires an empty list. H₀ is attempted independently.
-
-For example, in eeHX REC file 1, event 3, input track 5, selecting only
-`110` produced eleven scan entries: nine silicon sites, one TPC row-0 site,
-and the no-kick reference. Input track 25 in the same event had eight silicon
-sites and ten entries in total. The number of entries follows the track.
+For the per-site table, run `HitScanAll` separately. At each eligible silicon
+site and the first eligible TPC row-0 hit it fits the loss with setups 000, 100
+and 110, plus 111 when the separate neutral measurement is enabled. It also
+records the no-kick reference and any extra eligible truth-only site. Only
+this diagnostic fills `location_scan_*`. Ordinary runs have empty scan vectors.
+When migrating old cards, remove `BP_LOCATION_SCAN_SETUPS` and any explicit
+assignment to `fit.LocationScanSetups`.
 
 ## Reading the results
 

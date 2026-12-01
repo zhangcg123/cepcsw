@@ -31,8 +31,8 @@ class BatchTest(unittest.TestCase):
         self.assertIn("'BP_KICK_SOLVER': 'ThreeFamilies'",card)
         with self.assertRaisesRegex(ValueError,'BP_INCLUDE_HCAL'):
             self.prepare(OUTPUT_TUPLEPATH='pair_conflict',BP_RUN_BOTH_CALO='1',BP_INCLUDE_HCAL='0')
-        with self.assertRaisesRegex(ValueError,'scans disabled'):
-            self.prepare(OUTPUT_TUPLEPATH='pair_scans',BP_RUN_BOTH_CALO='1',BP_LOCATION_SCAN_SETUPS='110')
+        with self.assertRaisesRegex(ValueError,'incompatible with HitScanAll'):
+            self.prepare(OUTPUT_TUPLEPATH='pair_scans',BP_RUN_BOTH_CALO='1',BP_INTERVAL_SELECTION_MODE='HitScanAll')
         with self.assertRaisesRegex(ValueError,'WALLTIME_FLAVOUR'):
             self.prepare(OUTPUT_TUPLEPATH='pair_time',WALLTIME_FLAVOUR='invalid')
 
@@ -113,7 +113,7 @@ class BatchTest(unittest.TestCase):
             self.assertEqual(job['stages'], ['sim', 'trk', 'calodigi', 'rec', 'breakpoint'])
             self.assertEqual(job['nevt'], 200)
             self.assertEqual(job['controls']['BP_SELECT_TRUTH_PRODUCTION_ELECTRONS'], '1')
-            self.assertEqual(job['controls']['BP_LOCATION_SCAN_SETUPS'], '')
+            self.assertNotIn('BP_LOCATION_SCAN_SETUPS', job['controls'])
             self.assertEqual(job['controls']['BP_NEUTRAL_THETA_MRAD'], '25')
             self.assertEqual(job['controls']['BP_NEUTRAL_PHI_MRAD'], '200')
             self.assertIn('genalg.GenTools = ["StdHepRdr"]', (carddir/'sim.py').read_text())
@@ -139,16 +139,16 @@ class BatchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Expected a boolean'):
             self.prepare(OUTPUT_TUPLEPATH='selection_invalid', BP_SELECT_TRUTH_PRODUCTION_ELECTRONS='maybe')
 
-    def test_fit_defaults_and_disabled_scans_in_card_and_both_wrappers(self):
+    def test_fit_defaults_in_card_and_both_wrappers(self):
         import ast
         properties = {'FreeLossFit': True, 'BeamSpotConstraint': True,
                       'ExperimentalBeamSpotFsrLoss': True,
                       'ChargedEcalMeasurement': True, 'NeutralEcalMeasurement': False,
-                      'LocationScanSetups': [], 'ChargedEcalEnergyMode': 'ElectronPhoton'}
+                      'ChargedEcalEnergyMode': 'ElectronPhoton'}
         expected = {'BP_FREE_LOSS_FIT':'1', 'BP_BEAM_SPOT_CONSTRAINT':'1',
                     'BP_FSR_LOSS':'1',
                     'BP_CHARGED_ECAL_MEASUREMENT':'1', 'BP_NEUTRAL_ECAL_MEASUREMENT':'0',
-                    'BP_LOCATION_SCAN_SETUPS':'', 'BP_CHARGED_ECAL_ENERGY_MODE':'ElectronPhoton'}
+                    'BP_CHARGED_ECAL_ENERGY_MODE':'ElectronPhoton'}
         text=(REPO/'Reconstruction/RecBreakpoint/options/run_breakpoint.py').read_text()
         nodes=[]
         for node in ast.parse(text).body:
@@ -160,19 +160,15 @@ class BatchTest(unittest.TestCase):
                 nodes.append(node)
             elif isinstance(node,ast.Assign) and any(
                     isinstance(t,ast.Attribute) and isinstance(t.value,ast.Name)
-                    and t.value.id=='fit' and t.attr in properties or
-                    isinstance(t,ast.Name) and t.id=='location_scan_setups' for t in node.targets):
+                    and t.value.id=='fit' and t.attr in properties for t in node.targets):
                 nodes.append(node)
-            elif isinstance(node,ast.If) and ast.unparse(node.test)=="'LocationScanSetups' in fit.getDefaultProperties()":
-                nodes.append(node)
-        fit=types.SimpleNamespace(getDefaultProperties=lambda: {'LocationScanSetups':[110]})
+        fit=types.SimpleNamespace()
         with patch.dict(os.environ,{},clear=True):
             exec(compile(ast.Module(body=nodes,type_ignores=[]),'<default-steering>','exec'), {'fit':fit,'os':os})
         for key,value in properties.items(): self.assertEqual(getattr(fit,key),value)
         header=(REPO/'Reconstruction/RecBreakpoint/src/RecBreakpoint.h').read_text()
         for key,value in properties.items():
-            if isinstance(value,list): literal=r'\{110\}'  # Compiled default; the card overrides it to [].
-            elif isinstance(value,str): literal='"'+value+'"'
+            if isinstance(value,str): literal='"'+value+'"'
             else: literal='true' if value else 'false'
             self.assertRegex(header,r'"'+key+r'",\s*'+literal+r'\}')
         self.prepare(OUTPUT_TUPLEPATH='direct_defaults')
@@ -187,7 +183,6 @@ class BatchTest(unittest.TestCase):
             job=json.loads((self.repo/output/'runcards'/sample/'job.json').read_text())
             self.assertEqual({k:job['controls'][k] for k in expected},expected)
             off={key:'0' for key in expected}
-            off['BP_LOCATION_SCAN_SETUPS']=''
             off['BP_CHARGED_ECAL_ENERGY_MODE']='ElectronOnly'
             off_output=output+'_off'
             result=batch.subprocess.run(['bash',str(self.repo/script)],
@@ -250,28 +245,20 @@ class BatchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'HitScanAll requires BP_FSR_LOSS=0'):
             self.prepare(OUTPUT_TUPLEPATH='fsr_scan', BP_INTERVAL_SELECTION_MODE='HitScanAll')
 
-    def test_truth_endpoints_and_scan_setups_are_independently_frozen(self):
-        self.prepare(BP_INTERVAL_SELECTION_MODE='Truth', BP_FREE_LOSS_FIT='1',
-                     BP_BEAM_SPOT_CONSTRAINT='1', BP_CHARGED_ECAL_MEASUREMENT='1',
-                     BP_LOCATION_SCAN_SETUPS='110,0')
+    def test_post_fit_scan_option_is_retired(self):
+        import runpy
+        self.prepare(BP_LOCATION_SCAN_SETUPS='')
         job = self.manifest()
-        self.assertEqual(job['controls']['BP_LOCATION_SCAN_SETUPS'], '0,110')
-        self.assertEqual(job['controls']['BP_INTERVAL_SELECTION_MODE'], 'Truth')
-        self.assertEqual(job['controls']['BP_BEAM_SPOT_CONSTRAINT'], '1')
-        self.assertIn('fit.LocationScanSetups = location_scan_setups',
-                      Path(job['cards']['breakpoint']).read_text())
-        for invalid in ('110,110', '10'):
-            with self.assertRaisesRegex(ValueError, 'unique'):
-                self.prepare(OUTPUT_TUPLEPATH='bad_'+invalid.replace(',','_'), BP_LOCATION_SCAN_SETUPS=invalid)
-        with self.assertRaisesRegex(ValueError, 'requires Truth'):
-            self.prepare(OUTPUT_TUPLEPATH='bad_mode', BP_INTERVAL_SELECTION_MODE='HitScanAll', BP_LOCATION_SCAN_SETUPS='0')
-        with self.assertRaisesRegex(ValueError, 'BP_BEAM_SPOT_CONSTRAINT'):
-            self.prepare(OUTPUT_TUPLEPATH='missing_beam', BP_LOCATION_SCAN_SETUPS='100', BP_BEAM_SPOT_CONSTRAINT='0')
-        with self.assertRaisesRegex(ValueError, 'BP_NEUTRAL_ECAL_MEASUREMENT'):
-            self.prepare(OUTPUT_TUPLEPATH='missing_neutral', BP_LOCATION_SCAN_SETUPS='111',
-                         BP_BEAM_SPOT_CONSTRAINT='1', BP_CHARGED_ECAL_MEASUREMENT='1', BP_NEUTRAL_ECAL_MEASUREMENT='0')
+        self.assertNotIn('BP_LOCATION_SCAN_SETUPS', job['controls'])
+        self.assertEqual(job['controls']['BP_KICK_SOLVER'], 'ThreeFamilies')
+        self.assertNotIn('fit.LocationScanSetups', Path(job['cards']['breakpoint']).read_text())
+        retired = {'BP_LOCATION_SCAN_SETUPS': '110'}
+        with self.assertRaisesRegex(ValueError, 'BP_LOCATION_SCAN_SETUPS was removed'):
+            self.prepare(OUTPUT_TUPLEPATH='obsolete', **retired)
+        with patch.dict(os.environ, retired, clear=True), self.assertRaisesRegex(ValueError, 'BP_LOCATION_SCAN_SETUPS was removed'):
+            runpy.run_path(str(self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'))
 
-    def test_truth_scan_verification_requires_scan_schema_without_scan_only_mode(self):
+    def test_historical_truth_scan_output_requires_scan_schema(self):
         tree=MagicMock(); tree.GetEntries.return_value=2
         tree.GetBranch.side_effect=lambda name: None if name=='location_scan_setup' else object()
         file=MagicMock(); file.Get.return_value=tree
@@ -316,7 +303,7 @@ class BatchTest(unittest.TestCase):
 
     def test_scan_only_controls_are_frozen_without_retired_threshold(self):
         self.prepare(STAGES='breakpoint', BP_INTERVAL_SELECTION_MODE='HitScanAll',
-                     BP_TRUTH_OVERRIDE='0', BP_LOCATION_SCAN_SETUPS='', BP_FSR_LOSS='0')
+                     BP_TRUTH_OVERRIDE='0', BP_FSR_LOSS='0')
         job = self.manifest()
         self.assertEqual(job['controls']['BP_INTERVAL_SELECTION_MODE'], 'HitScanAll')
         self.assertNotIn('BP_HIT_SCAN_MIN_NLL_GAIN', job['controls'])
@@ -376,7 +363,7 @@ class BatchTest(unittest.TestCase):
             self.assertEqual(job['nevt'],200)
             self.assertEqual(job['stages'],['breakpoint'])
             self.assertEqual(job['controls']['BP_INTERVAL_SELECTION_MODE'],'Truth')
-            self.assertEqual(job['controls']['BP_LOCATION_SCAN_SETUPS'],'')
+            self.assertNotIn('BP_LOCATION_SCAN_SETUPS', job['controls'])
             self.assertEqual(job['controls']['BP_TRUTH_OVERRIDE'],'0')
             self.assertEqual(job['controls']['BP_NEUTRAL_ECAL_MEASUREMENT'],'0')
             self.assertEqual(job['controls']['BP_EXPERIMENTAL_DELAYED_NEUTRAL'],'1')
@@ -438,7 +425,6 @@ class BatchTest(unittest.TestCase):
             self.assertEqual(self.manifest(solver)['controls']['BP_KICK_SOLVER'], solver)
         for controls in ({'BP_KICK_SOLVER': 'unknown'},
                          {'BP_KICK_SOLVER': 'ThreeFamilies', 'BP_INTERVAL_SELECTION_MODE': 'Manual'},
-                         {'BP_KICK_SOLVER': 'ThreeFamilies', 'BP_LOCATION_SCAN_SETUPS': '110'},
                          {'BP_KICK_SOLVER': 'ContinuousSimplex', 'BP_INTERVALS': '3'},
                          {'BP_KICK_SOLVER': 'Iterated7D', 'BP_INTERVAL_SELECTION_MODE': 'HitScanAll'},
                          {'BP_LOSS_STATE_MODE': 'Persistent6D'}):
@@ -449,8 +435,7 @@ class BatchTest(unittest.TestCase):
         for name, options, expected in (
                 ('standard', {}, 'ThreeFamilies'),
                 ('manual', {'BP_INTERVAL_SELECTION_MODE': 'Manual', 'BP_INTERVALS': '3'}, 'FixedSite'),
-                ('scan_only', {'BP_INTERVAL_SELECTION_MODE': 'HitScanAll', 'BP_FSR_LOSS': '0'}, 'FixedSite'),
-                ('truth_scan', {'BP_LOCATION_SCAN_SETUPS': '110'}, 'FixedSite')):
+                ('scan_only', {'BP_INTERVAL_SELECTION_MODE': 'HitScanAll', 'BP_FSR_LOSS': '0'}, 'FixedSite')):
             self.prepare(OUTPUT_TUPLEPATH=name, **options)
             job = self.manifest(name)
             self.assertEqual(job['controls']['BP_KICK_SOLVER'], expected)
@@ -637,7 +622,7 @@ class BatchTest(unittest.TestCase):
     def test_controls_frozen_and_originals_unchanged(self):
         source = self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'
         before = source.read_bytes()
-        self.prepare(BP_TRUTH_OVERRIDE='true', BP_INTERVAL_SELECTION_MODE='Manual', BP_INTERVALS='5', BP_BACKWARD_SEED_SCALE='100', BP_LOCATION_SCAN_SETUPS='')
+        self.prepare(BP_TRUTH_OVERRIDE='true', BP_INTERVAL_SELECTION_MODE='Manual', BP_INTERVALS='5', BP_BACKWARD_SEED_SCALE='100')
         job = self.manifest()
         self.assertEqual(job['controls']['BP_TRUTH_OVERRIDE'],'1')
         self.assertEqual(job['controls']['BP_INTERVALS'],'5')
@@ -676,7 +661,7 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(fit.FreeLossMaxLogLoss, .5)
         self.assertEqual(fit.FreeLossMaxCallsPerStart, 100)
         self.assertEqual(fit.FreeLossTolerance, .002)
-        self.prepare(OUTPUT_TUPLEPATH='free_disabled', BP_FREE_LOSS_FIT='false', BP_LOCATION_SCAN_SETUPS='')
+        self.prepare(OUTPUT_TUPLEPATH='free_disabled', BP_FREE_LOSS_FIT='false')
         disabled = self.manifest('free_disabled')
         self.assertEqual(disabled['controls']['BP_FREE_LOSS_FIT'], '0')
         with patch.dict(os.environ, disabled['controls'], clear=True):
@@ -699,7 +684,7 @@ class BatchTest(unittest.TestCase):
         self.assertTrue(fit.NeutralEcalMeasurement)
         self.assertTrue(fit.ChargedEcalMeasurement)
         self.prepare(OUTPUT_TUPLEPATH='ordinary_ecal_enabled', BP_FREE_LOSS_FIT='false',
-                     BP_CHARGED_ECAL_MEASUREMENT='true', BP_NEUTRAL_ECAL_MEASUREMENT='true', BP_LOCATION_SCAN_SETUPS='')
+                     BP_CHARGED_ECAL_MEASUREMENT='true', BP_NEUTRAL_ECAL_MEASUREMENT='true')
         ordinary = self.manifest('ordinary_ecal_enabled')
         with patch.dict(os.environ, ordinary['controls'], clear=True):
             exec(assignments, {'fit':fit, 'os':os})
@@ -740,7 +725,7 @@ class BatchTest(unittest.TestCase):
         self.assertEqual((fit.BeamSpotSigmaX, fit.BeamSpotSigmaY), (.0145, 3.6e-5))
         self.assertNotIn('OutputTracksBeamGuidedFreeLossRTS', card)
         self.assertNotIn('OutputTracksBeamGuidedFreeLossBackwardFilter', card)
-        self.prepare(OUTPUT_TUPLEPATH='beam_on', BP_BEAM_SPOT_CONSTRAINT='true', BP_FREE_LOSS_FIT='false', BP_LOCATION_SCAN_SETUPS='')
+        self.prepare(OUTPUT_TUPLEPATH='beam_on', BP_BEAM_SPOT_CONSTRAINT='true', BP_FREE_LOSS_FIT='false')
         on = self.manifest('beam_on')
         self.assertEqual(on['controls']['BP_BEAM_SPOT_CONSTRAINT'], '1')
         with patch.dict(os.environ, on['controls'], clear=True):
@@ -806,7 +791,7 @@ class BatchTest(unittest.TestCase):
                        'fit.NeutralEcalMeasurement =')
         for label, override, expected in [('default', {}, '110'),
                                          ('enable_111', dict(zip(controls, '111')), '111'),
-                                         ('override', dict(zip(controls, '101'), BP_LOCATION_SCAN_SETUPS=''), '101')]:
+                                         ('override', dict(zip(controls, '101')), '101')]:
             env = dict(self.env, OUTPUT_TUPLEPATH='constraints_' + label, **override)
             result = batch.subprocess.run(['bash', str(self.repo/'subbreakpointjobs.sh')],
                                           env=env, capture_output=True, text=True)

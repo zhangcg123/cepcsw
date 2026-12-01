@@ -16,18 +16,8 @@ class BreakpointFitter;
 struct FitSettings;
 struct FreeLossSettings;
 
-inline std::vector<int> locationScanSetups(bool neutralEnabled) {
+inline std::vector<int> hitScanAllSetups(bool neutralEnabled) {
   return neutralEnabled ? std::vector<int>{0,100,110,111} : std::vector<int>{0,100,110};
-}
-
-inline std::vector<int> checkedLocationScanSetups(std::vector<int> requested) {
-  std::sort(requested.begin(), requested.end());
-  if (std::adjacent_find(requested.begin(), requested.end()) != requested.end())
-    throw std::invalid_argument("LocationScanSetups must not contain duplicates");
-  for (int setup : requested)
-    if (setup!=0 && setup!=100 && setup!=110 && setup!=111)
-      throw std::invalid_argument("LocationScanSetups accepts only 0,100,110,111");
-  return requested;
 }
 
 // Null, reconstructed silicon sites plus the first exact TPC row0, then an
@@ -74,8 +64,7 @@ struct LocationFitScan {
   void appendIP(const edm4hep::TrackState* state);
   void run(const BreakpointFitter& fitter, const std::vector<edm4hep::TrackerHit>& hits,
            const FitSettings& observations, const FreeLossSettings& controls,
-           double bz, std::optional<int> truthOwner, bool neutralEnabled,
-           const std::vector<int>& requestedSetups = {}, bool referenceOnly = false);
+           double bz, std::optional<int> truthOwner, bool neutralEnabled, bool referenceOnly = false);
 };
 } // namespace breakpoint
 #endif

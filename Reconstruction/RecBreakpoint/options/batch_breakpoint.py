@@ -58,7 +58,6 @@ TRACKER_PASSTHROUGH = (
 )
 BP_CONTROLS = ('BP_INTERVALS', 'BP_INTERVAL_SELECTION_MODE', 'BP_LOSS_STATE_MODE', 'BP_TRUTH_OVERRIDE',
                'BP_SELECT_TRUTH_PRODUCTION_ELECTRONS', 'BP_KICK_SOLVER',
-               'BP_LOCATION_SCAN_SETUPS',
                'BP_NEUTRAL_THETA_MRAD', 'BP_NEUTRAL_PHI_MRAD',
                'BP_NEUTRAL_STOCHASTIC', 'BP_NEUTRAL_CONSTANT',
                'BP_INCLUDE_HCAL', 'BP_HCAL_SCALE', 'BP_HCAL_STOCHASTIC', 'BP_HCAL_CONSTANT', 'BP_RUN_BOTH_CALO',
@@ -179,6 +178,8 @@ def prepare():
     for retired in ('BP_SIGMA_LOG_LOSS', 'BP_DIFFUSE_AUGMENTED_RTS'):
         if retired in os.environ:
             raise ValueError(retired + ' was removed from the single-kick model')
+    if os.environ.get('BP_LOCATION_SCAN_SETUPS', '').strip():
+        raise ValueError('BP_LOCATION_SCAN_SETUPS was removed; use BP_INTERVAL_SELECTION_MODE=HitScanAll for the scan diagnostic')
     if 'BP_LOSS_PRIOR_MODE' in os.environ:
         raise ValueError('BP_LOSS_PRIOR_MODE/LossPriorMode was removed; material fits condition on physical kick parameters')
     if os.environ.get('BP_LOSS_STATE_MODE', 'SingleKick7D') != 'SingleKick7D':
@@ -204,16 +205,15 @@ def prepare():
     controls['BP_FSR_LOSS'] = str(int(fsr_loss_enabled(os.environ)))
     for key, value in (('BP_SELECT_TRUTH_PRODUCTION_ELECTRONS','1'),
                        ('BP_FREE_LOSS_FIT','1'), ('BP_BEAM_SPOT_CONSTRAINT','1'),
-                       ('BP_CHARGED_ECAL_MEASUREMENT','1'), ('BP_NEUTRAL_ECAL_MEASUREMENT','0'),
-                       ('BP_LOCATION_SCAN_SETUPS','')):
+                       ('BP_CHARGED_ECAL_MEASUREMENT','1'), ('BP_NEUTRAL_ECAL_MEASUREMENT','0')):
         controls.setdefault(key, value)
     diagnostic_locations = (controls.get('BP_INTERVAL_SELECTION_MODE', 'Truth') != 'Truth'
-                            or controls.get('BP_INTERVALS') or controls.get('BP_LOCATION_SCAN_SETUPS'))
+                            or controls.get('BP_INTERVALS'))
     controls.setdefault('BP_KICK_SOLVER', 'FixedSite' if diagnostic_locations else 'ThreeFamilies')
     if controls['BP_KICK_SOLVER'] not in ('ThreeFamilies', 'FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
         raise ValueError('Invalid BP_KICK_SOLVER')
     if controls['BP_KICK_SOLVER'] == 'ThreeFamilies' and diagnostic_locations:
-        raise ValueError('ThreeFamilies requires Truth intervals and disabled location scans')
+        raise ValueError('ThreeFamilies requires Truth interval selection and an empty BP_INTERVALS')
     if controls['BP_KICK_SOLVER'] != 'FixedSite' and (controls.get('BP_INTERVALS') or
             controls.get('BP_INTERVAL_SELECTION_MODE') == 'HitScanAll'):
         raise ValueError('BP_INTERVALS and HitScanAll require FixedSite')
@@ -241,27 +241,14 @@ def prepare():
         raise ValueError('BP_INCLUDE_HCAL requires PreReclustering')
     if controls['BP_RUN_BOTH_CALO'] == '1' and controls['BP_INCLUDE_HCAL'] != '1':
         raise ValueError('BP_RUN_BOTH_CALO requires BP_INCLUDE_HCAL=1')
-    if controls['BP_RUN_BOTH_CALO'] == '1' and (controls.get('BP_LOCATION_SCAN_SETUPS') or controls.get('BP_INTERVAL_SELECTION_MODE') == 'HitScanAll'):
-        raise ValueError('BP_RUN_BOTH_CALO requires location scans disabled')
+    if controls['BP_RUN_BOTH_CALO'] == '1' and controls.get('BP_INTERVAL_SELECTION_MODE') == 'HitScanAll':
+        raise ValueError('BP_RUN_BOTH_CALO is incompatible with HitScanAll')
     hcal = [float(controls[k]) for k in ('BP_HCAL_SCALE', 'BP_HCAL_STOCHASTIC', 'BP_HCAL_CONSTANT')]
     if any(not math.isfinite(v) for v in hcal) or hcal[0] <= 0 or min(hcal[1:]) < 0 or sum(hcal[1:]) <= 0:
         raise ValueError('Invalid HCAL calibration/resolution')
     charged_mode = controls['BP_CHARGED_ECAL_ENERGY_MODE']
     if charged_mode not in ('ElectronOnly', 'ElectronPhoton'):
         raise ValueError('BP_CHARGED_ECAL_ENERGY_MODE must be ElectronOnly or ElectronPhoton')
-    if 'BP_LOCATION_SCAN_SETUPS' in controls:
-        setups = [int(value) for value in controls['BP_LOCATION_SCAN_SETUPS'].split(',') if value.strip()]
-        if len(setups) != len(set(setups)) or any(value not in (0,100,110,111) for value in setups):
-            raise ValueError('BP_LOCATION_SCAN_SETUPS accepts unique 0,100,110,111 values')
-        if setups and (controls.get('BP_INTERVAL_SELECTION_MODE', 'Truth') != 'Truth' or
-                       controls.get('BP_FREE_LOSS_FIT', '1') != '1'):
-            raise ValueError('BP_LOCATION_SCAN_SETUPS requires Truth and FreeLossFit=True')
-        for setup in setups:
-            for limit, key in ((100,'BP_BEAM_SPOT_CONSTRAINT'), (110,'BP_CHARGED_ECAL_MEASUREMENT'),
-                               (111,'BP_NEUTRAL_ECAL_MEASUREMENT')):
-                if setup >= limit and controls.get(key, '0') != '1':
-                    raise ValueError('BP_LOCATION_SCAN_SETUPS requires '+key+'=1')
-        controls['BP_LOCATION_SCAN_SETUPS'] = ','.join(map(str, sorted(setups)))
     if (controls.get('BP_INTERVAL_SELECTION_MODE', 'Truth') == 'HitScanAll' and
             controls['BP_FSR_LOSS'] == '1'):
         raise ValueError('HitScanAll requires BP_FSR_LOSS=0; FSR supports Truth or Manual')
@@ -611,6 +598,7 @@ def cleanup_intermediate(job, manifest, stage, produced_identity, cleanup_ready)
 
 
 def verify_job_output(job, stage):
+    # Frozen historical jobs can request a post-fit scan alongside ordinary tracks.
     ready = verify(Path(job['files'][stage]), stage,
                   job.get('controls', {}).get('BP_ECAL_CONSTRAINT_INPUT'),
                   hit_scan='TruthWithLocationScan' if job.get('controls', {}).get('BP_LOCATION_SCAN_SETUPS')

@@ -99,7 +99,6 @@ private:
 
   Gaudi::Property<std::vector<int>> m_intervals{this, "BreakpointIntervals", {}};
   Gaudi::Property<std::string> m_intervalSelection{this, "IntervalSelectionMode", "Truth"};
-  Gaudi::Property<std::vector<int>> m_locationScanSetups{this, "LocationScanSetups", {110}};
   Gaudi::Property<double> m_meanLoss{this, "MeanLogLoss", 0.0};
   Gaudi::Property<double> m_seedScale{this, "SeedScale", 1.0};
   Gaudi::Property<double> m_backwardSeedScale{this, "BackwardSeedScale", 100.0};

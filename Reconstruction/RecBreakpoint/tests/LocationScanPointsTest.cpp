@@ -3,16 +3,8 @@
 #include <iostream>
 
 int main() {
-  assert((breakpoint::locationScanSetups(false)==std::vector<int>{0,100,110}));
-  assert((breakpoint::locationScanSetups(true)==std::vector<int>{0,100,110,111}));
-  assert(breakpoint::checkedLocationScanSetups({}).empty());
-  assert((breakpoint::checkedLocationScanSetups({110})==std::vector<int>{110}));
-  assert((breakpoint::checkedLocationScanSetups({111,0,100})==std::vector<int>{0,100,111}));
-  for (const auto& invalid : {std::vector<int>{110,110}, std::vector<int>{10}, std::vector<int>{-1}}) {
-    bool bad=false;
-    try { breakpoint::checkedLocationScanSetups(invalid); } catch (const std::invalid_argument&) { bad=true; }
-    assert(bad);
-  }
+  assert((breakpoint::hitScanAllSetups(false)==std::vector<int>{0,100,110}));
+  assert((breakpoint::hitScanAllSetups(true)==std::vector<int>{0,100,110,111}));
   using breakpoint::locationScanPoints;
   const std::vector<int> systems{1,1,2,3,4,4,5}, layers{0,1,0,0,0,1,0};
   assert((locationScanPoints(systems,layers)==std::vector<int>{-1,0,1,2,3,4}));

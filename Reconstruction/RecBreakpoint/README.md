@@ -7,8 +7,8 @@ on the same physical pair. The maintained run publishes truth-interval
 FixedSite, continuous SIMPLEX, and iterated 7D results for each selected
 electron in one file, with shared H₀ and Hꜰ references. See
 [the single-kick model, solver steering and tuple fields](docs/single-kick-7d.md)
-for this branch, including the available interval modes and an example of the
-per-site diagnostic scan. The Gaussian material-loss width and the diffuse
+for this branch, including the available interval modes and the per-site
+diagnostic workflow. The Gaussian material-loss width and the diffuse
 fit were removed from this branch. Descriptions of Persistent6D, prior-center
 optimization and diffuse outputs below apply to archived software and files.
 Regenerate frozen run cards that assign the removed Gaudi properties before
@@ -96,9 +96,10 @@ calibrated HCAL components are saved once and identify both observations.
 There is no `_ecal_only.root` companion, second event tree or repeated input row.
 
 The switch defaults off in the card/helper for single-mode workflows. It
-requires primary HCAL enabled and location scans disabled; ordinary111 remains
-supported when separately enabled. Existing outputs block overwrites. The worker
-requires both result families, mode flags and complete event coverage before
+requires primary HCAL enabled and is incompatible with the standalone
+`HitScanAll` diagnostic. Ordinary 111 remains available when enabled.
+Existing outputs block overwrites. The worker requires both result families,
+mode flags and complete event coverage before
 completion. Retired two-file manifests are rejected before submission/start;
 regenerate the unsubmitted campaign rather than editing frozen cards.
 
@@ -165,14 +166,13 @@ means absent/unselected. Selection status: 0 disabled, 1 both tracks selected,
 The main-tree `production_electron_track_selected` is 0 disabled, 1 selected,
 -1 skipped. Thus missing input truth is not confused with an event without tracks.
 
-This option is independent of truth breakpoint-location selection, truth loss
-override, fit constraints and `LocationScanSetups`; those run unchanged for the
-selected tracks only. It does not select a closest-Z pair or change the fitter.
+Truth breakpoint-location selection, the truth loss override and fit constraints
+operate on the tracks selected by this gate.
 
 The inclusive eeHX full-chain launcher is `./subbreakpointhiggsjobs.sh`:
 500 jobs x200 events from `E240.Pe1e1h_X.e0.p0.whizard195`, output directory
 `higgs_eeHX_full_20261105`, submission group `cms`. It enables the truth
-production-electron gate, retaining all other current card/fit/110-scan defaults.
+production-electron gate and uses the configured breakpoint workflow.
 It runs sim -> trk -> calodigi -> rec -> breakpoint. Verified job-owned sim,
 trk and calodigi intermediates are removed downstream; REC and flat tuples stay.
 No arguments (or `prepare`) prepares frozen cards without submitting;
@@ -497,8 +497,9 @@ endpoint or calibrated model selection is claimed. This method remains an
 unvalidated experiment.
 
 An interval i is radius-ordered `hit[i] -> hit[i+1]`, not a detector layer ID.
-IntervalSelectionMode selects the source of the breakpoint list independently
-of LossStateMode (how losses are fitted) and TruthOverride (extra truth-centered pair):
+For FixedSite, IntervalSelectionMode supplies the site or selects a diagnostic
+run. DiscreteScan, ContinuousSimplex and Iterated7D determine the location
+from reconstructed measurements.
 
 | IntervalSelectionMode | Behavior |
 |---|---|
@@ -507,10 +508,10 @@ of LossStateMode (how losses are fitted) and TruthOverride (extra truth-centered
 | HitScanAll | Scan-only: optimized 000/100/110 at every silicon site plus TPC row 0, null and truth reference; optional111; no location selection or published refit |
 | Auto | Reserved reconstruction-based finder; initialization fails explicitly until implemented |
 
-### Preserve truth-location endpoints and choose additional scans
+### Independent no-kick BP110 reference
 
 Every processed/selected track now independently attempts a genuine no-breakpoint
-setup-110 reference, even with `LocationScanSetups=[]`, in Manual mode, with
+setup-110 reference, including in Manual mode, with
 FreeLossFit/FSR floating off, or when later truth-location matching fails.
 It reuses the scan's native 5D KF/RTS null implementation, before selecting any
 material interval, and saves one `kind=0`, `hit=-1`, `setup=110` entry under
@@ -528,73 +529,16 @@ stay NaN and Minuit status is -99. Truth-reference fields are inactive because
 this fit uses no truth hooks. Unexpected reference errors do not abort the
 ordinary endpoints. This is passive output, with no ranking or selector.
 
-The optional location scan and its existing `location_scan_*` fields retain
-their previous behavior. When enabled, its own setup-110 null can be compared
-directly with `bp110_no_ebrem_no_fsr_*`. No scan is needed to produce the independent
-reference. Existing tuples do not gain these branches without rerunning BP;
-REC files remain valid.
-
-Use `IntervalSelectionMode="Truth"` for the normal endpoint families. Existing
-`FreeLossFit`, `BeamSpotConstraint`, `ChargedEcalMeasurement` and
-`NeutralEcalMeasurement` switches continue to control their truth-location
-fits, independently of the `LocationScanSetups` list. The standard card and
-batch helpers default to FreeLossFit/beam/charged ON, neutral OFF, and
-`LocationScanSetups=[]` (no scan). The compiled scan default remains `[110]`;
-the maintained card explicitly overrides it. The current card steering is:
-
-```python
-fit.IntervalSelectionMode = "Truth"
-fit.FreeLossFit = True
-fit.BeamSpotConstraint = True
-fit.ChargedEcalMeasurement = True
-fit.NeutralEcalMeasurement = False
-fit.LocationScanSetups = []  # opt in with [110] or [0,100,110]
-```
-
-This preserves the enabled truth-location free-loss000/100/110 results in
-their normal collections and endpoint branches without scanning locations.
-111 can likewise be retained by enabling the neutral switch, without
-requiring a111 scan. Truth supplies the existing eligible breakpoint location,
-not fitted loss amounts; `TruthOverride` remains a separate diagnostic switch.
-
-The normal truth-location workflow runs first. Additional scans then restart
-from the original hits/seed/prior, never a truth-fit posterior. They do not
-change the selected truth breakpoint, published endpoints or their status.
-An optional scan exception is tagged in `location_scan_status/truth_error`
-without invalidating already-published truth-location results.
-
-Allowed scan entries are0/100/110/111, unique and canonically sorted. A nonempty
-list requires Truth and FreeLossFit.100 requires beam ON,110 beam+charged ON,
-111 all three ON. Scans run only the requested configurations; an omitted
-predecessor supplies its raw configured observations, not an extra optimization.
-Missing/failed observations can copy an earlier successful **requested** setup
-at the same point. If none exists, that entry stays invalid/NaN: an unrequested
-fallback setup is not secretly fitted. Actual source/mask/status remain saved.
-
-Manual, HitScanAll, or FreeLossFit=False require LocationScanSetups=[]
-(BP_LOCATION_SCAN_SETUPS=''), which is already the maintained card/helper default.
-Explicitly enabling scans requires compatible constraints. Old frozen cards
-are not rewritten; regenerate them to adopt the new default.
-
-Null, VXD/ITK, exact TPC row0 and passive eligible truth references retain the
-same point definitions. The requested setup entries and full IP states are
-saved in `location_scan_*`; no online best-location choice is made. Existing
-main truth-location endpoint families are now active alongside those vectors.
-A truth site already in the candidate list uses that point's scan entry as its
-scan-side reference; other truth sites are appended as before. These additional
-diagnostic fits do not replace the separately preserved normal endpoint families.
-
-Batch environment: `BP_LOCATION_SCAN_SETUPS=110`, `0,100,110`, or empty; it is
-frozen into cards with all other steering. Old frozen cards are not rewritten.
-The dedicated Higgs launcher selects Truth plus this list (default empty)
-and writes future cards to a fresh output path. Explicitly empty
-BP_LOCATION_SCAN_SETUPS disables all scans while preserving normal truth fits.
+The normal grouped workflow publishes three solver families. Only the standalone
+`HitScanAll` diagnostic fills the per-site `location_scan_*` vectors. Its setup-110
+null can be compared directly with `bp110_no_ebrem_no_fsr_*`. The independent
+reference is also available in normal runs.
 
 ### Scan-only data for offline location studies
 
-`IntervalSelectionMode="HitScanAll"` with `LocationScanSetups=[]` records fits; it does not rank locations,
-apply an NLL-gain threshold or select an endpoint. It requires FreeLossFit and the
-beam/charged input switches ON, TruthOverride OFF. NeutralEcalMeasurement
+`IntervalSelectionMode="HitScanAll"` records per-site fits for offline analysis.
+It requires FixedSite with FreeLossFit, beam and charged measurements enabled,
+and both TruthOverride and floating FSR disabled. NeutralEcalMeasurement
 controls only whether111 entries are included; its default is OFF. Passive
 neutral collection still supplies resolved ElectronPhoton110's sum. Missing
 measurements are allowed. ExperimentalDelayedNeutral controls111 timing only
@@ -673,7 +617,7 @@ measurement sets or treat a missing/inherited constraint as an applied one.
 
 #### Same-observation no-breakpoint reference
 
-For `LocationScanSetups` and `HitScanAll`, the 110 null uses the same
+In `HitScanAll`, the 110 null uses the same
 measured ECAL input as its non-null 110 candidates:
 
 | Configured charged mode | Collected neutral | Null ECAL observation | Candidate ECAL observation |
@@ -695,9 +639,8 @@ separate neutral measurement. Its actual scan mask remains 3 with beam+ECAL,
 and `location_scan_resolved_ecal_sum_applied=1` identifies the summed observation
 even for `kind=0`. The null's prior center/posterior loss/variance stay NaN.
 Missing/failed measurements retain the existing per-point requested-setup
-fallback rules. A 111-only null remains invalid rather than inventing a 110 fit;
-with 110 also requested it may inherit 110, but is not a same-observation null
-for the separate C/N 111 hypothesis.
+fallback rules. In HitScanAll the no-kick 111 entry can inherit 110. Use the
+110 null for comparisons with the same ECAL sum.
 
 No new steering is required. Previously generated tuples are unchanged: in the
 old runtime, a resolved 110 null used only C and its sum flag was 0 while the
@@ -712,18 +655,14 @@ probability. No online no/light-eBrem decision is added here.
 ### Retired ranked selector
 
 `IntervalSelectionMode="HitScan"`, `HitScanMinNllGain` and
-`BP_HIT_SCAN_MIN_NLL_GAIN` were removed. Use `HitScanAll` with
-`LocationScanSetups=[]` and `TruthOverride=False` for reconstructed-location
-studies. It retains the 5D no-breakpoint hypothesis and complete candidate IP
+`BP_HIT_SCAN_MIN_NLL_GAIN` were removed. Use `HitScanAll` with truth override and floating FSR disabled
+for per-site studies. It retains the 5D no-breakpoint hypothesis and complete candidate IP
 states/covariances in `location_scan_*`. It performs no online ranking,
 post-selection refit or selected-track publication. Analysis must explicitly
 choose whether to compare the null with the reconstructed candidates.
 The obsolete `hit_scan_*` fields are no longer written. Existing ROOT files
 remain readable with their original schemas; regenerate frozen cards that
-set the removed property. The retained Truth and Manual output families and
-the Truth-plus-LocationScanSetups workflow are unchanged. In particular,
-removing the ranked selector does not decouple those additional scans from
-the initial Truth-match requirement.
+set the removed property.
 
 For all available Higgs REC events (current inventory249 files x200), without rerunning sim/rec:
 
@@ -732,23 +671,12 @@ For all available Higgs REC events (current inventory249 files x200), without re
 ./subbreakpointhiggsscanjobs.sh submit-prepared
 ```
 
-The first command only prepares frozen cards. Input defaults to
-`higgs_full_20261030`, output to `higgs_location_scan_truth_20261104`, group to `cms`
-(override `SUBMIT_GROUP`). It reads all200 events from every available input
-in IDs1..250, skipping absent file123:249 jobs and49,800 input events. The
-new scan runtime must be installed first. This replaces the removed ROOT output
-campaign of200 files x first50 events; its old cards/logs remain unchanged.
-New cards now use **Truth + LocationScanSetups=[]**, preserving all enabled
-truth-location endpoint families without additional location scans. Set
-BP_LOCATION_SCAN_SETUPS=0,100,110 to opt into those scans.111 is OFF; explicitly enable its neutral switch and include
-111 in the scan list to add that scan. No neutral
-measurement is fitted separately by default, but collected neutral energy is
-still used by resolved ElectronPhoton110. Truth locations remain passive
-reference fits in each tuple, never truth energy overrides.
-SigmaLogLoss=0.001 and prior-center upper bound 1 are unchanged; truth loss
-override, diffuse and backward filters are OFF. Per-point fits and truth-location
-references share each flat tuple. External rec files are retained. Missing
-input files are skipped, so check the reported eligible-job count before submit.
+The first command prepares frozen cards for the historical 249-file Higgs REC
+sample. The launcher keeps its original filename and output directory. Its normal
+mode runs the configured solver families and uses Truth for FixedSite. External
+REC files are retained. For a scan-only campaign use the general batch helper
+and configure `BP_INTERVAL_SELECTION_MODE=HitScanAll`, `BP_TRUTH_OVERRIDE=0`
+and `BP_FSR_LOSS=0`.
 
 Scanning is opt-in and expensive. Neighboring sites can be indistinguishable,
 end losses can be underconstrained, and one breakpoint can approximate several
@@ -1059,8 +987,8 @@ Optional normalized-likelihood free-loss fitting is now implemented in this
 package, not in an external prototype. Set `FreeLossFit=True` to add a separate
 FreeLoss RTS result with the shared Gaussian fitter at the optimized prior center. The ordinary
 RTS result and its tuple fields are never replaced. The
-compiled, standalone and batch default is true. Set `BP_FREE_LOSS_FIT=0` and
-`BP_LOCATION_SCAN_SETUPS=''` to disable it and its dependent scans for newly prepared jobs.
+compiled, standalone and batch default is true. Set `BP_FREE_LOSS_FIT=0`
+to disable free-loss publication for newly prepared jobs.
 Previously prepared cards are not changed. This is an implementation promotion, not a
 claim of physics validation. See [Free-loss fitting](docs/free-loss-fit.md)
 for the model, code organization, output contract and limitations.
@@ -1307,7 +1235,6 @@ the native source/predicted/filtered states, `F` and `Q`.
 | OutputTracksDiffuseAugmentedRTS | BreakpointTracksDiffuseAugmentedRTS | Exact-diffuse augmented RTS or ordinary copy; input KF fallback on failure |
 | TruthOverride | true | Extra pair uses truth b prior centers with SAME SigmaLogLoss/mode; otherwise copy ordinary pair |
 | IntervalSelectionMode | Truth | Truth, Manual, scan-only HitScanAll, or reserved/unimplemented Auto |
-| LocationScanSetups | [110] | Card/batch override: [] (scan off). Additional scans alongside retained Truth endpoints: unique0/100/110/111, enabled approaches only; requires Truth and FreeLossFit; explicit [] disables; BP_LOCATION_SCAN_SETUPS |
 | BreakpointIntervals | [] | Manual-only radius-ordered hit intervals; must be empty outside Manual |
 | MeanLogLoss | 0 | Finite in [0,5]: ordinary Gaussian prior center; truth-prior pair uses matched truth centers instead |
 | SigmaLogLoss | 0.001 | Positive finite Gaussian-prior sigma shared by ordinary, free-loss and truth-prior fits; retained in every optimizer trial and final refit |
@@ -1638,20 +1565,11 @@ PodioOutput lines remain in the dedicated card for optional serialization.
 
 Use the root scripts `subbreakpointjobs.sh` and `dump_breakpoint.sh`.
 This workflow is independent of GSF and does not run its fitter.
-The shared loss-prior sigma is controlled by BP_SIGMA_LOG_LOSS in
-subbreakpointjobs.sh (default0.001). The batch helper defaults the shared
-beam/charged/neutral constraints to `110`, with explicit `BP_*` overrides
-supported. The standalone card and batch helpers use free-loss/beam/charged
-ON, neutral OFF, and scans OFF. The compiled scan default remains [110].
-Set BP_NEUTRAL_ECAL_MEASUREMENT=1 to opt into111 truth-location results.
-The dedicated Higgs scan launcher preserves normal Truth-mode endpoints and
-independently defaults LocationScanSetups to[] (scan off). Explicitly enabling111
-does not scan it unless included in that list. Successful 111 jobs save unconstrained,
-beam-only, beam+charged, and beam+charged+neutral results for ordinary/free-loss
-RTS; all backward defaults remain OFF. Other fit physics remains in
-options/run_breakpoint.py. Supported BP_* environment values are frozen at
-preparation along with the complete card. The card consumes the submitted
-sigma, with the same 0.001 fallback for direct standalone runs and in C++.
+The standalone card and batch helpers use the grouped solver workflow with free
+loss, beam and charged ECAL enabled. The separate BP111 neutral observation is
+off. Enable `BP_NEUTRAL_ECAL_MEASUREMENT=1` to request it. Select the standalone
+`HitScanAll` diagnostic explicitly for per-site output. The batch helper freezes
+the effective steering along with the complete card at preparation.
 Every algorithm-specific Gaudi property and configurable track collection is
 explicitly assigned in the maintained card; a source/card audit test checks coverage.
 Prepared cards containing the retired likelihood-audit property must be
@@ -1738,7 +1656,7 @@ Do not rebuild/install shared runtime libraries while campaign jobs are active.
 | PARTICLES / THETAS / TRANSVERSE_MOMENTA | e- / 85 / 2.0 | Particle remains active; theta and pT are filename labels only when SAMPLE_REGION is empty |
 | MEMORY_MB | 5000 | Scheduler memory request |
 | WALLTIME_FLAVOUR | default | Frozen scheduler walltime; default omits `-wt`; test/short/mid/long/special pass through |
-| BP_RUN_BOTH_CALO | 0 | Enable both calorimeter measurements in one file with location scans off. An explicit `BP_INCLUDE_HCAL=0` conflicts with paired mode. |
+| BP_RUN_BOTH_CALO | 0 | Enable both calorimeter measurements in one file. Requires HCAL enabled and is incompatible with `HitScanAll`. |
 | DRY_RUN | 0 | 1 prepares/prints without calling scheduler |
 | BP_SIGMA_LOG_LOSS | 0.001 | Finite positive prior sigma of b=-log(z), shared by ordinary, free-loss and truth-assisted fits |
 | BP_NEUTRAL_THETA_MRAD / BP_NEUTRAL_PHI_MRAD | 25 / 200 | Neutral-collection angular half-windows [mrad]; theta total width is 50 mrad; frozen into every newly prepared manifest/card, with explicit overrides preserved |

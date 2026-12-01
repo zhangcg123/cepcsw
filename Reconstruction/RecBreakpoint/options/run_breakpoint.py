@@ -25,17 +25,19 @@ def fsr_loss_enabled(controls):
 for _retired in ("BP_SIGMA_LOG_LOSS", "BP_DIFFUSE_AUGMENTED_RTS"):
     if _retired in os.environ:
         raise ValueError(_retired + " was removed from the single-kick model")
+if os.environ.get("BP_LOCATION_SCAN_SETUPS", "").strip():
+    raise ValueError("BP_LOCATION_SCAN_SETUPS was removed; use BP_INTERVAL_SELECTION_MODE=HitScanAll for the scan diagnostic")
 if "BP_LOSS_PRIOR_MODE" in os.environ:
     raise ValueError("BP_LOSS_PRIOR_MODE/LossPriorMode was removed; material fits condition on physical kick parameters")
 if os.environ.get("BP_LOSS_STATE_MODE", "SingleKick7D") != "SingleKick7D":
     raise ValueError("BP_LOSS_STATE_MODE only accepts SingleKick7D; LocalMarginal was removed and Persistent6D is retired")
 _diagnostic_locations = (os.environ.get("BP_INTERVAL_SELECTION_MODE", "Truth") != "Truth"
-                         or os.environ.get("BP_INTERVALS") or os.environ.get("BP_LOCATION_SCAN_SETUPS"))
+                         or os.environ.get("BP_INTERVALS"))
 solver_mode = os.environ.get("BP_KICK_SOLVER", "FixedSite" if _diagnostic_locations else "ThreeFamilies")
 if solver_mode not in ("ThreeFamilies", "FixedSite", "DiscreteScan", "ContinuousSimplex", "Iterated7D"):
     raise ValueError("Invalid BP_KICK_SOLVER")
 if solver_mode == "ThreeFamilies" and _diagnostic_locations:
-    raise ValueError("ThreeFamilies requires Truth intervals and disabled location scans")
+    raise ValueError("ThreeFamilies requires Truth interval selection and an empty BP_INTERVALS")
 for _retired in ("BP_ABSOLUTE_NEUTRAL_RTS", "BP_ABSOLUTE_NEUTRAL_DIFFUSE_REFERENCE",
                  "BP_ABSOLUTE_NEUTRAL_REFERENCE_SOURCE", "BP_ECAL_LOSS_REFERENCE_MODE",
                  "BP_FREE_LOSS_ECAL"):
@@ -123,7 +125,7 @@ fit.OutputTruthOverrideStatus = "BreakpointTruthOverrideStatus"
 fit.OutputTruthOverrideRTSIndex = "BreakpointTruthOverrideRTSIndex"
 fit.OutputTruthOverrideBackwardIndex = "BreakpointTruthOverrideBackwardIndex"
 fit.BreakpointIntervals = breakpoint_intervals
-# FixedSite interval selection. Continuous solvers find their own location from reconstructed measurements.
+# FixedSite interval selection. DiscreteScan, ContinuousSimplex and Iterated7D locate the kick themselves.
 # Truth (default): select ONLY the eligible layer-owned breakpoint with the
 # largest summed G4 eBrem momentum loss (ties: innermost).
 # Both halves of one sensor and uniquely owned support map to the same hit.
@@ -138,7 +140,7 @@ fit.BreakpointIntervals = breakpoint_intervals
 # plus111 only when NeutralEcalMeasurement is ON,
 # plus 5D null and truth-location
 # controls in location_scan_* vectors. No refitted track family is published.
-# Requires FreeLossFit and beam/charged switches ON, TruthOverride OFF.
+# Requires FreeLossFit and beam/charged switches ON, TruthOverride and floating FSR OFF.
 # The neutral switch controls only inclusion of111, not passive collection for110.
 # ExperimentalDelayedNeutral steers 111. Missing/failed observations retain the
 # preceding accepted setup, with actual mask/source/status saved. The 111 null
@@ -151,19 +153,6 @@ fit.BreakpointIntervals = breakpoint_intervals
 # Auto: reserved; initialization fails, regardless of TruthOverride.
 # Selection provides locations, not truth loss amounts, to the ordinary fit.
 fit.IntervalSelectionMode = os.environ.get("BP_INTERVAL_SELECTION_MODE", "Truth")
-# Optional diagnostic with Truth interval selection. In addition to the normal
-# solver result, repeat the fit at each eligible silicon hit and first TPC row-0
-# hit. Hold that site fixed and optimize b. Save each candidate's score and IP
-# state in location_scan_*. The normal solver still supplies the published endpoint.
-# Values are measurement setups: 0=tracker only, 100=tracker+beam, 110=+ECAL sum
-# (ElectronPhoton), 111=separate charged/neutral ECAL. Enable the corresponding
-# measurements and FreeLossFit. E.g. BP_LOCATION_SCAN_SETUPS=100,110 runs both
-# fits at every candidate. Empty disables this scan. The H0 reference is independent.
-location_scan_setups = [int(value) for value in os.environ.get("BP_LOCATION_SCAN_SETUPS", "").split(",") if value.strip()]
-if "LocationScanSetups" in fit.getDefaultProperties():
-    fit.LocationScanSetups = location_scan_setups
-elif location_scan_setups:
-    raise ValueError("LocationScanSetups requires the updated RecBreakpoint runtime")
 # FixedSite uses the Truth/Manual location. Other solvers locate the material
 # kick from reconstructed hits and fit its physical log momentum loss.
 fit.KickSolver = "FixedSite" if solver_mode == "ThreeFamilies" else solver_mode

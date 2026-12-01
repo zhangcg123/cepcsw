@@ -16,11 +16,6 @@ export MEMORY_MB=${MEMORY_MB:-8000}
 # hep_sub -g group, used for both new and already-prepared jobs.
 export SUBMIT_GROUP=${SUBMIT_GROUP:-higgs}
 export DRY_RUN=${DRY_RUN:-0}
-# Optional additional location scans; truth-location approaches remain enabled.
-# Scans are off by default; set BP_LOCATION_SCAN_SETUPS=110 to opt in.
-# Normal jobs use ThreeFamilies. The batch helper freezes the effective solver
-# and keeps explicitly requested manual/scan diagnostics on FixedSite.
-export BP_LOCATION_SCAN_SETUPS=${BP_LOCATION_SCAN_SETUPS-}
 export BP_FREE_LOSS_FIT=${BP_FREE_LOSS_FIT:-1}
 # BP_FSR_LOSS defaults to 1 in the batch helper.
 # Default eeH production-pair gate; set 0 for gun samples or all-track refits.

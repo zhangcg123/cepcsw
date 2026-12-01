@@ -124,3 +124,18 @@ covariances also matched exactly. A separate `BP_LOCATION_SCAN_SETUPS=110`
 check reproduced all 21 scan entries for the two selected tracks in event 3.
 The build and runs used an isolated runtime under
 `/tmp/bp7d-retirement-fSzJNI5q`.
+
+## Removal of the optional post-fit scan
+
+The per-site diagnostic is now a separate `HitScanAll` run. Normal solver
+runs retain empty `location_scan_*` vectors and their independent no-kick
+references. The retired post-fit setup list has no role in the discrete or
+continuous location solvers.
+
+On ECAL-only REC file 1, events 3, 11, 16 and 17, the before/after grouped
+outputs agreed in every flat branch across eight selected electrons and
+94 input-track rows. For event 3 alone the standalone `HitScanAll` diagnostic
+reproduced all 63 entries, and `DiscreteScan` reproduced the selected hit
+indices 0 and 8 for the two electrons. Their native track outputs agreed
+as well. The isolated runtime and comparison logs were under
+`/tmp/bp7d-postscan-gate-SF4cdQdJ`.
