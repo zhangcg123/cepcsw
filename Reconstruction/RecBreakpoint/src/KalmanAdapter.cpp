@@ -418,7 +418,7 @@ std::vector<const TVSurface*> KalmanAdapter::calorimeterSurfaces() const {
 }
 
 MeasurementStep KalmanAdapter::predictCalorimeter(const TrackState& state,
-                                                     edm4hep::TrackerHit lastHit) const {
+    edm4hep::TrackerHit lastHit, double* arcMm) const {
   // A real native track supplies the material routines' current mass/context.
   TKalTrack track;
   track.SetOwner();
@@ -460,6 +460,7 @@ MeasurementStep KalmanAdapter::predictCalorimeter(const TrackState& state,
     if (layerCandidate && (layerPoint - hitPoint).Mag() < nearestDistance) {
       nearestDistance = (layerPoint - hitPoint).Mag();
       destination = layerCandidate;
+      if (arcMm) *arcMm = nearestAngle * std::abs(helix.GetRho()) * std::hypot(1., helix.GetTanLambda());
     }
   }
   if (!destination) throw std::runtime_error("No forward ECAL-face intersection");

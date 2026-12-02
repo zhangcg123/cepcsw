@@ -69,6 +69,19 @@ int main() {
     if (solver!=KickSolver::DiscreteScan) assert(close(result.sMm,165.,.2));
     for (const auto& trial : result.trials) assert(trial.sMm>=range.lower && trial.sMm<=range.upper);
   }
+  const MaterialKickPath ecalPath(hits,50.);
+  const auto ecalRange=ecalPath.searchRange();
+  assert(ecalRange.lower==range.lower && ecalRange.upper==245.);
+  assert(ecalPath.owner(199.)==2 && ecalPath.owner(200.)==3);
+  assert(ecalPath.owner(245.)==3 && ecalPath.offset(245.)==45.);
+  const ConditionalKickFit gap=[](double s,double b,bool back){return fixture(s,b,back,false,235.);};
+  for (auto solver : {KickSolver::DiscreteScan,KickSolver::ContinuousSimplex,KickSolver::Iterated7D}) {
+    const auto result=solveMaterialKick(ecalPath,gap,controls,solver,std::nullopt,false);
+    if (!result.fitted) throw std::runtime_error(result.error);
+    assert(ecalPath.owner(result.sMm)==3);
+    if (solver!=KickSolver::DiscreteScan) assert(close(result.sMm,235.,.2));
+    for (const auto& trial : result.trials) assert(trial.sMm>=ecalRange.lower && trial.sMm<=ecalRange.upper);
+  }
   for (auto solver : {KickSolver::FixedSite,KickSolver::DiscreteScan,KickSolver::ContinuousSimplex,KickSolver::Iterated7D}) {
     const auto fixed=fit(solver,50.);
     assert(fixed.sMm==50. && close(fixed.b,scan.b,.001) && close(fixed.likelihood.nll2,scan.likelihood.nll2,1.e-5));

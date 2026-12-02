@@ -125,7 +125,8 @@ PairedFitResult BreakpointFitter::fit(const std::vector<edm4hep::TrackerHit>& hi
       if (entry.first!=site) throw std::invalid_argument("Loss value outside selected site");
     const auto fixed=settings.intervalMeanLogLoss.find(site);
     const double b=fixed==settings.intervalMeanLogLoss.end() ? settings.meanLogLoss : fixed->second;
-    return fitConditional(hits,settings,MaterialKickPath(hits).atHit(site),b,runBackward);
+    const MaterialKickPath path(hits);
+    return fitConditional(hits,path,settings,path.atHit(site),b,runBackward);
   }
   if (settings.beamSpotFsrLoss) {
     if (runBackward) throw std::invalid_argument("Beam FSR experiment is RTS only");
@@ -151,13 +152,15 @@ PairedFitResult BreakpointFitter::fit(const std::vector<edm4hep::TrackerHit>& hi
 }
 
 PairedFitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::TrackerHit>& hits,
-    const FitSettings& input, double sMm, double b, bool runBackward) const {
+    const MaterialKickPath& path, const FitSettings& input, double sMm, double b, bool runBackward) const {
   if (hits.size()<3 || !std::isfinite(b) || b<0. || !std::isfinite(std::exp(b)))
     throw std::invalid_argument("Invalid fixed material loss or insufficient hits");
   if (!(input.backwardSeedScale>0.) || !std::isfinite(input.backwardSeedScale))
     throw std::invalid_argument("Invalid inward seed covariance scale");
-  const MaterialKickPath path(hits);
   const int site=path.owner(sMm);
+  const double offset=path.offset(sMm);
+  if (site==static_cast<int>(hits.size())-1 && (!input.chargedEcalEnergy || runBackward))
+    throw std::invalid_argument("A kick after the last hit requires a terminal ECAL observation and RTS");
   auto settings=input;
   settings.intervals={site};
   settings.meanLogLoss=b;
@@ -166,7 +169,7 @@ PairedFitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::Trac
   const bool resolved=combineResolvedEcalMeasurements(settings);
   if (settings.beamSpotFsrLoss) {
     if (runBackward) throw std::invalid_argument("Beam FSR is RTS only");
-    auto fit=fitBeamSpotFsr(hits,settings,sMm,b);
+    auto fit=fitBeamSpotFsr(hits,settings,sMm,b,offset);
     fit.resolvedEcalSum=resolved;
     return {std::move(fit),std::nullopt};
   }
@@ -175,7 +178,6 @@ PairedFitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::Trac
   if (settings.chargedEcalEnergy && settings.neutralEcalEnergy &&
       settings.chargedEcalEnergyMode==ChargedEnergyMode::ElectronPhoton)
     throw std::invalid_argument("Separate photon observation requires electron-only charged energy");
-  const double offset=path.offset(sMm);
   auto first=fitMaterialRTS(hits,settings,b,offset);
   first.kickSMm=sMm;
   first.kickOffsetMm=offset;
@@ -183,6 +185,19 @@ PairedFitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::Trac
   if (!runBackward) return {std::move(first),std::nullopt};
   auto inward=finishBackward(hits,settings,first);
   return {std::move(first),std::move(inward)};
+}
+
+double BreakpointFitter::ecalGapMm(const std::vector<edm4hep::TrackerHit>& hits,
+    const FitSettings& settings) const {
+  if (hits.size()<3) throw std::invalid_argument("Insufficient hits for ECAL extrapolation");
+  auto live=m_adapter.seed(hits,settings.seedScale,settings.beamSpot).filtered;
+  for (std::size_t i=1;i<hits.size();++i)
+    live=m_adapter.advance(live,hits[i-1],hits[i]).filtered;
+  double arcMm=0.;
+  m_adapter.predictCalorimeter(live,hits.back(),&arcMm);
+  if (!std::isfinite(arcMm) || arcMm<=0.)
+    throw std::runtime_error("No positive last-hit to ECAL path length");
+  return arcMm;
 }
 
 FitResult BreakpointFitter::fitNoBreakpointRTS(const std::vector<edm4hep::TrackerHit>& hits,
@@ -304,7 +319,7 @@ FitResult BreakpointFitter::finishBackward(const std::vector<edm4hep::TrackerHit
     result.backwardPredicted.back() = backwardSeed; // seed, no hit update
 
     const int site=settings.intervals.empty() ? -1 : settings.intervals.front();
-    const double offset=site<0 ? 0. : MaterialKickPath(hits).offset(result.kickSMm);
+    const double offset=site<0 ? 0. : result.kickOffsetMm;
     for (int i=static_cast<int>(hits.size())-2;i>=0;--i) {
       const auto step=m_adapter.advanceBackward(result.backwardFiltered[i+1],hits[i+1],hits[i],
           i==site && settings.meanLogLoss!=0.,settings.meanLogLoss,offset);
@@ -322,6 +337,9 @@ FitResult BreakpointFitter::finishBackward(const std::vector<edm4hep::TrackerHit
 FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit>& hits,
     const FitSettings& settings,double b,double offsetMm) const {
   const int interval=settings.intervals.front();
+  const int lastHit=static_cast<int>(hits.size())-1;
+  const bool terminalKick=interval==lastHit;
+  const int receivingHit=std::min(interval+1,lastHit);
   FitResult result;
   result.breakpoints.push_back({interval,b,b,0.,b,0.,0.});
   const auto seed = m_adapter.seed(hits, settings.seedScale, settings.beamSpot);
@@ -375,19 +393,21 @@ FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit
     result.neutralEcal=std::move(neutral);
     return filtered;
   };
+  auto applyKick=[&](TrackState live, TMatrixD& kick) {
+    live=m_adapter.displacedKick(live,b,offsetMm,kick);
+    if (settings.neutralEcalEnergy) {
+      neutralReference=live;
+      if (!settings.delayedNeutral) live=observeNeutral(live);
+      append(neutralReference,live,kick,TMatrixD(5,5),-1);
+      neutralNode=nodeHits.size()-1;
+      kick.UnitMatrix();
+    }
+    return live;
+  };
   for (int i=0;i+1<static_cast<int>(hits.size());++i) {
     auto live=result.filtered.back();
     TMatrixD kick(5,5); kick.UnitMatrix();
-    if (i==interval) {
-      live=m_adapter.displacedKick(live,b,offsetMm,kick);
-      if (settings.neutralEcalEnergy) {
-        neutralReference=live;
-        if (!settings.delayedNeutral) live=observeNeutral(live);
-        append(neutralReference,live,kick,TMatrixD(5,5),-1);
-        neutralNode=nodeHits.size()-1;
-        kick.UnitMatrix();
-      }
-    }
+    if (i==interval) live=applyKick(live,kick);
     const auto step=m_adapter.advance(live,hits[i],hits[i+1]);
     result.predicted.push_back(step.predicted); result.filtered.push_back(step.filtered);
     result.localChi2.push_back(step.chi2); result.chi2+=step.chi2;
@@ -396,8 +416,13 @@ FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit
     hitNodes.push_back(nodeHits.size()-1);
   }
   if (settings.chargedEcalEnergy) {
-    const auto& live=result.filtered.back();
-    constrainChargedEnergy(result,live,m_adapter.predictCalorimeter(live,hits.back()),settings,b);
+    auto live=result.filtered.back();
+    TMatrixD kick(5,5); kick.UnitMatrix();
+    if (terminalKick) live=applyKick(live,kick);
+    auto stepToEcal=m_adapter.predictCalorimeter(live,hits.back());
+    stepToEcal.transport=stepToEcal.transport*kick;
+    const auto& source=terminalKick && neutralNode>=0 ? live : result.filtered.back();
+    constrainChargedEnergy(result,source,std::move(stepToEcal),settings,b);
     const auto& step=std::get<MeasurementStep>(*result.chargedEcalStep);
     const auto p=fixedEnergyProjection(step.predicted,b,false,settings.chargedEcalEnergyMode);
     chargedObservation={p.derivative,TMatrixD(1,1),TMatrixD(1,1)};
@@ -435,7 +460,7 @@ FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit
     obs.derivative.ResizeTo(h); obs.derivative=h;
     if (b!=0.) conditionTrajectory(smoothedMean,smoothedCov,delayedGains,neutralNode,obs);
     result.chi2 += result.neutralEcal->chi2;
-    result.localChi2.at(interval+1) += result.neutralEcal->chi2;
+    result.localChi2.at(receivingHit) += result.neutralEcal->chi2;
     ++result.measurementDimensions;
     if (result.chargedEcalStep) {
       auto& step = std::get<MeasurementStep>(*result.chargedEcalStep);
@@ -470,7 +495,7 @@ FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit
     assignSmoothedNeutralEnergy(*result.neutralEcal,LossTrackState::introduce(track,b,0.));
     if (!settings.delayedNeutral) {
       result.chi2+=result.neutralEcal->chi2; ++result.measurementDimensions;
-      result.localChi2[interval+1]+=result.neutralEcal->chi2;
+      result.localChi2[receivingHit]+=result.neutralEcal->chi2;
     }
   }
   // A zero kick gives the photon observation exactly zero gain in either order.
@@ -502,7 +527,7 @@ FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit
       result.smoothedTotalChi2+=measurement+process;
       if (nodeHits[node]==-2) result.chargedEcalPostfitChi2=measurement+process;
       else {
-        const int hit=nodeHits[node]<0 ? interval+1 : nodeHits[node];
+        const int hit=nodeHits[node]<0 ? receivingHit : nodeHits[node];
         result.smoothedMeasurementChi2[hit]+=measurement;
         result.smoothedProcessChi2[hit]+=process;
         result.smoothedChi2[hit]+=measurement+process;
@@ -593,7 +618,8 @@ void BreakpointFitter::scoreSmoothed(const std::vector<edm4hep::TrackerHit>& hit
           throw std::runtime_error("Invalid smoothed process penalty");
         process+=std::max(0.,penalty);
       }
-      const double neutral = result.neutralEcal && i == static_cast<std::size_t>(result.breakpoints.front().index+1)
+      const double neutral = result.neutralEcal && i == std::min(hits.size()-1,
+          static_cast<std::size_t>(result.breakpoints.front().index+1))
           ? result.neutralEcal->smoothedChi2 : 0.;
       result.smoothedMeasurementChi2[i]=measurement.affine+neutral;
       result.smoothedNativeMeasurementChi2[i]=measurement.native;

@@ -415,9 +415,12 @@ KickFitResult fitMaterialKick(const BreakpointFitter& fitter,const std::vector<e
     const FitSettings& observations,const FreeLossSettings& controls,KickSolver solver,
     std::optional<double> fixedSMm,bool runBackward) {
   try {
-    MaterialKickPath path(hits);
+    std::optional<double> ecalGap;
+    if (!fixedSMm && observations.chargedEcalEnergy && !runBackward)
+      ecalGap=fitter.ecalGapMm(hits,observations);
+    const MaterialKickPath path(hits,ecalGap);
     return solveMaterialKick(path,[&](double s,double b,bool back) {
-      return fitter.fitConditional(hits,observations,s,b,back);
+      return fitter.fitConditional(hits,path,observations,s,b,back);
     },controls,solver,fixedSMm,runBackward);
   } catch (const std::exception& e) {KickFitResult failed;failed.error=e.what();return failed;}
 }

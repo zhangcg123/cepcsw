@@ -45,7 +45,7 @@ FreeLossFitResult FreeLossFitter::fit(const std::vector<edm4hep::TrackerHit>& hi
     if (!std::isfinite(best.b) || !std::isfinite(best.likelihood.nll2) ||
         !std::isfinite(endpoint.ip.omega) || endpoint.ip.omega == 0)
       throw std::runtime_error("Invalid accepted material solution");
-    diagnostic.interval = MaterialKickPath(hits).owner(best.sMm);
+    diagnostic.interval = endpoint.breakpoints.front().index;
     diagnostic.b = best.b;
     diagnostic.sMm = best.sMm;
     diagnostic.locationActive = best.locationActive;
