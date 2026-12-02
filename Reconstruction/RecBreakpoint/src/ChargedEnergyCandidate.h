@@ -14,12 +14,10 @@ struct ChargedEnergyCandidate {
   std::vector<int> pfoIndices;
 };
 
-/// Keep the selected PFO-track ownership; alternate snapshots must uniquely
-/// contain the linked charged cluster's constituent hits. No geometry guess.
+/// Use the selected PFO's linked clusters from the chosen ECAL collection.
 ChargedEnergyCandidate collectChargedEnergy(const edm4hep::Track& track,
     const edm4hep::ReconstructedParticleCollection& pfos,
-    const edm4hep::ClusterCollection& finalClusters,
-    const edm4hep::ClusterCollection& inputClusters,
+    const edm4hep::ClusterCollection& ecalClusters,
     double stochasticError, double constantError);
 } // namespace breakpoint
 #endif

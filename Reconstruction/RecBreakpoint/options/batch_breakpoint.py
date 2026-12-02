@@ -60,12 +60,12 @@ BP_CONTROLS = ('BP_INTERVALS', 'BP_INTERVAL_SELECTION_MODE', 'BP_LOSS_STATE_MODE
                'BP_SELECT_TRUTH_PRODUCTION_ELECTRONS', 'BP_KICK_SOLVER',
                'BP_NEUTRAL_THETA_MRAD', 'BP_NEUTRAL_PHI_MRAD',
                'BP_NEUTRAL_STOCHASTIC', 'BP_NEUTRAL_CONSTANT',
-               'BP_INCLUDE_HCAL', 'BP_HCAL_SCALE', 'BP_HCAL_STOCHASTIC', 'BP_HCAL_CONSTANT', 'BP_RUN_BOTH_CALO',
+               'BP_INCLUDE_HCAL', 'BP_HCAL_SCALE', 'BP_HCAL_STOCHASTIC', 'BP_HCAL_CONSTANT',
                'BP_BACKWARD_SEED_SCALE',
                'BP_ORDINARY_BACKWARD_FILTER', 'BP_FREE_LOSS_BACKWARD_FILTER',
                'BP_TRUTH_BACKWARD_FILTER',
                'BP_FREE_LOSS_FIT', 'BP_FSR_LOSS', 'BP_CHARGED_ECAL_MEASUREMENT',
-               'BP_ECAL_CONSTRAINT_INPUT', 'BP_CHARGED_ECAL_INPUT_CLUSTERS', 'BP_CHARGED_ECAL_ENERGY_MODE',
+               'BP_CALO_CONSTRAINT_INPUT', 'BP_CALO_ENERGY_MODE',
                'BP_NEUTRAL_ECAL_MEASUREMENT', 'BP_EXPERIMENTAL_DELAYED_NEUTRAL',
                'BP_CHARGED_ECAL_STOCHASTIC', 'BP_CHARGED_ECAL_CONSTANT',
                'BP_FREE_LOSS_MAX_LOG_LOSS', 'BP_FREE_LOSS_MAX_CALLS',
@@ -145,6 +145,13 @@ def create(path, text):
 
 
 def validate_kick_steering(controls):
+    for old, replacement in (
+            ('BP_ECAL_CONSTRAINT_INPUT', 'BP_CALO_CONSTRAINT_INPUT'),
+            ('BP_CHARGED_ECAL_ENERGY_MODE', 'BP_CALO_ENERGY_MODE'),
+            ('BP_CHARGED_ECAL_INPUT_CLUSTERS', 'BP_CALO_CONSTRAINT_INPUT'),
+            ('BP_RUN_BOTH_CALO', 'BP_INCLUDE_HCAL')):
+        if old in controls:
+            raise ValueError(f'{old} was removed; use {replacement}. Regenerate old breakpoint cards.')
     if float(controls.get('BP_MEAN_LOG_LOSS', '0')) != 0:
         raise ValueError('BP_MEAN_LOG_LOSS was retired: ordinary is the no-kick fit')
     if controls.get('BP_LOCATION_SCAN_SETUPS', '').strip():
@@ -226,7 +233,7 @@ def prepare():
         if retired in os.environ:
             raise ValueError(retired + ' was removed; use BP_BEAM_SPOT_CONSTRAINT')
     if 'BP_RESOLVED_ECAL_ENERGY_MODE' in os.environ:
-        raise ValueError('BP_RESOLVED_ECAL_ENERGY_MODE was removed; use BP_CHARGED_ECAL_ENERGY_MODE')
+        raise ValueError('BP_RESOLVED_ECAL_ENERGY_MODE was removed; use BP_CALO_ENERGY_MODE')
     # Freeze fit environment and card content now, not when a queued job starts.
     controls = {key: os.environ[key] for key in BP_CONTROLS if key in os.environ}
     controls['BP_FSR_LOSS'] = str(int(fsr_loss_enabled(os.environ)))
@@ -236,36 +243,33 @@ def prepare():
         controls.setdefault(key, value)
     if 'breakpoint' in stages:
         validate_kick_steering(os.environ)
-    controls.setdefault('BP_ECAL_CONSTRAINT_INPUT', 'PreReclustering')
-    controls.setdefault('BP_CHARGED_ECAL_ENERGY_MODE', 'ElectronPhoton')
+    controls.setdefault('BP_CALO_CONSTRAINT_INPUT', 'PreReclustering')
+    controls.setdefault('BP_CALO_ENERGY_MODE', 'ElectronPhoton')
     controls.setdefault('BP_NEUTRAL_THETA_MRAD', '25')
     controls.setdefault('BP_NEUTRAL_PHI_MRAD', '200')
-    controls.setdefault('BP_RUN_BOTH_CALO', '0')
-    controls.setdefault('BP_INCLUDE_HCAL', controls['BP_RUN_BOTH_CALO'])
+    controls.setdefault('BP_INCLUDE_HCAL', '0')
     controls.setdefault('BP_HCAL_SCALE', '4.0')
     controls.setdefault('BP_HCAL_STOCHASTIC', '0.30')
     controls.setdefault('BP_HCAL_CONSTANT', '0.07')
     for key in ('BP_SELECT_TRUTH_PRODUCTION_ELECTRONS',
                 'BP_TRUTH_OVERRIDE', 'BP_VERBOSE', 'BP_VERIFY_KF', 'BP_FREE_LOSS_FIT',
-                'BP_INCLUDE_HCAL', 'BP_RUN_BOTH_CALO',
+                'BP_INCLUDE_HCAL',
                 'BP_CHARGED_ECAL_MEASUREMENT',
                 'BP_NEUTRAL_ECAL_MEASUREMENT', 'BP_EXPERIMENTAL_DELAYED_NEUTRAL',
                 'BP_BEAM_SPOT_CONSTRAINT', 'BP_ORDINARY_BACKWARD_FILTER',
                 'BP_FREE_LOSS_BACKWARD_FILTER',
                 'BP_TRUTH_BACKWARD_FILTER'):
         if key in controls: controls[key] = str(int(boolean(controls[key])))
-    if controls.get('BP_ECAL_CONSTRAINT_INPUT', 'PreReclustering') not in ('PreReclustering', 'FinalPFO'):
-        raise ValueError('BP_ECAL_CONSTRAINT_INPUT must be PreReclustering or FinalPFO')
-    if controls['BP_INCLUDE_HCAL'] == '1' and controls['BP_ECAL_CONSTRAINT_INPUT'] != 'PreReclustering':
+    if controls.get('BP_CALO_CONSTRAINT_INPUT', 'PreReclustering') not in ('PreReclustering', 'FinalPFO'):
+        raise ValueError('BP_CALO_CONSTRAINT_INPUT must be PreReclustering or FinalPFO')
+    if controls['BP_INCLUDE_HCAL'] == '1' and controls['BP_CALO_CONSTRAINT_INPUT'] != 'PreReclustering':
         raise ValueError('BP_INCLUDE_HCAL requires PreReclustering')
-    if controls['BP_RUN_BOTH_CALO'] == '1' and controls['BP_INCLUDE_HCAL'] != '1':
-        raise ValueError('BP_RUN_BOTH_CALO requires BP_INCLUDE_HCAL=1')
     hcal = [float(controls[k]) for k in ('BP_HCAL_SCALE', 'BP_HCAL_STOCHASTIC', 'BP_HCAL_CONSTANT')]
     if any(not math.isfinite(v) for v in hcal) or hcal[0] <= 0 or min(hcal[1:]) < 0 or sum(hcal[1:]) <= 0:
         raise ValueError('Invalid HCAL calibration/resolution')
-    charged_mode = controls['BP_CHARGED_ECAL_ENERGY_MODE']
+    charged_mode = controls['BP_CALO_ENERGY_MODE']
     if charged_mode not in ('ElectronOnly', 'ElectronPhoton'):
-        raise ValueError('BP_CHARGED_ECAL_ENERGY_MODE must be ElectronOnly or ElectronPhoton')
+        raise ValueError('BP_CALO_ENERGY_MODE must be ElectronOnly or ElectronPhoton')
     templates = {}
     paths = {'sim': repo/'DumpGsfTrks/sim.py.bk', 'trk': repo/'DumpGsfTrks/trk.py.bk',
              'calodigi': repo/'DumpGsfTrks/calodigi.py.bk',
@@ -447,15 +451,13 @@ def verify_solver_families(root_file, controls):
     keys = ('event_index', 'input_track_index', 'production_electron_track_selected')
     required = {'kick_solver', 'status', 'free_loss_rts_pt', 'free_loss_likelihood_nll2', *keys}
     shared = {'rts_pt', 'rts_ip_parameters'}
-    bases = ('', 'ecal_only_') if controls.get('BP_RUN_BOTH_CALO') == '1' else ('',)
     fsr = fsr_loss_enabled(controls)
-    for prefix in bases:
-        for field in ('result_status', 'rts_ip_parameters'):
-            required.add(prefix + 'charged_ecal_free_loss_' + field)
-            shared.add(prefix + 'charged_ecal_ordinary_' + field)
-        if fsr:
-            required.update(prefix + 'charged_ecal_free_loss_fsr_' + field
-                            for field in ('status', 'energy', 'electron_p4'))
+    for field in ('result_status', 'rts_ip_parameters'):
+        required.add('charged_ecal_free_loss_' + field)
+        shared.add('charged_ecal_ordinary_' + field)
+    if fsr:
+        required.update('charged_ecal_free_loss_fsr_' + field
+                        for field in ('status', 'energy', 'electron_p4'))
 
     primary_rows = None
     canonical = False
@@ -469,8 +471,7 @@ def verify_solver_families(root_file, controls):
         tree_required = required | shared if solver == 'FixedSite' else required
         if canonical:
             tree_required = {canonical_name(branch) for branch in tree_required}
-            for base in bases:
-                tree_required.update(required_hypothesis_fields(base, solver == 'FixedSite', fsr))
+            tree_required.update(required_hypothesis_fields('', solver == 'FixedSite', fsr))
         for branch in sorted(tree_required):
             if not tree.GetBranch(branch):
                 raise RuntimeError(f'Missing {name}.{branch}')
@@ -601,47 +602,15 @@ def cleanup_intermediate(job, manifest, stage, produced_identity, cleanup_ready)
 
 
 def verify_job_output(job, stage):
+    controls = job.get('controls', {})
     if stage == 'breakpoint':
-        validate_kick_steering(job.get('controls', {}))
-    ready = verify(Path(job['files'][stage]), stage,
-                  job.get('controls', {}).get('BP_ECAL_CONSTRAINT_INPUT'),
+        validate_kick_steering(controls)
+    # REC-only jobs may still use an already frozen manifest.
+    calo_input = controls.get('BP_CALO_CONSTRAINT_INPUT', controls.get('BP_ECAL_CONSTRAINT_INPUT'))
+    return verify(Path(job['files'][stage]), stage, calo_input,
                   forbidden_collections=job.get('rec_drop_collections', ()) if stage == 'rec' else (),
-                  family_controls=job['controls'] if stage == 'breakpoint' and
-                  job.get('controls', {}).get('BP_KICK_SOLVER') == 'ThreeFamilies' else None)
-    if stage == 'breakpoint' and job.get('controls',{}).get('BP_RUN_BOTH_CALO') == '1':
-        verify_calo_comparison(job)
-    return ready
-
-
-def verify_calo_comparison(job):
-    import ROOT
-    path=job['files']['breakpoint']
-    frame=ROOT.RDataFrame('breakpoint',path)
-    required={'run_both_calo','include_hcal_energy'}
-    fsr=fsr_loss_enabled(job.get('controls',{}))
-    for prefix in ('','ecal_only_'):
-        required.update(prefix+'null_110_'+suffix for suffix in ('fit_status','nll2','ip_parameters'))
-        for family in ('charged_ecal_ordinary_','charged_ecal_free_loss_',
-                       'neutral_ecal_ordinary_','neutral_ecal_free_loss_'):
-            required.update(prefix+family+suffix for suffix in ('result_status','rts_ip_parameters','constraint_mask'))
-        if fsr:
-            for family in ('fsr_only_110_','charged_ecal_free_loss_fsr_','neutral_ecal_free_loss_fsr_'):
-                required.update(prefix+family+suffix for suffix in ('status','energy','electron_p4'))
-    columns=set(map(str,frame.GetColumnNames()))
-    if HB+'result_status' in columns:
-        required={canonical_name(name) for name in required}
-        for base in ('','ecal_only_'):
-            required.update(required_hypothesis_fields(base, True, fsr))
-    missing=required-columns
-    if missing: raise RuntimeError('Missing same-file calorimeter results: '+', '.join(sorted(missing)))
-    flags=frame.AsNumpy(['run_both_calo','include_hcal_energy'])
-    if not flags['run_both_calo'].all() or not flags['include_hcal_energy'].all():
-        raise RuntimeError('Incorrect same-file calorimeter mode flags')
-    selected={int(v) for v in job.get('controls',{}).get('BP_SELECTED','').split(',') if v.strip()}
-    expected=[i for i in range(job['nevt']) if not selected or i in selected]
-    events=ROOT.RDataFrame('neutral_pfos',path).AsNumpy(['event_index'])['event_index'].tolist()
-    if events != expected: raise RuntimeError('Incomplete same-file calorimeter output')
-    print(f'Same-file calorimeter results verified: {len(expected)} events, {len(flags["run_both_calo"])} shared track rows',flush=True)
+                  family_controls=controls if stage == 'breakpoint' and
+                  controls.get('BP_KICK_SOLVER') == 'ThreeFamilies' else None)
 
 
 def run(manifest):

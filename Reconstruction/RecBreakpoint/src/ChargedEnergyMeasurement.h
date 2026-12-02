@@ -9,7 +9,7 @@ enum class ChargedEnergyMode { ElectronOnly, ElectronPhoton };
 inline ChargedEnergyMode parseChargedEnergyMode(const std::string& value) {
   if (value == "ElectronOnly") return ChargedEnergyMode::ElectronOnly;
   if (value == "ElectronPhoton") return ChargedEnergyMode::ElectronPhoton;
-  throw std::invalid_argument("ChargedEcalEnergyMode must be ElectronOnly or ElectronPhoton");
+  throw std::invalid_argument("CaloEnergyMode must be ElectronOnly or ElectronPhoton");
 }
 
 struct ChargedEnergyProjection {

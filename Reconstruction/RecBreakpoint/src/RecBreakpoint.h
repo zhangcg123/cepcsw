@@ -83,7 +83,6 @@ private:
   DataHandle<edm4hep::ReconstructedParticleCollection> m_prePfos{"CyberPFOPreReclustering", Gaudi::DataHandle::Reader, this};
   DataHandle<edm4hep::ClusterCollection> m_preEcalClusters{"EcalClusterPreReclustering", Gaudi::DataHandle::Reader, this};
   DataHandle<edm4hep::ClusterCollection> m_preHcalClusters{"HcalClusterPreReclustering", Gaudi::DataHandle::Reader, this};
-  DataHandle<edm4hep::ClusterCollection> m_chargedEcalClusters{"", Gaudi::DataHandle::Reader, this};
   DataHandle<gsftruth::G4BremsPhotonCollection> m_fsrPhotons{"GsfG4FsrPhotons", Gaudi::DataHandle::Reader, this};
   DataHandle<gsftruth::G4BremsPhotonStepCollection> m_fsrSteps{"GsfG4FsrPhotonSteps", Gaudi::DataHandle::Reader, this};
   DataHandle<gsftruth::GeneratorPhotonLinkCollection> m_fsrOrigins{"GsfGeneratorFsrLinks", Gaudi::DataHandle::Reader, this};
@@ -113,12 +112,11 @@ private:
   Gaudi::Property<bool> m_beamFsrLoss{this, "ExperimentalBeamSpotFsrLoss", true};
   Gaudi::Property<bool> m_chargedEcalMeasurement{this, "ChargedEcalMeasurement", true};
   Gaudi::Property<bool> m_includeHcal{this, "IncludeHcalEnergy", false};
-  Gaudi::Property<bool> m_runBothCalo{this, "RunBothCalo", false};
   Gaudi::Property<double> m_hcalScale{this, "HcalEnergyScale", 4.0};
   Gaudi::Property<double> m_hcalStochastic{this, "HcalStochasticError", 0.30};
   Gaudi::Property<double> m_hcalConstant{this, "HcalConstantError", 0.07};
-  Gaudi::Property<std::string> m_ecalConstraintInput{this, "EcalConstraintInput", "PreReclustering"};
-  Gaudi::Property<std::string> m_chargedEcalEnergyMode{this, "ChargedEcalEnergyMode", "ElectronPhoton"};
+  Gaudi::Property<std::string> m_caloConstraintInput{this, "CaloConstraintInput", "PreReclustering"};
+  Gaudi::Property<std::string> m_caloEnergyMode{this, "CaloEnergyMode", "ElectronPhoton"};
   Gaudi::Property<bool> m_neutralEcalMeasurement{this, "NeutralEcalMeasurement", false};
   Gaudi::Property<bool> m_delayedNeutralExperiment{this, "ExperimentalDelayedNeutral", false};
   Gaudi::Property<double> m_chargedEcalStochasticError{this, "ChargedEcalStochasticError", 0.011};
@@ -149,8 +147,7 @@ private:
   std::unique_ptr<breakpoint::BreakpointTrackSystem> m_system;
   std::unique_ptr<TGeoNavigator> m_truthNavigator;
   breakpoint::TruthBreakpointTuple m_truthOwnership;
-  breakpoint::CalorimeterFitTuple m_calo, m_ecalOnly;
-  bool m_recordRunBothCalo=false;
+  breakpoint::CalorimeterFitTuple m_calo;
   double m_bz = 0;
   std::shared_ptr<TFile> m_file; // Shared by the solver instances until the last finalizes.
   Gaudi::Property<std::string> m_solverResultTree{this, "SolverResultTree", "",
@@ -195,7 +192,7 @@ private:
   double m_recordHcalScale = 4, m_recordHcalStochastic = .30, m_recordHcalConstant = .07;
   double m_chargedCaloEnergy = 0, m_chargedCaloError = 0;
   double m_neutralCaloEnergy = 0, m_neutralCaloError = 0;
-  std::string m_recordChargedEcalInput, m_recordChargedEcalEnergyMode;
+  std::string m_recordChargedEcalEnergyMode;
   std::string m_recordChargedEcalEffectiveMode;
   std::string m_recordEcalConstraintInput, m_recordEcalConstraintPfos, m_recordEcalConstraintClusters;
   std::string m_chargedEcalSelectionError;

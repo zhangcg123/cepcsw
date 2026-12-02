@@ -29,7 +29,7 @@ The parent branch used Persistent6D for a selected breakpoint.
 
 The maintained card, new batch manifests and compiled algorithm default to
 ECAL-only. Set `BP_INCLUDE_HCAL=1` to include associated HCAL. This requires
-`EcalConstraintInput=PreReclustering` and charged clusters from the same snapshot.
+`CaloConstraintInput=PreReclustering` and charged clusters from the same snapshot.
 Read `include_hcal_energy` to identify the primary measurement in an existing file.
 
 The selected charged PFO contributes its linked pre-HCAL clusters. A trackless,
@@ -73,36 +73,19 @@ calorimeter hits are duplicated in the flat tuple.
 
 ## Build and run
 
-### Same-file ECAL-only and ECAL+HCAL comparison
+### Comparing the calorimeter measurements
 
-Set `BP_RUN_BOTH_CALO=1` to save both measurements in one flat file. This
-selects an HCAL-enabled primary and an ECAL-only comparison for each solver.
-The two measurements share the input clusters, tracker000 and beam100 fits
-within a solver. Calorimeter-dependent hypotheses are fitted for each measurement.
+Each run uses one calorimeter measurement. Set `BP_INCLUDE_HCAL=0` for
+ECAL-only or `BP_INCLUDE_HCAL=1` for ECAL+HCAL. To compare them on the
+same tracks, run the same REC sample and event selection with separate
+output paths. The previous same-file layout remains readable. In those
+files, `run_both_calo` identifies the paired layout and `ecal_only_*`
+holds the ECAL-only fit.
 
-In paired mode, unprefixed result names refer to ECAL+HCAL.
-The ECAL-only result names add `ecal_only_`, for example
-`ecal_only_bp110_no_ebrem_no_fsr_minus2_log_likelihood`, `ecal_only_bp110_fsr_only_fsr_photon_energy_gev`,
-`ecal_only_bp110_ebrem_only_electron_ip_parameters` and
-`ecal_only_bp110_ebrem_and_fsr_electron_p4`. Statuses, applied/requested
-masks, optimizer diagnostics, minimized likelihoods, covariances and fitted
-losses remain separate. Both branches independently fall back to the shared
-accepted beam/tracker result. H0 and HF are attempted before truth-location
-matching in both branches, so a truth-hook failure does not discard them.
-
-The ECAL-only family is flat-only: it publishes no extra EDM collection and
-omits `*_rts_index` fields. Use its saved parameters directly. Its shared 000/100
-fallbacks are the unprefixed fields. `run_both_calo` identifies the new layout;
-`include_hcal_energy` still describes the primary. Raw ECAL measurements and
-calibrated HCAL components are saved once and identify both observations.
-There is no `_ecal_only.root` companion, second event tree or repeated input row.
-
-The switch defaults off in the card/helper for single-mode workflows. It
-requires primary HCAL enabled. Ordinary 111 remains available when enabled.
-Existing outputs block overwrites. The worker requires both result families,
-mode flags and complete event coverage before
-completion. Retired two-file manifests are rejected before submission/start;
-regenerate the unsubmitted campaign rather than editing frozen cards.
+Regenerate prepared breakpoint cards that use `EcalConstraintInput`,
+`ChargedEcalEnergyMode`, `ChargedEcalInputClusters`, or `RunBothCalo`.
+New cards use `CaloConstraintInput` and `CaloEnergyMode`. Both charged
+and neutral clusters come from the selected PFO snapshot.
 
 For REC-only production use `SAMPLE_REGION=higgs STAGES=breakpoint BP_KICK_SOLVER=ThreeFamilies` with
 `subbreakpointjobs.sh`. `WALLTIME_FLAVOUR=mid` is frozen in each manifest and
@@ -294,7 +277,7 @@ once within a track. Different tracks may independently select the same cluster
 when their windows overlap: this is not exclusive event-wide ownership.
 The per-event `neutral_pfos` tree remains separate and records final CyberPFOPID,
 unchanged. Track-row charged_pfo_* diagnostics also remain final-PFO information.
-The constraint observations use `EcalConstraintInput`, default PreReclustering;
+The constraint observations use `CaloConstraintInput`, default PreReclustering;
 their source collection names are saved explicitly in each track row.
 All track-output names must differ
 from each other and the input. Each successful result contains IP, first-hit,
@@ -883,7 +866,7 @@ iteration is introduced. See [the exact objective](docs/smoothed-objective.md).
 ordinary and free-loss fits. With exactly one charged PFO from the selected input
 linked to the input track, it selects its hit-supported ECAL shower(s).
 
-`EcalConstraintInput` is the shared source selector for charged and neutral
+`CaloConstraintInput` is the shared source selector for charged and neutral
 observations (compiled/card default **PreReclustering**):
 
 | Value | PFOs | Linked ECAL clusters |
@@ -901,20 +884,7 @@ An existing collection with no eligible cluster retains the existing earlier-sta
 fallback behavior. Passive neutral collection uses this selector even when its
 fit constraint is off.
 
-`ChargedEcalInputClusters` remains an optional energy-source override; its new
-compiled/card default is the empty string, meaning the linked ECAL collection
-selected above. To reproduce the previous maintained merged-source campaign,
-set `EcalConstraintInput="FinalPFO"` and `ChargedEcalInputClusters="TrkMergedECAL"`.
-For an explicit alternate snapshot, every linked charged-cluster hit identity (cell ID
-and copied 3D position, not calibrated energy or new collection index) must
-belong to exactly one input cluster. The source may contain additional hits
-absent from the final cached hit list. No match or multiple matches leave the
-constraint unavailable/ambiguous; there is no nearest-cluster fallback, whole-
-event energy sum, truth matching, or new track-link output. Deduplicate selected
-source clusters before adding energy/errors. This selection does not relabel
-the independent neutral clusters in `TrkMergedECAL` as charged.
-
-`ChargedEcalEnergyMode` is a sub-option under that same constraint:
+`CaloEnergyMode` is a sub-option under that same constraint:
 
 | Value | Predicted scalar energy at ECAL |
 |---|---|
@@ -926,7 +896,7 @@ Ordinary and free-loss RTS share the following observation routing.
 | Track situation | Charged stage110 | Neutral stage111 (when enabled) |
 |---|---|---|
 | No selected breakpoint | Charged energy measures electron only | Copy preceding accepted stage |
-| One breakpoint, no collected neutral | Charged energy measures electron only or electron+photon, according to ChargedEcalEnergyMode | Copy preceding accepted stage |
+| One breakpoint, no collected neutral | Charged energy measures electron only or electron+photon, according to CaloEnergyMode | Copy preceding accepted stage |
 | One breakpoint, collected neutral, ElectronOnly | Charged energy measures electron only | Charged electron and neutral photon measured separately |
 | One breakpoint, collected neutral, ElectronPhoton | Charged+neutral total measures electron+photon total | Charged electron and neutral photon measured separately |
 
@@ -981,19 +951,17 @@ Example steering for the charged/neutral constraints:
 
 ```python
 fit.ChargedEcalMeasurement = True
-fit.EcalConstraintInput = "PreReclustering"
-fit.ChargedEcalInputClusters = ""
-fit.ChargedEcalEnergyMode = "ElectronPhoton"  # or "ElectronOnly", resolved or unresolved
+fit.CaloConstraintInput = "PreReclustering"
+fit.CaloEnergyMode = "ElectronPhoton"  # or "ElectronOnly", resolved or unresolved
 fit.NeutralEcalMeasurement = True  # applied only with a collected neutral and a breakpoint
 fit.ElossOn = False
 ```
 
 The maintained card loads the selected pre-PFO graph even for passive neutral
-collection. An alternate charged energy collection is added only when the charged
-constraint is enabled. The input controls and `BP_CHARGED_ECAL_ENERGY_MODE`
+collection. The input selector and `BP_CALO_ENERGY_MODE`
 are frozen into prepared batch jobs. For example,
-`BP_CHARGED_ECAL_MEASUREMENT=1 BP_ECAL_CONSTRAINT_INPUT=PreReclustering
-BP_CHARGED_ECAL_ENERGY_MODE=ElectronPhoton BP_NEUTRAL_ECAL_MEASUREMENT=1`.
+`BP_CHARGED_ECAL_MEASUREMENT=1 BP_CALO_CONSTRAINT_INPUT=PreReclustering
+BP_CALO_ENERGY_MODE=ElectronPhoton BP_NEUTRAL_ECAL_MEASUREMENT=1`.
 Old cards that omit the selector now inherit the new compiled pre-PFO default:
 reprepare them with explicit FinalPFO for legacy inputs, or with the new card
 for regenerated rec files. Do not silently edit frozen cards. Native
@@ -1026,25 +994,23 @@ remain unconstrained for every switch combination. Only the neutral update
 requires a selected breakpoint; unavailable/failed additions preserve the preceding
 accepted constraints with an explicit status. The legacy `free_loss_charged_ecal_*` selection
 fields remain the shared charged observation (status 2 means selected, not success).
-`charged_ecal_input_clusters`, `charged_ecal_energy_mode`,
+`charged_ecal_energy_mode`,
 `charged_ecal_source_cluster_indices` and `charged_ecal_selection_error`
 record the source and interpretation of that observation.
 `ecal_constraint_input`, `ecal_constraint_input_pfos`, and
 `ecal_constraint_input_clusters` record the common selector and resolved PFO/ECAL
-names; the charged override, when present, is separately recorded by
-`charged_ecal_input_clusters`. Pre-PFO cluster indices refer to the rec snapshot,
+names. Pre-PFO cluster indices refer to the rec snapshot,
 not to the unchanged final-PFO diagnostic tree. The main tree still saves all
 selected neutral energies and errors directly.
 
 Steering (ordinary and free-loss share these inputs):
 
 ```python
-fit.EcalConstraintInput = "PreReclustering"  # default; alternative: "FinalPFO"
-fit.ChargedEcalInputClusters = ""           # direct linked ECAL energy
+fit.CaloConstraintInput = "PreReclustering"  # default; alternative: "FinalPFO"
 ```
 
-The batch helper freezes `BP_ECAL_CONSTRAINT_INPUT` (default PreReclustering)
-and `BP_CHARGED_ECAL_INPUT_CLUSTERS` into the generated card. New manifests
+The batch helper freezes `BP_CALO_CONSTRAINT_INPUT` (default PreReclustering)
+into the generated card. New manifests
 requesting PreReclustering require the pre-PFO/cluster/hit collections during
 rec verification, before deleting their owned calodigi input. Existing manifests
 without this new control retain their previous rec-validation contract.
@@ -1117,14 +1083,12 @@ the native source/predicted/filtered states, `F` and `Q`.
 | NeutralLossThetaWindowMrad, NeutralLossPhiWindowMrad | Compiled: 10, 200; maintained card/batch: 25, 200 | Positive angular half-windows [mrad] about input `AtCalorimeter` direction for reconstructed neutral-cluster selection; card/batch theta total width is 50 mrad |
 | NeutralLossStochasticError, NeutralLossConstantError | 0.011, 0.004 | Provisional per-cluster `sigma_E = a sqrt(E/GeV) GeV + c E`; selected cluster variances add independently |
 | FreeLossFit | true | Normalized-likelihood optimization of the Gaussian loss-prior center for one Persistent6D interval; input KF fallback on failure/unsupported interval |
-| ChargedEcalMeasurement | true | Two cumulative charged-stage RTS families; ChargedEcalEnergyMode chooses electron-only or total-energy treatment |
-| EcalConstraintInput | PreReclustering | Common charged/neutral PFO source: PreReclustering or FinalPFO; BP_ECAL_CONSTRAINT_INPUT |
-| ChargedEcalInputClusters | empty | Use selected PFO-linked ECAL collection; optional alternate collection uses hit matching; BP_CHARGED_ECAL_INPUT_CLUSTERS |
-| ChargedEcalEnergyMode | ElectronPhoton | 110: ElectronOnly always charged-only; ElectronPhoton uses charged energy without a neutral, charged+neutral total when collected; no breakpoint uses electron-only;111 stays separate; BP_CHARGED_ECAL_ENERGY_MODE |
+| ChargedEcalMeasurement | true | Two cumulative charged-stage RTS families; CaloEnergyMode chooses electron-only or total-energy treatment |
+| CaloConstraintInput | PreReclustering | Common charged/neutral PFO source: PreReclustering or FinalPFO; BP_CALO_CONSTRAINT_INPUT |
+| CaloEnergyMode | ElectronPhoton | 110: ElectronPhoton uses charged plus eligible neutral energy. ElectronOnly selects charged energy for H0, HF and Hβ. The 110 joint FSR path still includes eligible neutrals. 111 uses separate observations. BP_CALO_ENERGY_MODE |
 | NeutralEcalMeasurement | false | Two cumulative neutral-stage RTS families; inherit enabled beam/charged, add a post-loss scalar KF update retaining track/loss correlations |
 | ExperimentalDelayedNeutral | false | Branch experiment: delay neutral free-loss RTS measurement until after initial smoothing; BP_EXPERIMENTAL_DELAYED_NEUTRAL; ordinary and other families unchanged |
 | ChargedEcalStochasticError, ChargedEcalConstantError | 0.011, 0.004 | Provisional positive per-cluster sigma_E coefficients; `BP_CHARGED_ECAL_STOCHASTIC` and `BP_CHARGED_ECAL_CONSTANT` |
-| RunBothCalo | false | Same-file ECAL-only control for the HCAL-enabled primary, sharing tracker/beam fits; requires scans off; `BP_RUN_BOTH_CALO` |
 | IncludeHcalEnergy | false | `BP_INCLUDE_HCAL=1` adds associated pre-HCAL to the calorimeter observations |
 | HcalEnergyScale | 4.0 | Multiply pre-HCAL cluster energies once; `BP_HCAL_SCALE` |
 | HcalStochasticError, HcalConstantError | 0.30, 0.07 | Per-cluster sigma in GeV = `0.30 sqrt(E_H/GeV) GeV + 0.07 E_H`, with calibrated E_H; `BP_HCAL_STOCHASTIC`, `BP_HCAL_CONSTANT` |
@@ -1529,7 +1493,6 @@ Do not rebuild/install shared runtime libraries while campaign jobs are active.
 | PARTICLES / THETAS / TRANSVERSE_MOMENTA | e- / 85 / 2.0 | Particle remains active; theta and pT are filename labels only when SAMPLE_REGION is empty |
 | MEMORY_MB | 5000 | Scheduler memory request |
 | WALLTIME_FLAVOUR | default | Frozen scheduler walltime; default omits `-wt`; test/short/mid/long/special pass through |
-| BP_RUN_BOTH_CALO | 0 | Enable both calorimeter measurements in one file. Requires HCAL enabled. |
 | DRY_RUN | 0 | 1 prepares/prints without calling scheduler |
 | BP_SIGMA_LOG_LOSS | 0.001 | Finite positive prior sigma of b=-log(z), shared by ordinary, free-loss and truth-assisted fits |
 | BP_NEUTRAL_THETA_MRAD / BP_NEUTRAL_PHI_MRAD | 25 / 200 | Neutral-collection angular half-windows [mrad]; theta total width is 50 mrad; frozen into every newly prepared manifest/card, with explicit overrides preserved |

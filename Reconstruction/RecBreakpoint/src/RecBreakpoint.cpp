@@ -90,8 +90,6 @@ DECLARE_COMPONENT(RecBreakpoint)
 RecBreakpoint::RecBreakpoint(const std::string& name, ISvcLocator* locator)
     : Algorithm(name, locator) {
   declareProperty("InputTracks", m_input, "Tracks whose reconstructed hits are refitted");
-  declareProperty("ChargedEcalInputClusters", m_chargedEcalClusters,
-                  "Empty uses the selected PFO's ECAL collection; explicit alternate sources use constituent-hit provenance");
   for (std::size_t i=0; i<m_constraintOutputs.size(); ++i)
     declareProperty(constraintOutputProperties[i], m_constraintOutputs[i],
                     "Cumulative constraint-stage RTS output; empty when disabled");
@@ -121,7 +119,7 @@ StatusCode RecBreakpoint::initialize() {
   try {
     breakpoint::parseKickSolver(m_kickSolver.value());
     breakpoint::parseSeedHitSelection(m_seedHitSelection.value());
-    breakpoint::parseChargedEnergyMode(m_chargedEcalEnergyMode.value());
+    breakpoint::parseChargedEnergyMode(m_caloEnergyMode.value());
   } catch (const std::exception& exception) {
     error() << exception.what() << endmsg;
     return StatusCode::FAILURE;
@@ -144,14 +142,14 @@ StatusCode RecBreakpoint::initialize() {
     error() << "IntervalSelectionMode and BreakpointIntervals require KickSolver=FixedSite" << endmsg;
     return StatusCode::FAILURE;
   }
-  m_recordEcalConstraintInput = m_ecalConstraintInput.value();
+  m_recordEcalConstraintInput = m_caloConstraintInput.value();
   if (m_recordEcalConstraintInput != "PreReclustering" && m_recordEcalConstraintInput != "FinalPFO") {
-    error() << "EcalConstraintInput must be PreReclustering or FinalPFO" << endmsg;
+    error() << "CaloConstraintInput must be PreReclustering or FinalPFO" << endmsg;
     return StatusCode::FAILURE;
   }
   const bool preReclustering = m_recordEcalConstraintInput == "PreReclustering";
   if (m_includeHcal && !preReclustering) {
-    error() << "IncludeHcalEnergy requires EcalConstraintInput=PreReclustering" << endmsg;
+    error() << "IncludeHcalEnergy requires CaloConstraintInput=PreReclustering" << endmsg;
     return StatusCode::FAILURE;
   }
   try {
@@ -165,21 +163,9 @@ StatusCode RecBreakpoint::initialize() {
   }
   m_recordEcalConstraintPfos = preReclustering ? m_prePfos.objKey() : m_pidPfos.objKey();
   m_recordEcalConstraintClusters = preReclustering ? m_preEcalClusters.objKey() : m_ecalClusters.objKey();
-  m_recordChargedEcalInput = m_chargedEcalClusters.objKey().empty()
-      ? m_recordEcalConstraintClusters : m_chargedEcalClusters.objKey();
-  if (m_includeHcal && m_recordChargedEcalInput != m_preEcalClusters.objKey()) {
-    error() << "IncludeHcalEnergy requires charged pre-ECAL clusters from the same snapshot" << endmsg;
-    return StatusCode::FAILURE;
-  }
-  m_recordChargedEcalEnergyMode = m_chargedEcalEnergyMode.value();
-  if (m_chargedEcalMeasurement && (m_recordChargedEcalInput.empty() ||
-      (m_recordChargedEcalEnergyMode == "ElectronPhoton" && m_eloss))) {
-    error() << "ChargedEcalInputClusters must be nonempty; ElectronPhoton requires"
-            << " ElossOn=False" << endmsg;
-    return StatusCode::FAILURE;
-  }
-  if (m_runBothCalo && !m_includeHcal) {
-    error()<<"RunBothCalo requires IncludeHcalEnergy=True"<<endmsg;
+  m_recordChargedEcalEnergyMode = m_caloEnergyMode.value();
+  if (m_chargedEcalMeasurement && m_recordChargedEcalEnergyMode == "ElectronPhoton" && m_eloss) {
+    error() << "ElectronPhoton requires ElossOn=False" << endmsg;
     return StatusCode::FAILURE;
   }
   if (m_intervalSelectionName != "Manual" && !m_intervals.value().empty()) {
@@ -258,7 +244,6 @@ StatusCode RecBreakpoint::initialize() {
   m_system->setOption(MarlinTrk::IMarlinTrkSystem::CFG::useSmoothing, false);
   m_system->init();
 
-  m_recordRunBothCalo=m_runBothCalo;
   m_recordBeamSpotConstraint = m_beamSpotConstraint;
   m_recordBeamSpotSettings = {m_beamSpotX.value(), m_beamSpotY.value(),
                              m_beamSpotSigmaX.value(), m_beamSpotSigmaY.value()};
@@ -325,9 +310,7 @@ StatusCode RecBreakpoint::initialize() {
   m_photonCalo[0].book(*m_tree,"rts_photon_calo_");
   m_photonCalo[1].book(*m_tree,"free_loss_rts_photon_calo_");
   m_freeLossTuple.book(*m_tree);
-  m_calo.book(*m_tree,"",m_beamFsrLoss,true);
-  if (m_runBothCalo) m_ecalOnly.book(*m_tree,"ecal_only_",m_beamFsrLoss,false);
-  m_tree->Branch("run_both_calo",&m_recordRunBothCalo);
+  m_calo.book(*m_tree,m_beamFsrLoss);
   m_ordinaryLikelihood.book(*m_tree, "ordinary_likelihood_");
   m_freeLikelihood.book(*m_tree, "free_loss_likelihood_");
   m_truthLikelihood.book(*m_tree, "truth_override_likelihood_");
@@ -389,7 +372,6 @@ StatusCode RecBreakpoint::initialize() {
   };
   bookHcal("charged_hcal_", m_chargedHcal);
   bookHcal("collected_neutral_hcal_", m_neutralHcal);
-  m_tree->Branch("charged_ecal_input_clusters", &m_recordChargedEcalInput);
   m_tree->Branch("ecal_constraint_input", &m_recordEcalConstraintInput);
   m_tree->Branch("charged_ecal_effective_energy_mode", &m_recordChargedEcalEffectiveMode);
   m_tree->Branch("ecal_constraint_input_pfos", &m_recordEcalConstraintPfos);
@@ -542,12 +524,10 @@ void RecBreakpoint::bookSolverTree() {
   m_tree->Branch("loss_state_mode", &m_lossStateModeName);
   m_tree->Branch("interval_selection_status", &m_intervalSelectionStatus);
   m_tree->Branch("interval_selection_error", &m_intervalSelectionError);
-  m_tree->Branch("run_both_calo", &m_recordRunBothCalo);
   m_freeLikelihood.book(*m_tree, "free_loss_likelihood_");
   m_freeLossTuple.book(*m_tree, "free_loss_", false);
   m_freeLossTracks.book(*m_tree, "free_loss_", true, true, false);
-  m_calo.book(*m_tree, "", m_beamFsrLoss, true, false);
-  if (m_runBothCalo) m_ecalOnly.book(*m_tree, "ecal_only_", m_beamFsrLoss, false, false);
+  m_calo.book(*m_tree, m_beamFsrLoss, false);
 }
 
 StatusCode RecBreakpoint::execute() {
@@ -631,13 +611,10 @@ StatusCode RecBreakpoint::execute() {
     constraintClusters = preClusters;
     if (!constraintPfos || !constraintClusters) {
       error() << "PreReclustering input unavailable: regenerate rec files with the PFA snapshot exporter"
-              << " or explicitly select EcalConstraintInput=FinalPFO." << endmsg;
+              << " or explicitly select CaloConstraintInput=FinalPFO." << endmsg;
       return StatusCode::FAILURE;
     }
   }
-  const auto* chargedClusters = selected && m_chargedEcalMeasurement
-      ? (m_recordChargedEcalInput == m_recordEcalConstraintClusters
-          ? constraintClusters : m_chargedEcalClusters.get()) : nullptr;
   if (selected && primary) {
     const gsftruth::G4BremsPhotonCollection* brems=nullptr;
     const gsftruth::G4BremsPhotonStepCollection* bremsSteps=nullptr;
@@ -732,7 +709,7 @@ StatusCode RecBreakpoint::execute() {
     if (m_chargedEcalMeasurement) {
       try {
         const auto measurement = breakpoint::collectChargedEnergy(track, *constraintPfos,
-            *constraintClusters, *chargedClusters, m_chargedEcalStochasticError.value(),
+            *constraintClusters, m_chargedEcalStochasticError.value(),
             m_chargedEcalConstantError.value());
         m_chargedEcalMeasurementStatus = measurement.status;
         if (measurement.status == 2) {
@@ -795,7 +772,6 @@ StatusCode RecBreakpoint::execute() {
     int truthRTSIndex = -1, truthBackwardIndex = -1;
     m_freeLossTuple.reset(solveTrackerOnly, freeLossControls);
     m_calo.reset(m_freeLossFit ? finalMaterialStage : -1,freeLossControls);
-    if (m_runBothCalo) m_ecalOnly.reset(m_freeLossFit ? finalMaterialStage : -1,freeLossControls);
     m_ordinaryLikelihood.reset();
     m_freeLikelihood.reset();
     m_truthLikelihood.reset();
@@ -878,7 +854,6 @@ StatusCode RecBreakpoint::execute() {
       freeRTSIndices->push_back(m_freeLossTracks.rtsIndex());
       freeBackwardIndices->push_back(m_freeLossTracks.backwardIndex());
       m_calo.prepareScores();
-      if (m_runBothCalo) m_ecalOnly.prepareScores();
       return m_tree->Fill() >= 0;
     };
     m_electronTrackSelected = !m_selectTruthElectrons ? 0 :
@@ -934,29 +909,26 @@ StatusCode RecBreakpoint::execute() {
           if (loss.ebremLoss>0 && (!largest || loss.ebremLoss>largest->ebremLoss)) largest=&loss;
         return largest;
       };
-      auto referenceObservations = [&](bool ecalOnly) {
+      auto referenceObservations = [&]() {
         auto observations=settings;
         if (m_beamSpotConstraint) observations.beamSpot=m_recordBeamSpotSettings;
         if (m_chargedEcalMeasurement && m_chargedEcalMeasurementStatus==2)
-          observations.chargedEcalEnergy=ecalOnly
-              ? std::make_pair(m_chargedEcalMeasurementEnergy,m_chargedEcalMeasurementError)
-              : std::make_pair(m_chargedCaloEnergy,m_chargedCaloError);
+          observations.chargedEcalEnergy=std::make_pair(m_chargedCaloEnergy,m_chargedCaloError);
         if (m_collectedNeutralStatus==2)
-          observations.neutralEcalEnergy=ecalOnly
-              ? std::make_pair(m_collectedNeutral.energy,m_collectedNeutral.sigmaEnergy)
-              : std::make_pair(m_neutralCaloEnergy,m_neutralCaloError);
+          observations.neutralEcalEnergy=std::make_pair(m_neutralCaloEnergy,m_neutralCaloError);
         observations.delayedNeutral=m_delayedNeutralExperiment;
         return observations;
       };
       using OptionalPair = std::optional<breakpoint::PairedFitResult>;
-      auto runCaloReferences = [&](breakpoint::CalorimeterFitTuple& calo,bool ecalOnly) {
+      auto& calo=m_calo;
+      auto runCaloReferences = [&]() {
       OptionalPair ordinary110;
       // This reference must survive truth-location and breakpoint-fit failures.
       try {
-        ordinary110=calo.null110.run(fitter,hits,referenceObservations(ecalOnly),m_bz);
+        ordinary110=calo.null110.run(fitter,hits,referenceObservations(),m_bz);
         if (m_verbose) {
           std::ostringstream dump;
-          dump << std::setprecision(17) << "Null110 mode="<<(ecalOnly ? "ECAL" : "primary")<<" event=" << m_event << " track=" << m_trackIndex;
+          dump << std::setprecision(17) << "Null110 mode=primary event=" << m_event << " track=" << m_trackIndex;
           for (std::size_t i=0;i<calo.null110.setup.size();++i)
             dump << " mask=" << calo.null110.actualMask[i]
                  << " status=" << calo.null110.fitStatus[i]
@@ -979,7 +951,7 @@ StatusCode RecBreakpoint::execute() {
       // H_F must not inherit a material candidate or depend on truth-hook success.
       if (m_beamFsrLoss) {
         try {
-          auto variant=referenceObservations(ecalOnly);
+          auto variant=referenceObservations();
           if (!variant.beamSpot || !variant.chargedEcalEnergy)
             throw std::runtime_error("FSR-only110 requires beam and charged ECAL observations");
           variant.intervals.clear();variant.intervalMeanLogLoss.clear();
@@ -998,13 +970,11 @@ StatusCode RecBreakpoint::execute() {
           calo.fsrOnly110.assign(*fit.beamFsr,3);
           assignFsrMaterial(calo.fsrOnly110, fit);
           calo.fsrOnlyDimensions=fit.beamFsr->likelihood.measurementDimensions;
-          if (!ecalOnly) {
-            breakpoint::CaloStateTuple caloState;
-            calo.fsrOnly110.rtsIndex=publishTrack(*fsrOnlyOutput,fit,hits,m_bz,
-                                                  fit.smoothedTotalChi2,adapter,caloState);
-          }
+          breakpoint::CaloStateTuple caloState;
+          calo.fsrOnly110.rtsIndex=publishTrack(*fsrOnlyOutput,fit,hits,m_bz,
+                                                fit.smoothedTotalChi2,adapter,caloState);
           if (m_verbose) {
-            info()<<std::setprecision(17)<<"FsrOnly110 mode="<<(ecalOnly ? "ECAL" : "primary")<<" event="<<m_event<<" track="<<m_trackIndex
+            info()<<std::setprecision(17)<<"FsrOnly110 mode=primary event="<<m_event<<" track="<<m_trackIndex
                   <<" energy="<<calo.fsrOnly110.energy<<" variance="<<calo.fsrOnly110.variance
                   <<" observed="<<calo.fsrOnlyEnergy<<" error="<<calo.fsrOnlyError
                   <<" resolvedSum="<<calo.fsrOnlyResolvedSum<<" boundary="<<calo.fsrOnly110.active
@@ -1025,11 +995,8 @@ StatusCode RecBreakpoint::execute() {
       }
       return ordinary110;
       };
-      OptionalPair ordinary110, ecalOnlyOrdinary110;
-      if (primary) {
-        if (m_runBothCalo) ecalOnlyOrdinary110=runCaloReferences(m_ecalOnly,true);
-        ordinary110=runCaloReferences(m_calo,false);
-      }
+      OptionalPair ordinary110;
+      if (primary) ordinary110=runCaloReferences();
       if (searchLocation) {
         m_intervalSelectionStatus = 7; // material location reconstructed by the selected solver
       } else if (m_intervalSelectionName == "Truth") {
@@ -1262,14 +1229,11 @@ StatusCode RecBreakpoint::execute() {
         m_freeLossTracks.assign(*freeResult, m_bz, freePair ? 2 : 1, freeRTSIndex, freeBackwardIndex);
         if (primary) m_photonCalo[1].assign(freeResult->rts,adapter);
       }
-      using Constrained=std::array<std::optional<breakpoint::PairedFitResult>,6>;
-      auto runCaloConstraints = [&](breakpoint::CalorimeterFitTuple& calo,bool ecalOnly,
-                                    const Constrained* sharedBeam, OptionalPair& noKick110) {
-      Constrained constrained;
-      const double chargedEnergy=ecalOnly ? m_chargedEcalMeasurementEnergy : m_chargedCaloEnergy;
-      const double chargedError=ecalOnly ? m_chargedEcalMeasurementError : m_chargedCaloError;
-      const double neutralEnergy=ecalOnly ? m_collectedNeutral.energy : m_neutralCaloEnergy;
-      const double neutralError=ecalOnly ? m_collectedNeutral.sigmaEnergy : m_neutralCaloError;
+      std::array<OptionalPair,6> constrained;
+      const double chargedEnergy=m_chargedCaloEnergy;
+      const double chargedError=m_chargedCaloError;
+      const double neutralEnergy=m_neutralCaloEnergy;
+      const double neutralError=m_neutralCaloError;
       auto ordinarySettings=noKick;
       const auto chargedMode = settings.chargedEcalEnergyMode;
       const bool resolvedSum = chargedMode == breakpoint::ChargedEnergyMode::ElectronPhoton
@@ -1277,12 +1241,8 @@ StatusCode RecBreakpoint::execute() {
       m_recordChargedEcalEffectiveMode = chargedMode == breakpoint::ChargedEnergyMode::ElectronPhoton
           ? "ElectronPhoton" : "ElectronOnly";
       const auto* previousOrdinary=ordinary ? &*ordinary : nullptr;
-      int requestedMask = sharedBeam && constraintEnabled[0] ? 1 : 0;
-      if (sharedBeam && (*sharedBeam)[0]) {
-        previousOrdinary=&*(*sharedBeam)[0];
-        if (previousOrdinary->rts.beamSpot) ordinarySettings.beamSpot=m_recordBeamSpotSettings;
-      }
-      for (std::size_t kind=sharedBeam ? 1 : 0; kind<constraintEnabled.size(); ++kind) {
+      int requestedMask = 0;
+      for (std::size_t kind=0; kind<constraintEnabled.size(); ++kind) {
         if (!constraintEnabled[kind]) continue;
         requestedMask |= 1 << kind;
         const auto* upstreamOrdinary=previousOrdinary;
@@ -1326,9 +1286,9 @@ StatusCode RecBreakpoint::execute() {
             if (available) {
               if (method == 0) {
                 if (kind == 1 && m_beamSpotConstraint) {
-                  if (!noKick110) throw std::runtime_error(calo.null110.error.empty() ?
+                  if (!ordinary110) throw std::runtime_error(calo.null110.error.empty() ?
                       "No BP110 no-kick result" : calo.null110.error.front());
-                  constrained[i] = std::move(noKick110);
+                  constrained[i] = std::move(ordinary110);
                 } else {
                   bool sum=false;
                   if (kind==1) {
@@ -1349,7 +1309,7 @@ StatusCode RecBreakpoint::execute() {
                 if (!optimizedFit.fitted) throw std::runtime_error(optimizedFit.diagnostics.error);
                 constrained[i] = std::move(optimizedFit.fitted);
                 optimized = true;
-                if (!ecalOnly && searchLocation && !constrained[i]->rts.breakpoints.empty())
+                if (searchLocation && !constrained[i]->rts.breakpoints.empty())
                   m_selectedIntervals = {constrained[i]->rts.breakpoints.front().index};
               }
               previous = &*constrained[i];
@@ -1364,19 +1324,17 @@ StatusCode RecBreakpoint::execute() {
             warning() << constraintPrefixes[i] << error.what() << "; retain previous constraint stage" << endmsg;
           }
           // Missing/failed new measurements preserve earlier accepted constraints.
-          if (!ecalOnly && !primary) m_fitStatus=optimized ? 1 : calo.status[i]<0 ? -1 : 0;
+          if (!primary) m_fitStatus=optimized ? 1 : calo.status[i]<0 ? -1 : 0;
           if (!previous) {
-            const int index = ecalOnly ? -1 : constraintOutputs[i]->size();
+            const int index = constraintOutputs[i]->size();
             calo.tracks[i].assignKF(track, m_bz, index, -1);
-            if (!ecalOnly) constraintOutputs[i]->push_back(track.clone());
+            constraintOutputs[i]->push_back(track.clone());
             calo.calo[i].assignFromTrack(track, m_bz, 2);
           } else {
             const auto& endpoint = *previous;
             calo.mask[i] = (endpoint.rts.beamSpot ? 1 : 0)
                 | (endpoint.rts.chargedEcalStep ? 2 : 0) | (endpoint.rts.neutralEcal ? 4 : 0);
-            int index=-1;
-            if (ecalOnly) recordCalorimeterState(endpoint.rts,hits,m_bz,adapter,calo.calo[i]);
-            else index=publishTrack(*constraintOutputs[i],endpoint.rts,hits,m_bz,
+            const int index=publishTrack(*constraintOutputs[i],endpoint.rts,hits,m_bz,
                 endpoint.rts.smoothedTotalChi2,adapter,calo.calo[i]);
             calo.tracks[i].assign(endpoint, m_bz,
                 constrained[i] && (method == 0 || optimized) ? 2 : 1, index, -1);
@@ -1389,14 +1347,12 @@ StatusCode RecBreakpoint::execute() {
         }
       }
       if (m_beamFsrLoss && m_freeLossFit) {
-        if (!sharedBeam) {
         if (freeResult) {
           calo.fsr.assignElectron(0,freeResult->rts.ip);
           assignFsrMaterial(calo.fsr.families[0], freeResult->rts);
         }
         if (constrained[1]) {calo.fsr.assignElectron(1,constrained[1]->rts.ip);assignFsrMaterial(calo.fsr.families[1], constrained[1]->rts);calo.fsr.families[1].mask=1;}
         calo.fsr.families[0].error=calo.fsr.families[1].error="FSR undetermined without ECAL; tracker-only endpoint retained";
-        }
         if (finalMaterialStage>=1) {
           const int stage=finalMaterialStage+1;
           try {
@@ -1439,14 +1395,12 @@ StatusCode RecBreakpoint::execute() {
               if(!previousFsr)throw std::runtime_error("Missing FSR diagnostics");
               calo.fsr.assign(stage,*previousFsr,stage==2 ? 3 : 7);
               assignFsrMaterial(calo.fsr.families[stage], experiment.rts);
-              if (!ecalOnly) {
-                breakpoint::CaloStateTuple caloState;
-                auto* fsrOutput = stage==2 ? chargedEcalFsrOutput : neutralEcalFsrOutput;
-                calo.fsr.families[stage].rtsIndex=publishTrack(*fsrOutput,experiment.rts,hits,m_bz,
-                    experiment.rts.smoothedTotalChi2,adapter,caloState);
-              }
+              breakpoint::CaloStateTuple caloState;
+              auto* fsrOutput = stage==2 ? chargedEcalFsrOutput : neutralEcalFsrOutput;
+              calo.fsr.families[stage].rtsIndex=publishTrack(*fsrOutput,experiment.rts,hits,m_bz,
+                  experiment.rts.smoothedTotalChi2,adapter,caloState);
               if(m_verbose) {
-                info()<<std::setprecision(17)<<"BeamSpotFSR mode="<<(ecalOnly ? "ECAL" : "primary")<<" event="<<m_event<<" track="<<m_trackIndex
+                info()<<std::setprecision(17)<<"BeamSpotFSR mode=primary event="<<m_event<<" track="<<m_trackIndex
                       <<" setup="<<(stage==2 ? 110 : 111)<<" energy="<<previousFsr->energy
                       <<" variance="<<previousFsr->variance<<" primaryEcal="<<previousFsr->firstEcalPart
                       <<" neutral="<<previousFsr->neutralPart<<" boundary="<<previousFsr->activeMask
@@ -1467,17 +1421,10 @@ StatusCode RecBreakpoint::execute() {
           }
         }
       }
-      return constrained;
-      };
-      const auto constrained=runCaloConstraints(m_calo,false,nullptr,ordinary110);
-      Constrained ecalOnlyConstrained;
-      if (m_runBothCalo) ecalOnlyConstrained=runCaloConstraints(m_ecalOnly,true,&constrained,ecalOnlyOrdinary110);
       std::vector<std::pair<std::string, const breakpoint::FitResult*>> diagnosticFits{
           {"ordinary", ordinary ? &ordinary->rts : nullptr}, {"free_loss", freeResult ? &freeResult->rts : nullptr}};
       for (std::size_t i=0; i<constrained.size(); ++i)
         if (constrained[i]) diagnosticFits.emplace_back(constraintPrefixes[i], &constrained[i]->rts);
-      for (std::size_t i=2;i<ecalOnlyConstrained.size();++i)
-        if (ecalOnlyConstrained[i]) diagnosticFits.emplace_back(std::string("ecal_only_")+constraintPrefixes[i],&ecalOnlyConstrained[i]->rts);
       for (const auto& named : diagnosticFits) {
         if (!named.second) continue;
         const auto& neutral = *named.second;

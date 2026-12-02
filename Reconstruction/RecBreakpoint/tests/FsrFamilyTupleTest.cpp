@@ -6,21 +6,13 @@
 #include <cmath>
 #include <iostream>
 #include <set>
-void checkSharedCalorimeterTuple() {
+void checkCalorimeterTuple() {
   TTree tree("shared","shared");
-  breakpoint::CalorimeterFitTuple primary,ecal;
-  primary.book(tree,"",true,true);ecal.book(tree,"ecal_only_",true,false);
+  breakpoint::CalorimeterFitTuple primary;
+  primary.book(tree,true);
   assert(tree.GetBranch("beam_spot_free_loss_rts_index"));
-  assert(tree.GetBranch("ecal_only_bp110_ebrem_only_electron_ip_parameters"));
-  assert(tree.GetBranch("ecal_only_bp110_no_ebrem_no_fsr_minus2_log_likelihood"));
-  assert(tree.GetBranch("ecal_only_bp110_fsr_only_fsr_photon_energy_gev"));
-  assert(tree.GetBranch("ecal_only_neutral_ecal_free_loss_fsr_electron_p4"));
-  assert(!tree.GetBranch("ecal_only_bp110_ebrem_only_rts_index"));
-  assert(!tree.GetBranch("ecal_only_beam_spot_free_loss_rts_pt"));
-  assert(!tree.GetBranch("ecal_only_free_loss_fsr_status"));
   for (const std::string hypothesis : {"bp110_fsr_only_", "bp110_ebrem_and_fsr_", "neutral_ecal_free_loss_fsr_"}) {
     assert(tree.GetBranch((hypothesis + "rts_index").c_str()));
-    assert(!tree.GetBranch(("ecal_only_" + hypothesis + "rts_index").c_str()));
   }
   for (const std::string hypothesis : {"no_ebrem_no_fsr", "fsr_only", "ebrem_only", "ebrem_and_fsr"}) {
     const std::string prefix = "bp110_" + hypothesis + "_";
@@ -35,22 +27,19 @@ void checkSharedCalorimeterTuple() {
     assert(names.insert(tree.GetListOfBranches()->At(i)->GetName()).second);
   breakpoint::FreeLossSettings controls;
   primary.reset(1,controls);
-  ecal.reset(1,controls);
   primary.fsrOnly110.status=2;primary.fsrOnly110.energy=3.;
   primary.fsrOnly110.rtsIndex=0;
-  ecal.fsrOnly110.status=-2;ecal.fsrOnly110.error="missing ECAL";
   primary.null110.fitStatus={2}; primary.null110.actualMask={3}; primary.null110.nll2={-5.};
   primary.fsrOnly110.mask=3; primary.fsrOnly110.nll2=-6.;
   auto& both = primary.fsr.families[2];
   both.status=2; both.mask=3; both.nll2=-6.; both.materialB=0.;
-  primary.status[3]=2; ecal.status[3]=-1;
-  primary.prepareScores(); ecal.prepareScores(); tree.Fill();
+  primary.status[3]=2;
+  primary.prepareScores(); tree.Fill();
   // A fitted kick at zero is eligible. Reusing the no-kick result is not.
   primary.materialFsrOptimized=true;
   primary.null110.actualMask={1};
   primary.fsrOnly110.nll2=breakpoint::FsrFamilyTuple::missing;
-  ecal.reset(1,controls);
-  primary.prepareScores(); ecal.prepareScores(); tree.Fill();
+  primary.prepareScores(); tree.Fill();
   tree.GetEntry(0);
   assert(tree.GetLeaf("bp110_no_ebrem_no_fsr_minus2_log_likelihood")->GetValue()==-5.);
   assert(tree.GetLeaf("bp110_no_ebrem_no_fsr_score_valid")->GetValue()==1);
@@ -59,20 +48,16 @@ void checkSharedCalorimeterTuple() {
   assert(tree.GetLeaf("bp110_ebrem_and_fsr_rts_index")->GetValue()==-1);
   assert(tree.GetLeaf("bp110_ebrem_and_fsr_score_valid")->GetValue()==0);
   assert(tree.GetLeaf("bp110_ebrem_only_score_valid")->GetValue()==0);
-  assert(tree.GetLeaf("ecal_only_bp110_fsr_only_status")->GetValue()==-2);
   assert(tree.GetLeaf("bp110_ebrem_only_constraint_status")->GetValue()==2);
   tree.GetEntry(1);
   assert(tree.GetLeaf("bp110_no_ebrem_no_fsr_score_valid")->GetValue()==0);
   assert(tree.GetLeaf("bp110_fsr_only_score_valid")->GetValue()==0);
   assert(tree.GetLeaf("bp110_ebrem_and_fsr_score_valid")->GetValue()==1);
-  assert(tree.GetLeaf("ecal_only_bp110_fsr_only_status")->GetValue()==0);
-  assert(std::isnan(tree.GetLeaf("ecal_only_bp110_fsr_only_fsr_photon_energy_gev")->GetValue()));
   assert(tree.GetLeaf("bp110_fsr_only_fsr_photon_energy_gev")->GetValue()==3.);
-  assert(tree.GetLeaf("ecal_only_bp110_ebrem_only_constraint_status")->GetValue()==0);
 }
 int main(int argc,char** argv) {
   assert(argc==2);
-  checkSharedCalorimeterTuple();
+  checkCalorimeterTuple();
   {
     TFile file(argv[1],"RECREATE");TTree tree("test","test");
     breakpoint::BeamSpotFsrTuple tuple;tuple.book(tree);tuple.reset();

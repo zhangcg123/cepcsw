@@ -412,8 +412,9 @@ Manual `FixedSite` steering requires exactly one explicit hit index. Standalone
 reconstructed solvers require an unset interval mode and find their own
 sites. For a discrete location search, `BP_KICK_SOLVER=DiscreteScan`
 fits the material loss at each eligible reconstructed site and publishes the winner.
-The normal run uses ECAL-only. Associated HCAL and paired calorimeter
-comparisons require explicit steering.
+The normal run uses ECAL-only. `BP_CALO_CONSTRAINT_INPUT` selects the
+linked cluster snapshot and `BP_CALO_ENERGY_MODE` selects the energy model.
+`BP_INCLUDE_HCAL` selects one calorimeter measurement per run.
 The [three-solver publication check](agents_record/2026-12-01-three-breakpoint-solver-families.md)
 records the grouped-versus-single comparisons. The
 [BP110 tuple migration check](agents_record/2026-12-01-bp110-hypothesis-tuple-schema.md)

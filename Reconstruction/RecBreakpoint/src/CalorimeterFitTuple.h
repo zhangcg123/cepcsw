@@ -53,37 +53,35 @@ struct CalorimeterFitTuple {
     materialFsrScoreValid = valid(both.nll2,both.mask,both.status==2 && materialFsrOptimized);
   }
 
-  void book(TTree& tree, const std::string& prefix, bool fsrEnabled, bool primary, bool fullDiagnostics = true) {
+  void book(TTree& tree, bool fsrEnabled, bool fullDiagnostics = true) {
     if (fullDiagnostics) {
-      const auto name = prefix+"bp110_no_ebrem_no_fsr_";
+      const std::string name = "bp110_no_ebrem_no_fsr_";
       null110.book(tree,name);
       tree.Branch((name+"minus2_log_likelihood").c_str(),&nullScore);
       tree.Branch((name+"constraint_mask").c_str(),&nullMask);
       tree.Branch((name+"score_valid").c_str(),&nullScoreValid);
     }
     if (fsrEnabled) {
-      fsr.book(tree,prefix,primary);
-      tree.Branch((prefix+ebremAndFsr110Prefix+"score_valid").c_str(),&materialFsrScoreValid);
-      if (primary) {
-        tree.Branch((prefix+ebremAndFsr110Prefix+"rts_index").c_str(),&fsr.families[2].rtsIndex);
-        tree.Branch((prefix+"neutral_ecal_free_loss_fsr_rts_index").c_str(),&fsr.families[3].rtsIndex);
-      }
+      fsr.book(tree);
+      tree.Branch((std::string(ebremAndFsr110Prefix)+"score_valid").c_str(),&materialFsrScoreValid);
+      tree.Branch((std::string(ebremAndFsr110Prefix)+"rts_index").c_str(),&fsr.families[2].rtsIndex);
+      tree.Branch("neutral_ecal_free_loss_fsr_rts_index",&fsr.families[3].rtsIndex);
     }
     if (fsrEnabled && fullDiagnostics) {
-      const auto name = prefix+"bp110_fsr_only_";
+      const std::string name = "bp110_fsr_only_";
       fsrOnly110.book(tree,name,FsrTupleLayout::FsrOnly110);
-      if (primary) tree.Branch((name+"rts_index").c_str(),&fsrOnly110.rtsIndex);
+      tree.Branch((name+"rts_index").c_str(),&fsrOnly110.rtsIndex);
       tree.Branch((name+"score_valid").c_str(),&fsrScoreValid);
       tree.Branch((name+"ecal_observed_energy").c_str(),&fsrOnlyEnergy);
       tree.Branch((name+"ecal_observed_error").c_str(),&fsrOnlyError);
       tree.Branch((name+"resolved_ecal_sum_applied").c_str(),&fsrOnlyResolvedSum);
       tree.Branch((name+"measurement_dimensions").c_str(),&fsrOnlyDimensions);
     }
-    for (std::size_t i=primary ? 0 : 2;i<tracks.size();++i) {
+    for (std::size_t i=0;i<tracks.size();++i) {
       if (!fullDiagnostics && i%2==0) continue; // Ordinary tracks are shared by all material solvers.
       const bool material110 = i==3;
-      const auto name=prefix+(material110 ? "bp110_ebrem_only_" : prefixes[i]);
-      tracks[i].book(tree,name,false,primary,fullDiagnostics,material110);
+      const std::string name=material110 ? "bp110_ebrem_only_" : prefixes[i];
+      tracks[i].book(tree,name,false,true,fullDiagnostics,material110);
       calo[i].book(tree,name+"rts_");
       if (i%2==0) likelihood[i/2].book(tree,name+"likelihood_");
       tree.Branch((name+"constraint_status").c_str(),&status[i]);

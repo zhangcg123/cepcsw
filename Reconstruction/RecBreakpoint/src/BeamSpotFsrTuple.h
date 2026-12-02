@@ -55,11 +55,11 @@ struct FsrFamilyTuple {
 };
 struct BeamSpotFsrTuple {
   std::array<FsrFamilyTuple,4> families;
-  void book(TTree& tree, const std::string& prefix="", bool primary=true) {
+  void book(TTree& tree) {
     const char* prefixes[]={"free_loss_fsr_","beam_spot_free_loss_fsr_",
       ebremAndFsr110Prefix,"neutral_ecal_free_loss_fsr_"};
-    for (int i=primary ? 0 : 2; i<4; ++i)
-      families[i].book(tree,prefix+prefixes[i],
+    for (int i=0; i<4; ++i)
+      families[i].book(tree,prefixes[i],
           i==2 ? FsrTupleLayout::EbremAndFsr110 : FsrTupleLayout::Diagnostic);
   }
   void reset() {for(auto& family:families)family=FsrFamilyTuple{};}

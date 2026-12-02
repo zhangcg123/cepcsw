@@ -19,23 +19,21 @@ spec.loader.exec_module(batch)
 
 
 class BatchTest(unittest.TestCase):
-    def test_same_file_calo_plan_freezes_controls_and_walltime(self):
-        (self.repo/'inputs/rec-higgs-12.root').write_bytes(b'planning fixture')
-        self.prepare(OUTPUT_TUPLEPATH='paired', STAGES='breakpoint', SAMPLE_REGION='higgs', BP_RUN_BOTH_CALO='1', WALLTIME_FLAVOUR='mid')
-        job=json.loads((self.repo/'paired/runcards/higgs-12/job.json').read_text())
-        self.assertEqual(job['controls']['BP_RUN_BOTH_CALO'],'1');self.assertEqual(job['walltime_flavour'],'mid')
-        self.assertEqual(job['controls']['BP_INCLUDE_HCAL'], '1')
-        self.assertNotIn('breakpoint_ecal_only',job['files'])
-        card=Path(job['cards']['breakpoint']).read_text()
-        self.assertIn("'BP_RUN_BOTH_CALO': '1'",card);self.assertIn('fit.RunBothCalo =',card)
-        self.assertIn("'BP_KICK_SOLVER': 'ThreeFamilies'",card)
-        with self.assertRaisesRegex(ValueError,'BP_INCLUDE_HCAL'):
-            self.prepare(OUTPUT_TUPLEPATH='pair_conflict',BP_RUN_BOTH_CALO='1',BP_INCLUDE_HCAL='0')
-        with self.assertRaisesRegex(ValueError,'WALLTIME_FLAVOUR'):
-            self.prepare(OUTPUT_TUPLEPATH='pair_time',WALLTIME_FLAVOUR='invalid')
+    def test_retired_calorimeter_controls_are_rejected(self):
+        import runpy
+        card = self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'
+        old_controls = ('BP_ECAL_CONSTRAINT_INPUT', 'BP_CHARGED_ECAL_ENERGY_MODE',
+                        'BP_CHARGED_ECAL_INPUT_CLUSTERS', 'BP_RUN_BOTH_CALO')
+        for key in old_controls:
+            with self.subTest(key=key):
+                steering = {key: '1', 'BP_KICK_SOLVER': 'FixedSite'}
+                with self.assertRaisesRegex(ValueError, key):
+                    self.prepare(**steering)
+                with patch.dict(os.environ, steering, clear=True), self.assertRaisesRegex(ValueError, key):
+                    runpy.run_path(str(card))
 
     def test_retired_two_file_manifest_rejected_before_submission_or_start(self):
-        self.prepare(OUTPUT_TUPLEPATH='paired',BP_RUN_BOTH_CALO='1')
+        self.prepare(OUTPUT_TUPLEPATH='paired')
         job=self.manifest('paired');job['files']['breakpoint_ecal_only']='old-control.root'
         manifest=Path(job['cards']['breakpoint']).parent/'job.json';manifest.write_text(json.dumps(job))
         with patch.dict(os.environ,dict(self.env,OUTPUT_TUPLEPATH='paired'),clear=True),self.assertRaisesRegex(ValueError,'Retired two-file'):
@@ -44,55 +42,20 @@ class BatchTest(unittest.TestCase):
             batch.run(manifest)
         self.assertFalse((manifest.parent/'started.json').exists())
 
-    def test_same_file_worker_verifies_control_families(self):
-        self.prepare(OUTPUT_TUPLEPATH='paired',BP_RUN_BOTH_CALO='1');job=self.manifest('paired')
-        with patch.object(batch,'verify',return_value=True) as verify,patch.object(batch,'verify_calo_comparison') as comparison:
-            self.assertTrue(batch.verify_job_output(job,'breakpoint'))
-        self.assertEqual(verify.call_count,1);comparison.assert_called_once_with(job)
-        self.assertEqual(verify.call_args.kwargs['family_controls'], job['controls'])
-
-    def test_same_file_verification_rejects_flags_missing_families_and_event_coverage(self):
-        import numpy as np
-        self.prepare(OUTPUT_TUPLEPATH='paired',BP_RUN_BOTH_CALO='1',NEVT='2');job=self.manifest('paired')
-        required={'run_both_calo','include_hcal_energy'}
-        for prefix in ('','ecal_only_'):
-            required.update(prefix+'null_110_'+suffix for suffix in ('fit_status','nll2','ip_parameters'))
-            for family in ('charged_ecal_ordinary_','charged_ecal_free_loss_','neutral_ecal_ordinary_','neutral_ecal_free_loss_'):
-                required.update(prefix+family+suffix for suffix in ('result_status','rts_ip_parameters','constraint_mask'))
-            for family in ('fsr_only_110_','charged_ecal_free_loss_fsr_','neutral_ecal_free_loss_fsr_'):
-                required.update(prefix+family+suffix for suffix in ('status','energy','electron_p4'))
-        for failure in ('none','missing','mode','events'):
-            with self.subTest(failure=failure):
-                root=MagicMock();frame=MagicMock();event=MagicMock()
-                frame.GetColumnNames.return_value=required-{'ecal_only_null_110_nll2'} if failure=='missing' else required
-                frame.AsNumpy.return_value={'run_both_calo':np.array([1,1]),'include_hcal_energy':np.array([1,0] if failure=='mode' else [1,1])}
-                event.AsNumpy.return_value={'event_index':np.array([0] if failure=='events' else [0,1])}
-                root.RDataFrame.side_effect=lambda tree,path: frame if tree=='breakpoint' else event
-                with patch.dict('sys.modules',ROOT=root),contextlib.redirect_stdout(io.StringIO()):
-                    if failure=='none':
-                        batch.verify_calo_comparison(job)
-                        frame.GetColumnNames.return_value = {name for name in required if 'fsr_' not in name}
-                        for switch in ('BP_FSR_LOSS', 'BP_BEAM_SPOT_FSR_LOSS'):
-                            with patch.dict(job['controls'], {switch: '0'}, clear=True):
-                                batch.verify_calo_comparison(job)
-                    else:
-                        with self.assertRaises(RuntimeError):batch.verify_calo_comparison(job)
-
     def test_hcal_observation_is_frozen_and_validated(self):
         self.prepare(OUTPUT_TUPLEPATH='hcal_default')
         c = self.manifest('hcal_default')['controls']
-        for key, value in {'BP_INCLUDE_HCAL':'0', 'BP_RUN_BOTH_CALO':'0', 'BP_HCAL_SCALE':'4.0',
+        for key, value in {'BP_INCLUDE_HCAL':'0', 'BP_HCAL_SCALE':'4.0',
                            'BP_HCAL_STOCHASTIC':'0.30', 'BP_HCAL_CONSTANT':'0.07'}.items():
             self.assertEqual(c[key], value)
         self.prepare(OUTPUT_TUPLEPATH='hcal_on', BP_INCLUDE_HCAL='1')
         self.assertEqual(self.manifest('hcal_on')['controls']['BP_INCLUDE_HCAL'], '1')
-        self.assertEqual(self.manifest('hcal_on')['controls']['BP_RUN_BOTH_CALO'], '0')
         for key, value in [('BP_HCAL_SCALE','0'), ('BP_HCAL_STOCHASTIC','nan'),
                            ('BP_HCAL_CONSTANT','-0.1')]:
             with self.assertRaisesRegex(ValueError, 'Invalid HCAL'):
                 self.prepare(OUTPUT_TUPLEPATH='hcal_bad', **{key:value})
         with self.assertRaisesRegex(ValueError, 'requires PreReclustering'):
-            self.prepare(OUTPUT_TUPLEPATH='hcal_final', BP_ECAL_CONSTRAINT_INPUT='FinalPFO', BP_INCLUDE_HCAL='1')
+            self.prepare(OUTPUT_TUPLEPATH='hcal_final', BP_CALO_CONSTRAINT_INPUT='FinalPFO', BP_INCLUDE_HCAL='1')
 
     def test_eehx_wrapper_full_chain_with_truth_electron_selection(self):
         launcher = self.repo/'subbreakpointhiggsjobs.sh'
@@ -144,11 +107,11 @@ class BatchTest(unittest.TestCase):
         properties = {'FreeLossFit': True, 'BeamSpotConstraint': True,
                       'ExperimentalBeamSpotFsrLoss': True,
                       'ChargedEcalMeasurement': True, 'NeutralEcalMeasurement': False,
-                      'ChargedEcalEnergyMode': 'ElectronPhoton'}
+                      'CaloEnergyMode': 'ElectronPhoton'}
         expected = {'BP_FREE_LOSS_FIT':'1', 'BP_BEAM_SPOT_CONSTRAINT':'1',
                     'BP_FSR_LOSS':'1',
                     'BP_CHARGED_ECAL_MEASUREMENT':'1', 'BP_NEUTRAL_ECAL_MEASUREMENT':'0',
-                    'BP_CHARGED_ECAL_ENERGY_MODE':'ElectronPhoton'}
+                    'BP_CALO_ENERGY_MODE':'ElectronPhoton'}
         text=(REPO/'Reconstruction/RecBreakpoint/options/run_breakpoint.py').read_text()
         nodes=[]
         for node in ast.parse(text).body:
@@ -183,7 +146,7 @@ class BatchTest(unittest.TestCase):
             job=json.loads((self.repo/output/'runcards'/sample/'job.json').read_text())
             self.assertEqual({k:job['controls'][k] for k in expected},expected)
             off={key:'0' for key in expected}
-            off['BP_CHARGED_ECAL_ENERGY_MODE']='ElectronOnly'
+            off['BP_CALO_ENERGY_MODE']='ElectronOnly'
             off_output=output+'_off'
             result=batch.subprocess.run(['bash',str(self.repo/script)],
                 env=dict(env,OUTPUT_TUPLEPATH=off_output,**off),capture_output=True,text=True)
@@ -357,30 +320,27 @@ class BatchTest(unittest.TestCase):
 
     def test_sum_mode_allows_neutral_for_trackwise_routing(self):
         self.prepare(BP_CHARGED_ECAL_MEASUREMENT='1', BP_NEUTRAL_ECAL_MEASUREMENT='1',
-                     BP_CHARGED_ECAL_ENERGY_MODE='ElectronPhoton')
+                     BP_CALO_ENERGY_MODE='ElectronPhoton')
         controls = self.manifest()['controls']
-        self.assertEqual(controls['BP_CHARGED_ECAL_ENERGY_MODE'], 'ElectronPhoton')
+        self.assertEqual(controls['BP_CALO_ENERGY_MODE'], 'ElectronPhoton')
         self.assertEqual(controls['BP_NEUTRAL_ECAL_MEASUREMENT'], '1')
 
     def test_ecal_input_default_and_legacy_are_frozen(self):
         template = (self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py').read_text()
         assignments = '\n'.join(line for line in template.splitlines() if line.startswith(
-            ('fit.EcalConstraintInput =', 'fit.ChargedEcalInputClusters =')))
+            'fit.CaloConstraintInput ='))
         self.prepare()
         job = self.manifest()
-        self.assertEqual(job['controls']['BP_ECAL_CONSTRAINT_INPUT'], 'PreReclustering')
+        self.assertEqual(job['controls']['BP_CALO_CONSTRAINT_INPUT'], 'PreReclustering')
         fit = types.SimpleNamespace()
         with patch.dict(os.environ, job['controls'], clear=True):
             exec(assignments, {'fit': fit, 'os': os})
-        self.assertEqual(fit.EcalConstraintInput, 'PreReclustering')
-        self.assertEqual(fit.ChargedEcalInputClusters, '')
-        self.prepare(OUTPUT_TUPLEPATH='legacy', BP_ECAL_CONSTRAINT_INPUT='FinalPFO', BP_INCLUDE_HCAL='0',
-                     BP_CHARGED_ECAL_INPUT_CLUSTERS='TrkMergedECAL')
+        self.assertEqual(fit.CaloConstraintInput, 'PreReclustering')
+        self.prepare(OUTPUT_TUPLEPATH='legacy', BP_CALO_CONSTRAINT_INPUT='FinalPFO', BP_INCLUDE_HCAL='0')
         legacy = self.manifest('legacy')
-        self.assertEqual(legacy['controls']['BP_ECAL_CONSTRAINT_INPUT'], 'FinalPFO')
-        self.assertEqual(legacy['controls']['BP_CHARGED_ECAL_INPUT_CLUSTERS'], 'TrkMergedECAL')
-        with self.assertRaisesRegex(ValueError, 'BP_ECAL_CONSTRAINT_INPUT'):
-            self.prepare(OUTPUT_TUPLEPATH='invalid', BP_ECAL_CONSTRAINT_INPUT='typo')
+        self.assertEqual(legacy['controls']['BP_CALO_CONSTRAINT_INPUT'], 'FinalPFO')
+        with self.assertRaisesRegex(ValueError, 'BP_CALO_CONSTRAINT_INPUT'):
+            self.prepare(OUTPUT_TUPLEPATH='invalid', BP_CALO_CONSTRAINT_INPUT='typo')
 
     def test_explicit_kick_solver_and_interval_validation(self):
         import runpy
@@ -830,7 +790,7 @@ class BatchTest(unittest.TestCase):
                 carddir = self.repo/output/'runcards/barrel-12'
                 job = json.loads((carddir/'job.json').read_text())
                 self.assertEqual(job['stages'], ['breakpoint'] if stages is None else stages.split(','))
-                self.assertEqual(job['controls']['BP_CHARGED_ECAL_ENERGY_MODE'], 'ElectronPhoton')
+                self.assertEqual(job['controls']['BP_CALO_ENERGY_MODE'], 'ElectronPhoton')
                 self.assertEqual(job['controls']['BP_EXPERIMENTAL_DELAYED_NEUTRAL'], '1')
                 self.assertFalse((carddir/'submitted.json').exists())
                 for stage, predecessor in zip(batch.ORDER[1:], batch.ORDER[:-1]):

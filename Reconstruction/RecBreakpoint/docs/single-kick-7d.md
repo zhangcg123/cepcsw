@@ -175,9 +175,9 @@ prefix to compare no-kick BP110 across file versions.
 
 ### BP110 branches for offline hypothesis selection
 
-Choose one prefix per hypothesis. In paired calorimetry, add `ecal_only_`
-in front of the prefix for the ECAL-only measurement. A normal ECAL-only
-run uses the unprefixed measurement.
+Choose one prefix per hypothesis. Each run writes one calorimeter
+measurement selected by `BP_INCLUDE_HCAL`. Older paired files use an
+additional `ecal_only_` prefix for the ECAL-only results.
 
 | Hypothesis allowed in the fit | Prefix | Tree in a grouped run |
 | --- | --- | --- |
@@ -228,8 +228,8 @@ indicates no track in that collection for the row. A joint fit that reuses
 the Hꜰ endpoint because it has no site keeps index `-1`. If the fitted
 FSR energy is zero at the bound, the track still qualifies for publication.
 The standard card writes these flat indices. Persisting the EDM tracks
-requires `PodioOutput`. The secondary calorimeter comparison view remains
-flat-only.
+requires `PodioOutput`. Earlier paired files published the secondary
+calorimeter view through flat fields.
 
 Earlier 7D files used `null_110_nll2[0]`, `fsr_only_110_nll2`,
 `charged_ecal_free_loss_optimizer_nll2` and

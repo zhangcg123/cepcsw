@@ -22,6 +22,14 @@ def fsr_loss_enabled(controls):
     return enabled
 
 # Reject retired steering before loading Gaudi or opening any input/output.
+for _old, _replacement in (
+    ("BP_ECAL_CONSTRAINT_INPUT", "BP_CALO_CONSTRAINT_INPUT"),
+    ("BP_CHARGED_ECAL_ENERGY_MODE", "BP_CALO_ENERGY_MODE"),
+    ("BP_CHARGED_ECAL_INPUT_CLUSTERS", "BP_CALO_CONSTRAINT_INPUT"),
+    ("BP_RUN_BOTH_CALO", "BP_INCLUDE_HCAL"),
+):
+    if _old in os.environ:
+        raise ValueError(f"{_old} was removed; use {_replacement}")
 if float(os.environ.get("BP_MEAN_LOG_LOSS", "0")) != 0:
     raise ValueError("BP_MEAN_LOG_LOSS was retired: ordinary is the no-kick fit; use BP_FREE_LOSS_FIT=1 to fit the loss")
 for _retired in ("BP_SIGMA_LOG_LOSS", "BP_DIFFUSE_AUGMENTED_RTS"):
@@ -215,20 +223,13 @@ fit.ChargedEcalMeasurement = os.environ.get("BP_CHARGED_ECAL_MEASUREMENT", "1") 
 # and its EcalClusterPreReclustering links; FinalPFO uses CyberPFOPID/EcalCluster.
 # Missing pre collections are an error, never a silent switch to final PFOs.
 # Final-PFO diagnostic branches/neutral_pfos tree remain final-PFO information.
-fit.EcalConstraintInput = os.environ.get("BP_ECAL_CONSTRAINT_INPUT", "PreReclustering")
-fit.RunBothCalo = os.environ.get("BP_RUN_BOTH_CALO", "0") == "1"
-fit.IncludeHcalEnergy = os.environ.get("BP_INCLUDE_HCAL", "1" if fit.RunBothCalo else "0") == "1"
-if fit.RunBothCalo and not fit.IncludeHcalEnergy:
-    raise ValueError("BP_RUN_BOTH_CALO requires BP_INCLUDE_HCAL=1")
+fit.CaloConstraintInput = os.environ.get("BP_CALO_CONSTRAINT_INPUT", "PreReclustering")
+fit.IncludeHcalEnergy = os.environ.get("BP_INCLUDE_HCAL", "0") == "1"
 fit.HcalEnergyScale = float(os.environ.get("BP_HCAL_SCALE", "4.0"))
 fit.HcalStochasticError = float(os.environ.get("BP_HCAL_STOCHASTIC", "0.30"))
 fit.HcalConstantError = float(os.environ.get("BP_HCAL_CONSTANT", "0.07"))
-if fit.IncludeHcalEnergy and fit.EcalConstraintInput != "PreReclustering":
+if fit.IncludeHcalEnergy and fit.CaloConstraintInput != "PreReclustering":
     raise ValueError("BP_INCLUDE_HCAL requires PreReclustering; set BP_INCLUDE_HCAL=0 for FinalPFO")
-# Empty: use the charged shower directly linked by the selected PFO.
-# Optional alternate energy collection (e.g. TrkMergedECAL): unique hit-provenance
-# matching is retained. Legacy campaign: FinalPFO plus TrkMergedECAL.
-fit.ChargedEcalInputClusters = os.environ.get("BP_CHARGED_ECAL_INPUT_CLUSTERS", "")
 # ElectronOnly:110 uses charged energy to constrain the electron, even with a neutral.
 # Default ElectronPhoton:110 measures electron+photon energy using p_ECAL*exp(b), mass ignored;
 # use charged energy alone without a collected neutral, charged+neutral sum otherwise.
@@ -236,7 +237,7 @@ fit.ChargedEcalInputClusters = os.environ.get("BP_CHARGED_ECAL_INPUT_CLUSTERS", 
 # In BP110 the no-kick hypothesis uses the same collected sum and predicts p_ECAL.
 # ElectronPhoton requires ElossOn=False for its sum model.
 # Requested/base mode and effective110 mode are saved separately.
-fit.ChargedEcalEnergyMode = os.environ.get("BP_CHARGED_ECAL_ENERGY_MODE", "ElectronPhoton")
+fit.CaloEnergyMode = os.environ.get("BP_CALO_ENERGY_MODE", "ElectronPhoton")
 # Optional measurement in the final cumulative neutral-stage families. Uses the
 # collected hit-supported ECAL energy as a scalar observation of p_after*(exp(b)-1)
 # at the fitted material breakpoint.
@@ -253,7 +254,7 @@ fit.NeutralEcalMeasurement = os.environ.get("BP_NEUTRAL_ECAL_MEASUREMENT", "0") 
 # it does not add neutral on top of110's sum. Delayed-neutral still steers111.
 # A no-kick track has no separate material-photon measurement at 111.
 if "BP_RESOLVED_ECAL_ENERGY_MODE" in os.environ:
-    raise ValueError("BP_RESOLVED_ECAL_ENERGY_MODE was removed; use BP_CHARGED_ECAL_ENERGY_MODE")
+    raise ValueError("BP_RESOLVED_ECAL_ENERGY_MODE was removed; use BP_CALO_ENERGY_MODE")
 # Branch experiment: delay only the neutral free-loss update until after the
 # first RTS pass, then condition the whole trajectory through cross-covariances.
 # Requires FreeLossFit and a selected breakpoint/neutral; ordinary stays unchanged.
@@ -296,9 +297,9 @@ fit.OutputFile = output_file  # Existing files cause failure, never overwrite.
 fit.OutputLevel = INFO
 
 # Derive input needs from the final property values, including manual edits.
-if fit.EcalConstraintInput not in ("PreReclustering", "FinalPFO"):
-    raise ValueError("EcalConstraintInput must be PreReclustering or FinalPFO")
-if fit.EcalConstraintInput == "PreReclustering":
+if fit.CaloConstraintInput not in ("PreReclustering", "FinalPFO"):
+    raise ValueError("CaloConstraintInput must be PreReclustering or FinalPFO")
+if fit.CaloConstraintInput == "PreReclustering":
     _pre_collections = ["CyberPFOPreReclustering", "EcalClusterPreReclustering",
                         "EcalHitsPreReclustering", "HcalClusterPreReclustering",
                         "HcalHitsPreReclustering"]
@@ -316,12 +317,8 @@ if fit.EcalConstraintInput == "PreReclustering":
         if _missing:
             raise ValueError("Missing pre-reclustering inputs: " + ", ".join(_missing) +
                              "; regenerate rec with the PFA snapshot exporter or explicitly set "
-                             "EcalConstraintInput=FinalPFO (BP_ECAL_CONSTRAINT_INPUT=FinalPFO)")
+                             "CaloConstraintInput=FinalPFO (BP_CALO_CONSTRAINT_INPUT=FinalPFO)")
     reader.collections += _pre_collections
-if fit.ChargedEcalMeasurement:
-    _charged_source = str(fit.ChargedEcalInputClusters)
-    if _charged_source and _charged_source not in reader.collections:
-        reader.collections.append(_charged_source)
 if fit.IntervalSelectionMode == "Truth" or (fit.TruthOverride and (fit.KickSolver != "FixedSite" or fit.BreakpointIntervals)):
     reader.collections += [
         "VXDTrackerHitAssociation", "ITKBarrelTrackerHitAssociation", "ITKEndcapTrackerHitAssociation",

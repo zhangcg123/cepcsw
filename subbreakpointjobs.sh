@@ -27,7 +27,7 @@ export BP_NEUTRAL_ECAL_MEASUREMENT=${BP_NEUTRAL_ECAL_MEASUREMENT:-0}
 # Campaign-only: delayed neutral update for free-loss RTS when a neutral is available.
 export BP_EXPERIMENTAL_DELAYED_NEUTRAL=${BP_EXPERIMENTAL_DELAYED_NEUTRAL:-1}
 # 110: ElectronOnly uses charged energy; ElectronPhoton adds collected neutral energy.
-export BP_CHARGED_ECAL_ENERGY_MODE=${BP_CHARGED_ECAL_ENERGY_MODE:-ElectronPhoton}
+export BP_CALO_ENERGY_MODE=${BP_CALO_ENERGY_MODE:-ElectronPhoton}
 # Angular half-windows: theta +/-25 mrad (50 mrad total), phi +/-200 mrad.
 export BP_NEUTRAL_THETA_MRAD=${BP_NEUTRAL_THETA_MRAD:-25}
 export BP_NEUTRAL_PHI_MRAD=${BP_NEUTRAL_PHI_MRAD:-200}
