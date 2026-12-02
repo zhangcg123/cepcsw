@@ -11,6 +11,7 @@ inline constexpr const char* ebremAndFsr110Prefix = "bp110_ebrem_and_fsr_";
 struct FsrFamilyTuple {
   static constexpr double missing=std::numeric_limits<double>::quiet_NaN();
   int status=0,mask=0,active=0,direction=0;
+  int rtsIndex=-1;
   double kickSMm=missing, materialB=missing;
   double energy=missing,variance=missing,px=missing,py=missing,pz=missing;
   double primary=missing,neutral=missing,closure=missing,materialClosure=missing,nll2=missing;

@@ -18,6 +18,10 @@ void checkSharedCalorimeterTuple() {
   assert(!tree.GetBranch("ecal_only_bp110_ebrem_only_rts_index"));
   assert(!tree.GetBranch("ecal_only_beam_spot_free_loss_rts_pt"));
   assert(!tree.GetBranch("ecal_only_free_loss_fsr_status"));
+  for (const std::string hypothesis : {"bp110_fsr_only_", "bp110_ebrem_and_fsr_", "neutral_ecal_free_loss_fsr_"}) {
+    assert(tree.GetBranch((hypothesis + "rts_index").c_str()));
+    assert(!tree.GetBranch(("ecal_only_" + hypothesis + "rts_index").c_str()));
+  }
   for (const std::string hypothesis : {"no_ebrem_no_fsr", "fsr_only", "ebrem_only", "ebrem_and_fsr"}) {
     const std::string prefix = "bp110_" + hypothesis + "_";
     for (const char* field : {"minus2_log_likelihood", "score_valid", "constraint_mask", "electron_ip_parameters"})
@@ -30,9 +34,10 @@ void checkSharedCalorimeterTuple() {
   for (int i=0;i<tree.GetListOfBranches()->GetEntries();++i)
     assert(names.insert(tree.GetListOfBranches()->At(i)->GetName()).second);
   breakpoint::FreeLossSettings controls;
-  primary.reset({true,true,true},true,controls);
-  ecal.reset({true,true,true},true,controls);
+  primary.reset(1,controls);
+  ecal.reset(1,controls);
   primary.fsrOnly110.status=2;primary.fsrOnly110.energy=3.;
+  primary.fsrOnly110.rtsIndex=0;
   ecal.fsrOnly110.status=-2;ecal.fsrOnly110.error="missing ECAL";
   primary.null110.fitStatus={2}; primary.null110.actualMask={3}; primary.null110.nll2={-5.};
   primary.fsrOnly110.mask=3; primary.fsrOnly110.nll2=-6.;
@@ -44,12 +49,14 @@ void checkSharedCalorimeterTuple() {
   primary.materialFsrOptimized=true;
   primary.null110.actualMask={1};
   primary.fsrOnly110.nll2=breakpoint::FsrFamilyTuple::missing;
-  ecal.reset({true,true,true},true,controls);
+  ecal.reset(1,controls);
   primary.prepareScores(); ecal.prepareScores(); tree.Fill();
   tree.GetEntry(0);
   assert(tree.GetLeaf("bp110_no_ebrem_no_fsr_minus2_log_likelihood")->GetValue()==-5.);
   assert(tree.GetLeaf("bp110_no_ebrem_no_fsr_score_valid")->GetValue()==1);
   assert(tree.GetLeaf("bp110_fsr_only_score_valid")->GetValue()==1);
+  assert(tree.GetLeaf("bp110_fsr_only_rts_index")->GetValue()==0);
+  assert(tree.GetLeaf("bp110_ebrem_and_fsr_rts_index")->GetValue()==-1);
   assert(tree.GetLeaf("bp110_ebrem_and_fsr_score_valid")->GetValue()==0);
   assert(tree.GetLeaf("bp110_ebrem_only_score_valid")->GetValue()==0);
   assert(tree.GetLeaf("ecal_only_bp110_fsr_only_status")->GetValue()==-2);

@@ -5,6 +5,26 @@ import math
 import uproot
 
 
+def check_fsr_tracks(flat_tree, edm_tree, prefix, collection):
+    states = f'_{collection}_trackStates'
+    begin = edm_tree[f'{collection}/{collection}.trackStates_begin'].array().to_list()
+    fields = ('location', 'D0', 'phi', 'omega', 'Z0', 'tanLambda')
+    saved = [edm_tree[f'{states}/{states}.{field}'].array().to_list() for field in fields]
+    columns = ['event_index', prefix + 'rts_index', prefix + 'electron_ip_parameters']
+    validity = prefix + 'score_valid' if prefix.startswith('bp110_') else prefix + 'status'
+    used = set()
+    for row in flat_tree.arrays([*columns, validity]).to_list():
+        event, index, parameters = [row[name] for name in columns]
+        valid = row[validity] if prefix.startswith('bp110_') else row[validity] == 2
+        assert (index >= 0) == valid, (collection, event, row)
+        if valid:
+            assert (event, index) not in used, (collection, event, index)
+            used.add((event, index))
+            location, *edm_parameters = [column[event][begin[event][index]] for column in saved]
+            assert location == 1 and edm_parameters == parameters, (collection, event, index)
+    assert len(used) == sum(map(len, begin)), collection
+
+
 def check(flat, edm):
     primary = flat['breakpoint']
     h0 = 'bp110_no_ebrem_no_fsr_'
@@ -31,8 +51,13 @@ def check(flat, edm):
         assert name in collections, name
     ids = ('event_index', 'input_track_index', 'production_electron_track_selected')
     primary_ids = primary.arrays(ids).to_list()
+    check_fsr_tracks(primary, edm['events'], 'bp110_fsr_only_', 'BreakpointTracksFsrOnlyRTS')
     for suffix in ('', '_ContinuousSimplex', '_Iterated7D'):
         tree = flat['breakpoint' + suffix]
+        check_fsr_tracks(tree, edm['events'], 'bp110_ebrem_and_fsr_',
+                         'BreakpointTracksChargedEcalFreeLossFsrRTS' + suffix)
+        check_fsr_tracks(tree, edm['events'], 'neutral_ecal_free_loss_fsr_',
+                         'BreakpointTracksNeutralEcalFreeLossFsrRTS' + suffix)
         assert tree.arrays(ids).to_list() == primary_ids, suffix
         fields = set(tree.keys())
         assert 'free_loss_rts_ip_parameters' in fields

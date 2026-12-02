@@ -64,10 +64,15 @@ struct CalorimeterFitTuple {
     if (fsrEnabled) {
       fsr.book(tree,prefix,primary);
       tree.Branch((prefix+ebremAndFsr110Prefix+"score_valid").c_str(),&materialFsrScoreValid);
+      if (primary) {
+        tree.Branch((prefix+ebremAndFsr110Prefix+"rts_index").c_str(),&fsr.families[2].rtsIndex);
+        tree.Branch((prefix+"neutral_ecal_free_loss_fsr_rts_index").c_str(),&fsr.families[3].rtsIndex);
+      }
     }
     if (fsrEnabled && fullDiagnostics) {
       const auto name = prefix+"bp110_fsr_only_";
       fsrOnly110.book(tree,name,FsrTupleLayout::FsrOnly110);
+      if (primary) tree.Branch((name+"rts_index").c_str(),&fsrOnly110.rtsIndex);
       tree.Branch((name+"score_valid").c_str(),&fsrScoreValid);
       tree.Branch((name+"ecal_observed_energy").c_str(),&fsrOnlyEnergy);
       tree.Branch((name+"ecal_observed_error").c_str(),&fsrOnlyError);

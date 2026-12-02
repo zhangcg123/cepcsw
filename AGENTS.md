@@ -399,7 +399,10 @@ each selected track in one event loop. The flat file contains three track
 trees sharing one set of observations. Ordinary tracks always have no
 material site. Their tracker, beam and charged-ECAL endpoints are published
 only by the primary instance. Its BP110 ordinary track is the H₀ fit itself.
-Hꜰ is also shared. Kick solvers operate only on the final configured
+Hꜰ is also shared. Floating-FSR fits publish the fitted electron in
+dedicated EDM collections, with a per-event track index in the flat tuple.
+See the [FSR EDM readback check](agents_record/2026-12-02-floating-fsr-edm-tracks.md).
+Kick solvers operate only on the final configured
 measurement setup (110 by default). Earlier material EDM collections and
 flat endpoint fields are inactive. Ordinary fits remain cumulative.
 See the [final-stage regression](agents_record/2026-12-02-final-stage-material-solves.md).

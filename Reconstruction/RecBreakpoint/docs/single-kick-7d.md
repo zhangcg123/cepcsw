@@ -211,6 +211,26 @@ elements). Hꜰ and Hβꜰ save `joint_ip_energy_covariance` (6×6) and
 `joint_p4_covariance` (8×8) including electron–photon correlations.
 Stage and optimizer statuses remain available under their own hypothesis.
 
+### Floating-FSR EDM tracks
+
+The new collections store the fitted electron helix. The photon energy and
+four-vector remain in the flat tuple.
+
+| Fit | Base EDM collection | Flat index in that event's collection |
+| --- | --- | --- |
+| Shared Hꜰ | `BreakpointTracksFsrOnlyRTS` | `bp110_fsr_only_rts_index` |
+| Hβꜰ at the charged stage, per solver | `BreakpointTracksChargedEcalFreeLossFsrRTS` | `bp110_ebrem_and_fsr_rts_index` |
+| Joint fit at the separate neutral stage, per solver | `BreakpointTracksNeutralEcalFreeLossFsrRTS` | `neutral_ecal_free_loss_fsr_rts_index` |
+
+In `ThreeFamilies`, the two material companion collections append the
+solver suffix. The shared Hꜰ collection uses the base name. Index `-1`
+indicates no track in that collection for the row. A joint fit that reuses
+the Hꜰ endpoint because it has no site keeps index `-1`. If the fitted
+FSR energy is zero at the bound, the track still qualifies for publication.
+The standard card writes these flat indices. Persisting the EDM tracks
+requires `PodioOutput`. The secondary calorimeter comparison view remains
+flat-only.
+
 Earlier 7D files used `null_110_nll2[0]`, `fsr_only_110_nll2`,
 `charged_ecal_free_loss_optimizer_nll2` and
 `charged_ecal_free_loss_fsr_nll2` in the order shown above. On new

@@ -78,7 +78,8 @@ int publishTrack(edm4hep::TrackCollection& output, const breakpoint::FitResult& 
   track.addToTrackStates(breakpoint::toEDM(fit.endpoint.back(), bz, 3));
   if (auto calo=recordCalorimeterState(fit,hits,bz,adapter,caloTuple)) track.addToTrackStates(*calo);
   track.setChi2(chi2);
-  track.setNdf(fit.measurementDimensions - 5); // conditional helix fit
+  const int dimensions = fit.beamFsr ? fit.beamFsr->likelihood.measurementDimensions : fit.measurementDimensions;
+  track.setNdf(dimensions - 5); // conditional helix fit
   for (auto hit : hits) track.addToTrackerHits(hit);
   return index;
 }
@@ -98,6 +99,9 @@ RecBreakpoint::RecBreakpoint(const std::string& name, ISvcLocator* locator)
   declareProperty("OutputTracksBackwardFilter", m_backwardOutput, "Parallel backward-filter tracks");
   declareProperty("OutputTracksFreeLossRTS", m_freeRTSOutput, "Free-loss RTS when tracker-only is final");
   declareProperty("OutputTracksFreeLossBackwardFilter", m_freeBackwardOutput, "Optional free-loss backward when tracker-only is final");
+  declareProperty("OutputTracksFsrOnlyRTS", m_fsrOnlyOutput, "Shared BP110 electron with floating FSR");
+  declareProperty("OutputTracksChargedEcalFreeLossFsrRTS", m_chargedEcalFsrOutput, "BP110 material plus floating FSR electron");
+  declareProperty("OutputTracksNeutralEcalFreeLossFsrRTS", m_neutralEcalFsrOutput, "BP111 material plus floating FSR electron");
   declareProperty("OutputTracksTruthOverrideRTS", m_truthRTSOutput, "Oracle RTS, or ordinary RTS copy when disabled");
   declareProperty("OutputTracksTruthOverrideBackwardFilter", m_truthBackwardOutput, "Oracle backward filter, or ordinary copy when disabled");
   declareProperty("OutputStatus", m_status, "Per-input fit status");
@@ -185,9 +189,10 @@ StatusCode RecBreakpoint::initialize() {
   }
   std::set<DataObjID> outputNames{m_output.fullKey(), m_backwardOutput.fullKey(),
       m_truthRTSOutput.fullKey(), m_truthBackwardOutput.fullKey(),
-      m_freeRTSOutput.fullKey(), m_freeBackwardOutput.fullKey()};
+      m_freeRTSOutput.fullKey(), m_freeBackwardOutput.fullKey(), m_fsrOnlyOutput.fullKey(),
+      m_chargedEcalFsrOutput.fullKey(), m_neutralEcalFsrOutput.fullKey()};
   for (const auto& output : m_constraintOutputs) outputNames.insert(output.fullKey());
-  if (outputNames.size() != 6 + m_constraintOutputs.size() || outputNames.count(m_input.fullKey())) {
+  if (outputNames.size() != 9 + m_constraintOutputs.size() || outputNames.count(m_input.fullKey())) {
     error() << "Output track collections must differ from each other and the input" << endmsg;
     return StatusCode::FAILURE;
   }
@@ -548,6 +553,9 @@ StatusCode RecBreakpoint::execute() {
   auto* backwardOutput = primary ? m_backwardOutput.createAndPut() : nullptr;
   auto* freeRTSOutput = m_freeRTSOutput.createAndPut();
   auto* freeBackwardOutput = m_freeBackwardOutput.createAndPut();
+  auto* fsrOnlyOutput = primary ? m_fsrOnlyOutput.createAndPut() : nullptr;
+  auto* chargedEcalFsrOutput = m_chargedEcalFsrOutput.createAndPut();
+  auto* neutralEcalFsrOutput = m_neutralEcalFsrOutput.createAndPut();
   std::array<edm4hep::TrackCollection*, 6> constraintOutputs{};
   for (std::size_t i=0; i<constraintOutputs.size(); ++i)
     if (primary || i%2) constraintOutputs[i] = m_constraintOutputs[i].createAndPut();
@@ -986,6 +994,11 @@ StatusCode RecBreakpoint::execute() {
           calo.fsrOnly110.assign(*fit.beamFsr,3);
           assignFsrMaterial(calo.fsrOnly110, fit);
           calo.fsrOnlyDimensions=fit.beamFsr->likelihood.measurementDimensions;
+          if (!ecalOnly) {
+            breakpoint::CaloStateTuple caloState;
+            calo.fsrOnly110.rtsIndex=publishTrack(*fsrOnlyOutput,fit,hits,m_bz,
+                                                  fit.smoothedTotalChi2,adapter,caloState);
+          }
           if (m_verbose) {
             info()<<std::setprecision(17)<<"FsrOnly110 mode="<<(ecalOnly ? "ECAL" : "primary")<<" event="<<m_event<<" track="<<m_trackIndex
                   <<" energy="<<calo.fsrOnly110.energy<<" variance="<<calo.fsrOnly110.variance
@@ -1404,6 +1417,7 @@ StatusCode RecBreakpoint::execute() {
               if (stage==2) {
                 // With no site the joint view can only repeat the shared FSR-only endpoint.
                 calo.fsr.families[stage]=calo.fsrOnly110;
+                calo.fsr.families[stage].rtsIndex=-1;
               } else {
                 throw std::runtime_error("Separate neutral stage requires a material site");
               }
@@ -1421,6 +1435,12 @@ StatusCode RecBreakpoint::execute() {
               if(!previousFsr)throw std::runtime_error("Missing FSR diagnostics");
               calo.fsr.assign(stage,*previousFsr,stage==2 ? 3 : 7);
               assignFsrMaterial(calo.fsr.families[stage], experiment.rts);
+              if (!ecalOnly) {
+                breakpoint::CaloStateTuple caloState;
+                auto* fsrOutput = stage==2 ? chargedEcalFsrOutput : neutralEcalFsrOutput;
+                calo.fsr.families[stage].rtsIndex=publishTrack(*fsrOutput,experiment.rts,hits,m_bz,
+                    experiment.rts.smoothedTotalChi2,adapter,caloState);
+              }
               if(m_verbose) {
                 info()<<std::setprecision(17)<<"BeamSpotFSR mode="<<(ecalOnly ? "ECAL" : "primary")<<" event="<<m_event<<" track="<<m_trackIndex
                       <<" setup="<<(stage==2 ? 110 : 111)<<" energy="<<previousFsr->energy
