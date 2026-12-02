@@ -30,6 +30,13 @@ evaluate the likelihood without a Gaussian prior on it.
 The 000, 100, 110 and 111 families select their usual tracker, beam and
 calorimeter observations. For BP110 ElectronPhoton, charged plus collected
 neutral energy constrains the propagated electron momentum times exp(b).
+Ordinary fits are cumulative. Material solvers run only at the final
+configured setup. With the default switches this is 110, and the material
+000 and 100 output slots are empty. With separate neutral enabled the
+material fit runs at the neutral stage. With charged ECAL off and beam on
+it runs at 100, and with both off it runs at 000. Charged ECAL alone gives
+010. Missing observations at the final stage do not trigger a new material
+solve with fewer observations.
 The run-card switch `BP_FSR_LOSS=1` profiles a separate nonnegative FSR
 energy in the calorimeter observation. The H₀ and Hꜰ references retain their genuine
 five-coordinate tracker fit with zero material loss and inactive location.
@@ -151,10 +158,12 @@ ordinary outputs likewise belong to the primary tree. For a successful
 BP110 observation, the charged ordinary endpoint and H₀ come from the same
 fit. Hꜰ uses the same no-kick model and profiles FSR energy.
 
-All four kick solvers apply to the free-loss families. Each solver tree
-exposes its tracker-only material endpoint through
-`free_loss_rts_ip_parameters` and its BP110 results through the Hβ and
-Hβꜰ prefixes below. In earlier 7D files, a reconstructed solver could put
+All four kick solvers apply to the final free-loss setup. Read
+`free_loss_rts_ip_parameters` for a tracker-only run, and the Hβ and Hβꜰ
+prefixes below for the default BP110 run. The earlier material EDM
+collections are empty and the matching flat fields carry their inactive
+status and index `-1`. The tracker-only backward free-loss output is
+available when 000 is final. In earlier 7D files, a reconstructed solver could put
 an optimized material endpoint in `rts_ip_parameters`. Use the named H₀
 prefix to compare no-kick BP110 across file versions.
 

@@ -38,13 +38,20 @@ def check(flat, edm):
         assert 'free_loss_rts_ip_parameters' in fields
         assert 'bp110_ebrem_only_score_valid' in fields and 'bp110_ebrem_and_fsr_score_valid' in fields
         assert 'BreakpointTracksChargedEcalFreeLossRTS' + suffix in collections
-        material = ['free_loss_enabled', 'free_loss_rts_index', 'bp110_ebrem_only_score_valid',
+        for base in ('BreakpointTracksFreeLossRTS', 'BreakpointTracksBeamSpotFreeLossRTS'):
+            collection = base + suffix
+            assert not any(edm['events'][f'{collection}/{collection}.type'].array().to_list()), collection
+        material = ['free_loss_enabled', 'free_loss_rts_index', 'free_loss_calls',
+                    'beam_spot_free_loss_rts_index', 'beam_spot_free_loss_optimizer_calls',
+                    'bp110_ebrem_only_optimizer_enabled', 'bp110_ebrem_only_score_valid',
                     'bp110_ebrem_and_fsr_score_valid']
         for row in tree.arrays(material, cut='production_electron_track_selected == 1').to_list():
-            if not row['free_loss_enabled']:
+            assert not row['free_loss_enabled'] and row['free_loss_calls'] == 0, suffix
+            assert row['free_loss_rts_index'] == -1, suffix
+            assert row['beam_spot_free_loss_rts_index'] == -1, suffix
+            assert row['beam_spot_free_loss_optimizer_calls'] == 0, suffix
+            if not row['bp110_ebrem_only_optimizer_enabled']:
                 assert not row['bp110_ebrem_only_score_valid'] and not row['bp110_ebrem_and_fsr_score_valid']
-                if suffix:
-                    assert row['free_loss_rts_index'] == -1, suffix
         if suffix:
             assert not {'rts_index', 'rts_pt', 'rts_ip_parameters', 'fitted_log_loss'} & fields, suffix
             assert not any('ordinary_' in name or name.startswith((h0, 'bp110_fsr_only_'))
@@ -52,7 +59,7 @@ def check(flat, edm):
             assert not any(name.startswith('BreakpointTracks') and name.endswith(suffix)
                            and 'FreeLoss' not in name for name in collections), suffix
     print(f'{len(rows)} selected tracks, {valid} identical ordinary/H0 endpoints and scores, '
-          'two material-only companion trees and EDM families')
+          'two material-only companion trees and EDM families, zero upstream material fits')
 
 
 if __name__ == '__main__':

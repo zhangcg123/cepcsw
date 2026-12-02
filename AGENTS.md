@@ -399,7 +399,10 @@ each selected track in one event loop. The flat file contains three track
 trees sharing one set of observations. Ordinary tracks always have no
 material site. Their tracker, beam and charged-ECAL endpoints are published
 only by the primary instance. Its BP110 ordinary track is the H₀ fit itself.
-Hꜰ is also shared. Kick solvers operate only on free material-loss fits.
+Hꜰ is also shared. Kick solvers operate only on the final configured
+measurement setup (110 by default). Earlier material EDM collections and
+flat endpoint fields are inactive. Ordinary fits remain cumulative.
+See the [final-stage regression](agents_record/2026-12-02-final-stage-material-solves.md).
 The [ordinary-track regression](agents_record/2026-12-02-shared-ordinary-no-kick.md)
 records the branch migration and the matched eeHX checks.
 An explicit hit index requires `FixedSite` with `Manual`. Standalone

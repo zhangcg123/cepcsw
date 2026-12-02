@@ -96,8 +96,8 @@ RecBreakpoint::RecBreakpoint(const std::string& name, ISvcLocator* locator)
                     "Cumulative constraint-stage RTS output; empty when disabled");
   declareProperty("OutputTracks", m_output, "Successful refitted tracks");
   declareProperty("OutputTracksBackwardFilter", m_backwardOutput, "Parallel backward-filter tracks");
-  declareProperty("OutputTracksFreeLossRTS", m_freeRTSOutput, "Free-loss RTS; ordinary copy when off, input KF copy on failure");
-  declareProperty("OutputTracksFreeLossBackwardFilter", m_freeBackwardOutput, "Free-loss backward; ordinary copy when off, input KF copy on failure");
+  declareProperty("OutputTracksFreeLossRTS", m_freeRTSOutput, "Free-loss RTS when tracker-only is final");
+  declareProperty("OutputTracksFreeLossBackwardFilter", m_freeBackwardOutput, "Optional free-loss backward when tracker-only is final");
   declareProperty("OutputTracksTruthOverrideRTS", m_truthRTSOutput, "Oracle RTS, or ordinary RTS copy when disabled");
   declareProperty("OutputTracksTruthOverrideBackwardFilter", m_truthBackwardOutput, "Oracle backward filter, or ordinary copy when disabled");
   declareProperty("OutputStatus", m_status, "Per-input fit status");
@@ -663,6 +663,9 @@ StatusCode RecBreakpoint::execute() {
   const bool searchLocation = m_kickSolverName != "FixedSite";
   const std::array<bool,3> constraintEnabled{{m_beamSpotConstraint.value(),
       m_chargedEcalMeasurement.value(), m_neutralEcalMeasurement.value()}};
+  const int finalMaterialStage = constraintEnabled[2] ? 2 :
+      constraintEnabled[1] ? 1 : constraintEnabled[0] ? 0 : -1;
+  const bool solveTrackerOnly = m_freeLossFit && finalMaterialStage == -1;
   const bool needTruthData = selected && primary && (m_intervalSelectionName == "Truth" ||
       (m_enableTruthOverride && (searchLocation || !settings.intervals.empty())));
   TruthBHLossEventData truthReader; // event-local maps, released after this event
@@ -778,9 +781,9 @@ StatusCode RecBreakpoint::execute() {
         << " neutralHCAL=" << m_neutralHcal.energy << " neutralTotal=" << m_neutralCaloEnergy
         << " neutralSigma=" << m_neutralCaloError << endmsg;
     int truthRTSIndex = -1, truthBackwardIndex = -1;
-    m_freeLossTuple.reset(m_freeLossFit, freeLossControls);
-    m_calo.reset(constraintEnabled,m_freeLossFit,freeLossControls);
-    if (m_runBothCalo) m_ecalOnly.reset(constraintEnabled,m_freeLossFit,freeLossControls);
+    m_freeLossTuple.reset(solveTrackerOnly, freeLossControls);
+    m_calo.reset(m_freeLossFit ? finalMaterialStage : -1,freeLossControls);
+    if (m_runBothCalo) m_ecalOnly.reset(m_freeLossFit ? finalMaterialStage : -1,freeLossControls);
     m_ordinaryLikelihood.reset();
     m_freeLikelihood.reset();
     m_truthLikelihood.reset();
@@ -1075,7 +1078,7 @@ StatusCode RecBreakpoint::execute() {
       std::optional<breakpoint::PairedFitResult> freePair;
       std::optional<breakpoint::TrackLikelihoodResult> optimizedLikelihood;
       bool freeKFFallback = false;
-      if (m_freeLossFit) {
+      if (solveTrackerOnly) {
         breakpoint::FreeLossFitResult freeFit;
         if (m_intervalSelectionStatus < 0) {
           freeFit.diagnostics.status = breakpoint::FreeLossStatus::Failed;
@@ -1197,7 +1200,8 @@ StatusCode RecBreakpoint::execute() {
 
       // Never replace ordinary results. A failed/unsupported optimization
       // copies CompleteTracks itself, not a breakpoint or fresh KF refit.
-      const auto* freeResult = freePair ? &*freePair : (ordinary && !freeKFFallback ? &*ordinary : nullptr);
+      const auto* freeResult = freePair ? &*freePair :
+          (solveTrackerOnly && ordinary && !freeKFFallback ? &*ordinary : nullptr);
       if (freeKFFallback) {
         m_freeLikelihood.invalidate("Free-loss output is input KF fallback; no breakpoint likelihood");
         try {
@@ -1225,7 +1229,7 @@ StatusCode RecBreakpoint::execute() {
             catch (const std::exception& error) { m_freeLikelihood.invalidate(error.what()); }
           }
         } else {
-          m_freeLikelihood = m_ordinaryLikelihood; // free fit off or no interval
+          m_freeLikelihood = m_ordinaryLikelihood; // No selected material site.
         }
         const int freeRTSIndex = publishTrack(*freeRTSOutput, freeResult->rts, hits, m_bz,
                                               freeResult->rts.smoothedTotalChi2, adapter,
@@ -1249,29 +1253,28 @@ StatusCode RecBreakpoint::execute() {
       const double chargedError=ecalOnly ? m_chargedEcalMeasurementError : m_chargedCaloError;
       const double neutralEnergy=ecalOnly ? m_collectedNeutral.energy : m_neutralCaloEnergy;
       const double neutralError=ecalOnly ? m_collectedNeutral.sigmaEnergy : m_neutralCaloError;
-      std::array<breakpoint::FitSettings, 2> cumulative{{noKick, settings}};
+      auto ordinarySettings=noKick;
       const auto chargedMode = settings.chargedEcalEnergyMode;
       const bool resolvedSum = chargedMode == breakpoint::ChargedEnergyMode::ElectronPhoton
           && m_collectedNeutralStatus == 2;
       m_recordChargedEcalEffectiveMode = chargedMode == breakpoint::ChargedEnergyMode::ElectronPhoton
           ? "ElectronPhoton" : "ElectronOnly";
-      std::array<const breakpoint::PairedFitResult*, 2> previous{{
-          ordinary ? &*ordinary : nullptr, freeResult}};
+      const auto* previousOrdinary=ordinary ? &*ordinary : nullptr;
       int requestedMask = sharedBeam && constraintEnabled[0] ? 1 : 0;
-      if (sharedBeam) for (std::size_t method=0;method<2;++method) {
-        if ((*sharedBeam)[method]) {
-          previous[method]=&*(*sharedBeam)[method];
-          cumulative[method].beamSpot=(*sharedBeam)[method]->rts.beamSpot ?
-              std::optional<breakpoint::BeamSpotSettings>(m_recordBeamSpotSettings) : std::nullopt;
-        }
+      if (sharedBeam && (*sharedBeam)[0]) {
+        previousOrdinary=&*(*sharedBeam)[0];
+        if (previousOrdinary->rts.beamSpot) ordinarySettings.beamSpot=m_recordBeamSpotSettings;
       }
       for (std::size_t kind=sharedBeam ? 1 : 0; kind<constraintEnabled.size(); ++kind) {
         if (!constraintEnabled[kind]) continue;
         requestedMask |= 1 << kind;
+        const auto* upstreamOrdinary=previousOrdinary;
         for (std::size_t method=primary ? 0 : 1; method<2; ++method) {
-          if (method==1 && !primary && !m_freeLossFit) continue;
+          if (method==1 && (!m_freeLossFit || int(kind)!=finalMaterialStage)) continue;
           const std::size_t i = 2*kind+method;
-          auto variant = cumulative[method];
+          auto variant = method==0 ? ordinarySettings : settings;
+          const auto* previous=method==0 ? previousOrdinary : upstreamOrdinary;
+          if (method==1 && constraintEnabled[0]) variant.beamSpot=m_recordBeamSpotSettings;
           bool available = false;
           if (kind == 0) {
             variant.beamSpot = m_recordBeamSpotSettings;
@@ -1287,10 +1290,12 @@ StatusCode RecBreakpoint::execute() {
                     neutralEnergy, neutralError);
               }
               available = true;
-            } else if (kind == 2 && method==1 && m_freeLossFit && material && m_collectedNeutralStatus == 2) {
+            } else if (kind == 2 && method==1 && material && m_collectedNeutralStatus == 2 &&
+                       (!constraintEnabled[1] || m_chargedEcalMeasurementStatus==2)) {
               // Refit the separate observations; never add neutral on top of the sum.
               variant.resolvedEcalSum = false;
               variant.chargedEcalEnergyMode = breakpoint::ChargedEnergyMode::ElectronOnly;
+              if (constraintEnabled[1]) variant.chargedEcalEnergy=std::make_pair(chargedEnergy,chargedError);
               variant.neutralEcalEnergy = std::make_pair(
                   neutralEnergy, neutralError);
               variant.delayedNeutral = m_delayedNeutralExperiment;
@@ -1317,7 +1322,7 @@ StatusCode RecBreakpoint::execute() {
                   constrained[i]=fitter.fit(hits,variant,false);
                   constrained[i]->rts.resolvedEcalSum=sum;
                 }
-              } else if (!m_freeLossFit || !material) {
+              } else if (!material) {
                 if (m_intervalSelectionStatus < 0) throw std::runtime_error(m_intervalSelectionError);
                 if (!constrained[2*kind]) throw std::runtime_error("No ordinary fit for this setup");
                 constrained[i] = constrained[2*kind];
@@ -1327,9 +1332,14 @@ StatusCode RecBreakpoint::execute() {
                 if (!optimizedFit.fitted) throw std::runtime_error(optimizedFit.diagnostics.error);
                 constrained[i] = std::move(optimizedFit.fitted);
                 optimized = true;
+                if (!ecalOnly && searchLocation && !constrained[i]->rts.breakpoints.empty())
+                  m_selectedIntervals = {constrained[i]->rts.breakpoints.front().index};
               }
-              cumulative[method] = variant;
-              previous[method] = &*constrained[i];
+              previous = &*constrained[i];
+              if (method==0) {
+                ordinarySettings=variant;
+                previousOrdinary=previous;
+              }
             }
           } catch (const std::exception& error) {
             calo.status[i] = -1;
@@ -1337,13 +1347,14 @@ StatusCode RecBreakpoint::execute() {
             warning() << constraintPrefixes[i] << error.what() << "; retain previous constraint stage" << endmsg;
           }
           // Missing/failed new measurements preserve earlier accepted constraints.
-          if (!previous[method]) {
+          if (!ecalOnly && !primary) m_fitStatus=optimized ? 1 : calo.status[i]<0 ? -1 : 0;
+          if (!previous) {
             const int index = ecalOnly ? -1 : constraintOutputs[i]->size();
             calo.tracks[i].assignKF(track, m_bz, index, -1);
             if (!ecalOnly) constraintOutputs[i]->push_back(track.clone());
             calo.calo[i].assignFromTrack(track, m_bz, 2);
           } else {
-            const auto& endpoint = *previous[method];
+            const auto& endpoint = *previous;
             calo.mask[i] = (endpoint.rts.beamSpot ? 1 : 0)
                 | (endpoint.rts.chargedEcalStep ? 2 : 0) | (endpoint.rts.neutralEcal ? 4 : 0);
             int index=-1;
@@ -1369,19 +1380,13 @@ StatusCode RecBreakpoint::execute() {
         if (constrained[1]) {calo.fsr.assignElectron(1,constrained[1]->rts.ip);assignFsrMaterial(calo.fsr.families[1], constrained[1]->rts);calo.fsr.families[1].mask=1;}
         calo.fsr.families[0].error=calo.fsr.families[1].error="FSR undetermined without ECAL; tracker-only endpoint retained";
         }
-        std::shared_ptr<breakpoint::BeamSpotFsrResult> previousFsr;
-        for(int stage=2;stage<4;++stage) {
+        if (finalMaterialStage>=1) {
+          const int stage=finalMaterialStage+1;
           try {
             if(!m_chargedEcalMeasurement || m_chargedEcalMeasurementStatus!=2 || !m_beamSpotConstraint)
               throw std::runtime_error("Beam/charged ECAL observation unavailable");
-            if(stage==3 && !m_neutralEcalMeasurement)
-              throw std::runtime_error("Separate neutral stage disabled");
-            if(stage==3 && m_collectedNeutralStatus!=2) {
-              if(calo.fsr.families[stage-1].status!=2)throw std::runtime_error("No neutral or previous FSR result");
-              calo.fsr.families[stage]=calo.fsr.families[stage-1];
-              calo.fsr.families[stage].status=3;
-              calo.fsr.families[stage].error="No neutral observation; retained110 without another update";continue;
-            }
+            if(stage==3 && m_collectedNeutralStatus!=2)
+              throw std::runtime_error("Separate neutral ECAL observation unavailable");
             auto variant=settings;variant.beamSpot=m_recordBeamSpotSettings;
             variant.beamSpotFsrLoss=true;variant.resolvedEcalSum=false;variant.delayedNeutral=false;
             variant.chargedEcalEnergy=std::make_pair(chargedEnergy,chargedError);
@@ -1394,15 +1399,14 @@ StatusCode RecBreakpoint::execute() {
                 variant.chargedEcalEnergy->second=std::hypot(variant.chargedEcalEnergy->second,neutralError);
               } else variant.neutralEcalEnergy=std::make_pair(neutralEnergy,neutralError);
             }
-            breakpoint::PairedFitResult experiment;
             if (!material) {
               if (m_intervalSelectionStatus<0) throw std::runtime_error(m_intervalSelectionError);
               if (stage==2) {
                 // With no site the joint view can only repeat the shared FSR-only endpoint.
                 calo.fsr.families[stage]=calo.fsrOnly110;
-                continue;
+              } else {
+                throw std::runtime_error("Separate neutral stage requires a material site");
               }
-              experiment=fitter.fit(hits,variant,false);
             } else {
               auto fitted=optimize(variant,false);
               if(!fitted.fitted) {
@@ -1412,26 +1416,26 @@ StatusCode RecBreakpoint::execute() {
                 for(const auto& failure:failures)detail<<"; "<<failure.second<<" trials: "<<failure.first;
                 throw std::runtime_error(detail.str());
               }
-              experiment=std::move(*fitted.fitted);
-              if (stage==2) calo.materialFsrOptimized=true;
-            }
-            previousFsr=experiment.rts.beamFsr;
-            if(!previousFsr)throw std::runtime_error("Missing FSR diagnostics");
-            calo.fsr.assign(stage,*previousFsr,stage==2 ? 3 : 7);
-            assignFsrMaterial(calo.fsr.families[stage], experiment.rts);
-            if(m_verbose) {
-              info()<<std::setprecision(17)<<"BeamSpotFSR mode="<<(ecalOnly ? "ECAL" : "primary")<<" event="<<m_event<<" track="<<m_trackIndex
-                    <<" setup="<<(stage==2 ? 110 : 111)<<" energy="<<previousFsr->energy
-                    <<" variance="<<previousFsr->variance<<" primaryEcal="<<previousFsr->firstEcalPart
-                    <<" neutral="<<previousFsr->neutralPart<<" boundary="<<previousFsr->activeMask
-                    <<" materialClosure="<<previousFsr->materialClosure<<" closure="<<previousFsr->nonlinearClosure<<" nll2="<<previousFsr->likelihood.nll2<<endmsg;
-              for(std::size_t node=0;node<experiment.rts.smoothed.size();++node) {
-                const auto& state=experiment.rts.smoothed[node];std::ostringstream dump;
-                dump<<std::setprecision(17)<<"BeamSpotFSRState hit="<<node<<" mean=[";
-                for(int j=0;j<5;++j)dump<<state.mean(j,0)<<' ';
-                dump<<"] covariance=[";for(int i=0;i<5;++i)for(int j=0;j<5;++j)dump<<state.covariance(i,j)<<' ';
-                dump<<']';info()<<dump.str()<<endmsg;
+              const auto& experiment=*fitted.fitted;
+              const auto& previousFsr=experiment.rts.beamFsr;
+              if(!previousFsr)throw std::runtime_error("Missing FSR diagnostics");
+              calo.fsr.assign(stage,*previousFsr,stage==2 ? 3 : 7);
+              assignFsrMaterial(calo.fsr.families[stage], experiment.rts);
+              if(m_verbose) {
+                info()<<std::setprecision(17)<<"BeamSpotFSR mode="<<(ecalOnly ? "ECAL" : "primary")<<" event="<<m_event<<" track="<<m_trackIndex
+                      <<" setup="<<(stage==2 ? 110 : 111)<<" energy="<<previousFsr->energy
+                      <<" variance="<<previousFsr->variance<<" primaryEcal="<<previousFsr->firstEcalPart
+                      <<" neutral="<<previousFsr->neutralPart<<" boundary="<<previousFsr->activeMask
+                      <<" materialClosure="<<previousFsr->materialClosure<<" closure="<<previousFsr->nonlinearClosure<<" nll2="<<previousFsr->likelihood.nll2<<endmsg;
+                for(std::size_t node=0;node<experiment.rts.smoothed.size();++node) {
+                  const auto& state=experiment.rts.smoothed[node];std::ostringstream dump;
+                  dump<<std::setprecision(17)<<"BeamSpotFSRState hit="<<node<<" mean=[";
+                  for(int j=0;j<5;++j)dump<<state.mean(j,0)<<' ';
+                  dump<<"] covariance=[";for(int i=0;i<5;++i)for(int j=0;j<5;++j)dump<<state.covariance(i,j)<<' ';
+                  dump<<']';info()<<dump.str()<<endmsg;
+                }
               }
+              if (stage==2) calo.materialFsrOptimized=true;
             }
           } catch(const std::exception& failure) {
             calo.fsr.families[stage].status=-2;calo.fsr.families[stage].error=failure.what();

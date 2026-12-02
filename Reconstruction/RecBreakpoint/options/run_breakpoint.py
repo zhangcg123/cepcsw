@@ -184,13 +184,14 @@ fit.NeutralLossStochasticError = float(os.environ.get("BP_NEUTRAL_STOCHASTIC", "
 fit.NeutralLossConstantError = float(os.environ.get("BP_NEUTRAL_CONSTANT", "0.004"))
 # Enable material fits. FixedSite optimizes b at the selected location;
 # reconstructed-location solvers fit both b and s. Ordinary needs no solver.
+# Run material solvers only at the last configured measurement stage.
 fit.FreeLossFit = os.environ.get("BP_FREE_LOSS_FIT", "1") == "1"
 # FSR families for 110/111 plus independent no-material bp110_fsr_only_* (H_F).
 # 000/100 keep FSR undetermined; this switch controls H_F too.
 fit.ExperimentalBeamSpotFsrLoss = fsr_loss_enabled(os.environ)
 # Cumulative observations are beam -> charged -> separate neutral. The primary
-# publishes the shared ordinary KF/RTS result for each enabled stage, and each
-# material solver publishes its own free-loss result. At BP110 the ordinary
+# publishes the shared ordinary KF/RTS result for each enabled stage. Each
+# material solver publishes its free-loss result for the final setup. At BP110 the ordinary
 # endpoint and H0 use the same fit. Tracker-only endpoints omit all three observations.
 # Unavailable or failed measurements retain the preceding available endpoint.
 # constraint_mask records applied observations: beam=1, charged=2, neutral=4.

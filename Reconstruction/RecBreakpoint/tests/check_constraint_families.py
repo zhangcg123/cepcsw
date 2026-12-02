@@ -4,9 +4,7 @@ import math
 from check_shared_ecal_outputs import rows, equal, canonical_name
 
 KINDS = ("beam_spot", "charged_ecal", "neutral_ecal")
-BASE_PREFIXES = ("rts_", "ordinary_likelihood_", "free_loss_rts_",
-                 "free_loss_likelihood_", "truth_override_",
-                 "backward_", "free_loss_backward_")
+BASE_PREFIXES = ("rts_", "ordinary_likelihood_", "truth_override_", "backward_")
 
 
 def index(path):
@@ -32,9 +30,12 @@ def main():
     data = index(args.tuple)
     compared = 0
     for key, row in data.items():
+        if row.get("production_electron_track_selected") == -1:
+            continue
         requested = 0
-        previous = {"ordinary": 0, "free_loss": 0}
+        previous_ordinary = 0
         for kind in KINDS:
+            upstream_ordinary = previous_ordinary
             bit = 1 << KINDS.index(kind)
             if kind in enabled:
                 requested |= bit
@@ -51,7 +52,8 @@ def main():
                         assert math.isclose(row[canonical_name(legacy_prefix + "optimizer_nll2")],
                                             row[prefix + "optimizer_objective_nll2"], abs_tol=1e-8)
                 status = row[prefix + "constraint_status"]
-                if kind not in enabled:
+                active = kind in enabled and (method == "ordinary" or row[prefix + "optimizer_enabled"])
+                if not active:
                     assert status == 0 and row[prefix + "rts_index"] == -1, (key, prefix)
                     assert row[prefix + "constraint_mask"] == 0
                     assert row[prefix + "constraint_requested_mask"] == 0
@@ -62,9 +64,12 @@ def main():
                 else:
                     assert status in (1, 2, -1), (key, prefix, status)
                     assert row[prefix + "constraint_requested_mask"] == requested
-                    expected = previous[method] | bit if status == 2 else previous[method]
+                    expected = requested if method == "free_loss" and status == 2 else upstream_ordinary
+                    if method == "ordinary" and status == 2:
+                        expected |= bit
                     assert row[prefix + "constraint_mask"] == expected, (key, prefix, expected)
-                    previous[method] = expected
+                    if method == "ordinary":
+                        previous_ordinary = expected
                     assert row[prefix + "rts_index"] >= 0, (key, prefix)
                     assert math.isfinite(row[prefix + "rts_pt"]), (key, prefix)
                 if method == "ordinary" and row[prefix + "likelihood_status"] == 1:
