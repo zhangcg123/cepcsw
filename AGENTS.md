@@ -419,8 +419,10 @@ The [three-solver publication check](agents_record/2026-12-01-three-breakpoint-s
 records the grouped-versus-single comparisons. The
 [BP110 tuple migration check](agents_record/2026-12-01-bp110-hypothesis-tuple-schema.md)
 documents the four named hypothesis scores and their per-track validity.
-The production installation
-is still the earlier BP implementation.
+The default installation selected by `setup.sh` now contains the
+`breakpoint-7d` RecBreakpoint package from `d40799b`.
+The [installation and pilot record](agents_record/2026-12-02-default-breakpoint-7d-install.md)
+identifies the installed files and the prepared REC-only eeHX pilot.
 Read [solver steering and tuple semantics](Reconstruction/RecBreakpoint/docs/single-kick-7d.md)
 and [the mechanical validation and current limits](agents_record/2026-12-01-single-kick-7d.md)
 before interpreting endpoint uncertainty or performance. The next physics
