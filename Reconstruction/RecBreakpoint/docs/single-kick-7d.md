@@ -99,14 +99,16 @@ family alone using the standard output names.
 | Setting | Location and loss |
 | --- | --- |
 | `FixedSite` | Uses the truth or manual site and optimizes the physical loss there. |
-| `DiscreteScan` | Fits loss at each reconstructed silicon site and the first eligible TPC row 0. Selects the best qualified score. |
+| `DiscreteScan` | Fits loss at each distinct hit coordinate inside the search range and at both range endpoints. Selects the best qualified score. |
 | `ContinuousSimplex` | Searches continuous loss and position with bounded SIMPLEX. Each trial evaluates the same conditional trajectory. |
 | `Iterated7D` | Uses the seven-coordinate filter/smoother and its helix–kick correlations to propose steps. It accounts for the covariance-dependent score, checks steps against the full normalized likelihood and relinearizes after a successful step. |
 
-The two continuous methods search between hit 0 and the last eligible
-reconstructed site. Truth and manual fixed-site controls may explicitly use a
-later owning hit. Reconstructed searches may cross a hit and change the
-interval where the jump is applied. The production-electron truth selector,
+The reconstructed solvers use the full measured hit path, including later TPC
+rows and outer tracker hits. Both ends are inset by 0.01 mm, or by a quarter of
+the path length for paths shorter than 0.04 mm. The kick lies after the first
+hit and before the last hit. Truth and manual fixed-site controls use their
+explicit hit coordinate. Reconstructed searches may cross a hit and change
+the interval where the jump is applied. The production-electron truth selector,
 when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 **where to fit the loss** using the reconstructed measurements.
 

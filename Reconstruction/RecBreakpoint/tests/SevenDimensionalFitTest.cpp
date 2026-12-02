@@ -6,7 +6,7 @@
 
 using namespace breakpoint;
 namespace {
-PairedFitResult fixture(double s,double b,bool backward,bool zero=false) {
+PairedFitResult fixture(double s,double b,bool backward,bool zero=false,double targetS=65.) {
   auto m=std::make_shared<GaussianTrackModel>();
   m->seedCovariance.ResizeTo(5,5);m->seedCovariance.UnitMatrix();m->seedCovariance*=.002;
   for (int i=0;i<3;++i) {
@@ -17,7 +17,7 @@ PairedFitResult fixture(double s,double b,bool backward,bool zero=false) {
       hit.derivative(1,3)=1.;hit.noise(1,1)=.012;
       hit.noise(0,1)=hit.noise(1,0)=.001;
     }
-    hit.residual(0,0)=i==0 ? 0. : zero ? -.25 : i==1 ? .35 : .35*(1.+.65);
+    hit.residual(0,0)=i==0 ? 0. : zero ? -.25 : i==1 ? .35 : .35*(1.+targetS/100.);
     m->hits.push_back(hit);
     if (!i) continue;
     GaussianTransitionModel edge{TMatrixD(5,5),TMatrixD(5,5),TMatrixD(5,1)};
@@ -35,9 +35,8 @@ bool close(double x,double y,double tol) {return std::abs(x-y)<tol;}
 int main() {
   edm4hep::TrackerHitCollection owned;
   std::vector<edm4hep::TrackerHit> hits;
-  UTIL::BitField64 id(lcio::ILDCellID0::encoder_string);id["subdet"]=1;
   for (double x : {0.,50.,100.,200.}) {
-    auto h=owned.create();h.setCellID(id.getValue());h.setPosition({x,0.,0.});hits.push_back(h);
+    auto h=owned.create();h.setPosition({x,0.,0.});hits.push_back(h);
   }
   MaterialKickPath path(hits);
   FreeLossSettings controls;controls.maxCallsPerStart=400;controls.tolerance=1.e-6;
@@ -54,11 +53,22 @@ int main() {
     return r;
   };
   const auto simplex=fit(KickSolver::ContinuousSimplex,{}), joint=fit(KickSolver::Iterated7D,{});
+  if (!close(simplex.sMm,65.,.2) || !close(joint.sMm,65.,.2))
+    std::cerr<<"Expected s=65 mm, got SIMPLEX "<<simplex.sMm<<" and iterated 7D "<<joint.sMm<<"\n";
   assert(close(simplex.sMm,65.,.2) && close(joint.sMm,65.,.2));
   assert(close(simplex.b,.35,.001) && close(joint.b,.35,.001));
   assert(joint.iterations>0 && joint.minuitStatus==-99 && simplex.minuitStatus==-99);
   const auto scan=fit(KickSolver::DiscreteScan,{});
   assert(scan.sMm==50. && scan.likelihood.nll2>joint.likelihood.nll2);
+  const auto range=path.searchRange();
+  const ConditionalKickFit outer=[](double s,double b,bool back){return fixture(s,b,back,false,165.);};
+  for (auto solver : {KickSolver::DiscreteScan,KickSolver::ContinuousSimplex,KickSolver::Iterated7D}) {
+    const auto result=solveMaterialKick(path,outer,controls,solver,std::nullopt,false);
+    if (!result.fitted) throw std::runtime_error(result.error);
+    assert(result.sMm>path.atHit(2));
+    if (solver!=KickSolver::DiscreteScan) assert(close(result.sMm,165.,.2));
+    for (const auto& trial : result.trials) assert(trial.sMm>=range.lower && trial.sMm<=range.upper);
+  }
   for (auto solver : {KickSolver::FixedSite,KickSolver::DiscreteScan,KickSolver::ContinuousSimplex,KickSolver::Iterated7D}) {
     const auto fixed=fit(solver,50.);
     assert(fixed.sMm==50. && close(fixed.b,scan.b,.001) && close(fixed.likelihood.nll2,scan.likelihood.nll2,1.e-5));

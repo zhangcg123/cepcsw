@@ -77,11 +77,12 @@ struct Objective {
 struct Candidate { Point p; double value; };
 // A finite native fit can still be a descending point or an isolated valid trial.
 // Check both box faces and diagonal directions at the requested coordinate resolution.
-bool locallyMinimal(Objective& f, Point p, double best, double maxB,double length,
-                    bool fixedS,double tolerance) {
-  const double hb=1.e-4*maxB,hs=std::min(.05,.001*length);
-  for (int i=-1;i<=1;++i) for (int j=fixedS ? 0 : -1;j<=(fixedS ? 0 : 1);++j) {
-    Point q{std::clamp(p.b+i*hb,0.,maxB),fixedS ? p.s : std::clamp(p.s+j*hs,0.,length)};
+bool locallyMinimal(Objective& f, Point p, double best, double maxB,
+                    MaterialSearchRange range,double tolerance) {
+  const double hb=1.e-4*maxB,hs=std::min(.05,.001*range.width());
+  const int steps=range.width()>0. ? 1 : 0;
+  for (int i=-1;i<=1;++i) for (int j=-steps;j<=steps;++j) {
+    Point q{std::clamp(p.b+i*hb,0.,maxB),std::clamp(p.s+j*hs,range.lower,range.upper)};
     if (q.b==p.b && q.s==p.s) continue;
     const double value=f.value(q,FreeLossTrialPhase::LocalScan);
     if (!std::isfinite(value) || value<best-tolerance) return false;
@@ -114,18 +115,18 @@ Candidate fixedSite(Objective& f,const FreeLossSettings& controls,double s) {
     if (fl<=fr) {hi=right;right=left;fr=fl;left=hi-tau*(hi-lo);fl=eval(left);}
     else {lo=left;left=right;fl=fr;right=lo+tau*(hi-lo);fr=eval(right);}
   }
-  if (!locallyMinimal(f,best.p,best.value,maxB,0.,true,controls.tolerance))
+  if (!locallyMinimal(f,best.p,best.value,maxB,{s,s},controls.tolerance))
     throw std::runtime_error("Fixed-site normalized likelihood does not have a supported bounded minimum");
   return best;
 }
 
 // Nelder-Mead in unit-box coordinates. Repeated clipped vertices must also pass
 // a physical-neighborhood test before they can qualify as a bounded minimum.
-Candidate simplex(Objective& f,const FreeLossSettings& controls,double length,double startU) {
+Candidate simplex(Objective& f,const FreeLossSettings& controls,MaterialSearchRange range,double startU) {
   struct Vertex {double b,u,value;};
   auto eval=[&](double b,double u) {
     b=std::clamp(b,0.,1.);u=std::clamp(u,0.,1.);
-    return Vertex{b,u,f.value({b*controls.maxLogLoss,u*length})};
+    return Vertex{b,u,f.value({b*controls.maxLogLoss,range.at(u)})};
   };
   std::array<Vertex,3> v{eval(.05,startU),eval(.10,startU),eval(.05,startU+.08)};
   for (unsigned iter=0;iter<controls.maxCallsPerStart;++iter) {
@@ -135,8 +136,8 @@ Candidate simplex(Objective& f,const FreeLossSettings& controls,double length,do
     if (!std::isfinite(a.value)) throw std::runtime_error("No finite initial SIMPLEX vertex");
     if (c.value-a.value<controls.tolerance &&
         std::max({std::abs(a.b-b.b),std::abs(a.b-c.b),std::abs(a.u-b.u),std::abs(a.u-c.u)})<1.e-4) {
-      Point p{a.b*controls.maxLogLoss,a.u*length};
-      if (!locallyMinimal(f,p,a.value,controls.maxLogLoss,length,false,controls.tolerance))
+      Point p{a.b*controls.maxLogLoss,range.at(a.u)};
+      if (!locallyMinimal(f,p,a.value,controls.maxLogLoss,range,controls.tolerance))
         throw std::runtime_error("Collapsed SIMPLEX fails bounded likelihood stationarity");
       return {p,a.value};
     }
@@ -283,9 +284,10 @@ TMatrixD jointProposal(const GaussianTrackModel& m, const Moments& nominal,
 }
 
 Candidate iterate(Objective& f,const MaterialKickPath& path,const FreeLossSettings& controls,
-                  double length,std::optional<double> fixedS,double startU) {
+                  MaterialSearchRange range,std::optional<double> fixedS,double startU) {
   const double maxB=controls.maxLogLoss;
-  Point p{.05*maxB,fixedS.value_or(startU*length)};
+  const double length=range.width();
+  Point p{.05*maxB,fixedS.value_or(range.at(startU))};
   const int firstCall=f.result.calls;
   for (;;) {
     if (static_cast<unsigned>(f.result.calls-firstCall)>=controls.maxCallsPerStart)
@@ -301,9 +303,9 @@ Candidate iterate(Objective& f,const MaterialKickPath& path,const FreeLossSettin
       double x=j ? p.s : p.b;
       double h=j ? std::min(.05,1.e-3*length) : std::min(1.e-4,1.e-3*maxB);
       Point low=p,high=p;
-      double lo=std::max(0.,x-h),hi=std::min(scale,x+h);
+      double lo=std::max(j ? range.lower : 0.,x-h),hi=std::min(j ? range.upper : maxB,x+h);
       if (j) {
-        lower[1]=-p.s/length; upper[1]=1.-p.s/length;
+        lower[1]=(range.lower-p.s)/length; upper[1]=(range.upper-p.s)/length;
         // A separate neutral observation moves to a different node across a hit.
         // Probe each smooth interval locally and compare the other side explicitly.
         const auto owner=path.owner(p.s);
@@ -331,19 +333,20 @@ Candidate iterate(Objective& f,const MaterialKickPath& path,const FreeLossSettin
     }
     if (across && f.value(*across)<center.score.nll2-controls.tolerance) {p=*across;continue;}
     if (stationary && std::abs(gain)<=controls.tolerance &&
-        locallyMinimal(f,p,center.score.nll2,maxB,length,bool(fixedS),controls.tolerance))
+        locallyMinimal(f,p,center.score.nll2,maxB,range,controls.tolerance))
       return {p,center.score.nll2};
     if (!(gain>0.) || !std::isfinite(gain)) throw std::runtime_error("Joint proposal fails normalized-score descent");
     bool accepted=false;
     for (double alpha=1.;alpha>=1./1024.;alpha*=.5) {
-      auto next=[&](double x,double dx,double limit) {
+      auto next=[&](double x,double dx) {
         // Land exactly on an active box face even after roundoff in the RTS sweep.
-        const double u=x/limit+alpha*dx;
+        const double u=x+alpha*dx;
         if (u<=1.e-12) return 0.;
-        if (u>=1.-1.e-12) return limit;
-        return u*limit;
+        if (u>=1.-1.e-12) return 1.;
+        return u;
       };
-      Point trial{next(p.b,step(0,0),maxB),fixedS ? *fixedS : next(p.s,step(1,0),length)};
+      Point trial{maxB*next(p.b/maxB,step(0,0)),
+                  fixedS ? *fixedS : range.at(next((p.s-range.lower)/length,step(1,0)))};
       if (f.value(trial)<=center.score.nll2-1.e-4*alpha*gain) {p=trial;accepted=true;break;}
     }
     if (!accepted) throw std::runtime_error("Joint proposal failed normalized-score line search");
@@ -360,8 +363,7 @@ KickFitResult solveMaterialKick(const MaterialKickPath& path,const ConditionalKi
       throw std::invalid_argument("Invalid material-kick optimization controls");
     if (solver==KickSolver::FixedSite && !fixedSMm) throw std::invalid_argument("FixedSite needs a physical location");
     if (fixedSMm) path.owner(*fixedSMm);
-    const double length=fixedSMm ? 0. : path.maximum();
-    if (length==0. && !fixedSMm) fixedSMm=0.;
+    const auto range=fixedSMm ? MaterialSearchRange{*fixedSMm,*fixedSMm} : path.searchRange();
     Objective objective{fit,result,{}};
     std::optional<Candidate> best;
     std::string lastError;
@@ -370,10 +372,10 @@ KickFitResult solveMaterialKick(const MaterialKickPath& path,const ConditionalKi
       objective.callLimit=result.calls+static_cast<long long>(controls.maxCallsPerStart);
       try {
         auto candidate=solver==KickSolver::Iterated7D
-            ? iterate(objective,path,controls,length,site,start)
-            : site ? fixedSite(objective,controls,*site) : simplex(objective,controls,length,start);
+            ? iterate(objective,path,controls,range,site,start)
+            : site ? fixedSite(objective,controls,*site) : simplex(objective,controls,range,start);
         if (site && !fixedSMm && solver==KickSolver::ContinuousSimplex &&
-            !locallyMinimal(objective,candidate.p,candidate.value,controls.maxLogLoss,length,false,controls.tolerance))
+            !locallyMinimal(objective,candidate.p,candidate.value,controls.maxLogLoss,range,controls.tolerance))
           throw std::runtime_error("Boundary SIMPLEX candidate fails full physical neighborhood check");
         ++result.converged;
         if (!best || candidate.value<best->value) best=candidate;
@@ -382,14 +384,12 @@ KickFitResult solveMaterialKick(const MaterialKickPath& path,const ConditionalKi
     };
     if (fixedSMm) attempt(*fixedSMm,0.);
     else if (solver==KickSolver::DiscreteScan) {
-      for (int index : path.sites()) attempt(path.atHit(index),0.);
+      for (double s : path.sites(range)) attempt(s,0.);
     } else {
       for (double start : {.1,.5,.9}) attempt(std::nullopt,start);
-      // The final eligible hit can have a distinct downstream material transition.
-      // Include both actual boundary faces, then check whether an inward move helps.
-      // A boundary candidate is a valid solution only when the physical score accepts it.
+      // Include both boundary faces, then check whether an inward move helps.
       if (solver==KickSolver::ContinuousSimplex) {
-        attempt(0.,0.);attempt(length,0.);
+        attempt(range.lower,0.);attempt(range.upper,0.);
       } else {
         // Free s while iterating from the two actual faces (one-sided derivatives).
         attempt(std::nullopt,0.);attempt(std::nullopt,1.);

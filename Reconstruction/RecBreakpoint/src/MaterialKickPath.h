@@ -4,8 +4,6 @@
 #include "MaterialSites.h"
 #include <algorithm>
 #include <cmath>
-#include "UTIL/BitField64.h"
-#include "UTIL/ILDConf.h"
 #include "edm4hep/TrackerHit.h"
 
 namespace breakpoint {
@@ -15,8 +13,6 @@ class MaterialKickPath {
 public:
   explicit MaterialKickPath(const std::vector<edm4hep::TrackerHit>& hits) {
     if (hits.size() < 2) throw std::invalid_argument("A material kick requires an outgoing hit interval");
-    std::vector<int> systems, layers;
-    UTIL::BitField64 id(lcio::ILDCellID0::encoder_string);
     auto previous = hits.front().getPosition();
     double length = 0;
     for (const auto& hit : hits) {
@@ -25,22 +21,15 @@ public:
       if (!std::isfinite(length)) throw std::invalid_argument("Nonfinite reconstructed hit path");
       m_path.push_back(length);
       previous = p;
-      id.setValue(hit.getCellID());
-      systems.push_back(id["subdet"]);
-      layers.push_back(id["layer"]);
     }
-    m_sites = materialSites(systems, layers);
   }
 
-  const std::vector<int>& sites() const { return m_sites; }
+  MaterialSearchRange searchRange() const { return materialSearchRange(m_path.back()); }
+  std::vector<double> sites(MaterialSearchRange range) const { return materialSites(m_path,range); }
   double atHit(int i) const {
     if (i < 0 || static_cast<std::size_t>(i) >= m_path.size()-1)
       throw std::out_of_range("Material site needs a following hit");
     return m_path[i];
-  }
-  double maximum() const {
-    if (m_sites.empty()) throw std::invalid_argument("No eligible reconstructed material sites");
-    return atHit(m_sites.back());
   }
   int owner(double sMm) const {
     if (!std::isfinite(sMm) || sMm < 0 || sMm > m_path.back())
@@ -52,7 +41,6 @@ public:
   double offset(double sMm) const { return sMm-atHit(owner(sMm)); }
 private:
   std::vector<double> m_path;
-  std::vector<int> m_sites;
 };
 
 } // namespace breakpoint
