@@ -115,7 +115,7 @@ when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 | `BP_INTERVAL_SELECTION_MODE` | What happens for each track |
 | --- | --- |
 | `Truth` (default) | Choose the eligible interval with the largest assigned Geant4 eBrem loss for the FixedSite control. The free-loss fit estimates the amount. |
-| `Manual` | Supply one zero-based hit index through `BP_INTERVALS`. For example, `5` places the kick just after hit 5 on the way to hit 6. An empty list gives the no-kick control. |
+| `Manual` | Requires exactly one zero-based hit index in `BP_INTERVALS`. For example, `5` places the kick just after hit 5 on the way to hit 6. Missing or empty input fails configuration. |
 
 In the grouped run, `Truth` supplies a location only for FixedSite.
 The group accepts an omitted interval mode or explicit `Truth`, with an empty

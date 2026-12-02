@@ -136,6 +136,10 @@ StatusCode RecBreakpoint::initialize() {
       error() << "FixedSite IntervalSelectionMode must be Truth or Manual" << endmsg;
       return StatusCode::FAILURE;
     }
+    if (m_intervalSelectionName == "Manual" && m_intervals.value().empty()) {
+      error() << "IntervalSelectionMode=Manual requires one nonnegative hit index in BreakpointIntervals" << endmsg;
+      return StatusCode::FAILURE;
+    }
   } else if (!m_intervalSelectionName.empty() || !m_intervals.value().empty()) {
     error() << "IntervalSelectionMode and BreakpointIntervals require KickSolver=FixedSite" << endmsg;
     return StatusCode::FAILURE;

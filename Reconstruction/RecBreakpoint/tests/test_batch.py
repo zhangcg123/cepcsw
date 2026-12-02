@@ -391,13 +391,14 @@ class BatchTest(unittest.TestCase):
         reco = ('DiscreteScan', 'ContinuousSimplex', 'Iterated7D')
         invalid = [{}, manual, {'BP_KICK_SOLVER': ''}, {'BP_KICK_SOLVER': 'unknown'},
                    dict(manual, BP_KICK_SOLVER='ThreeFamilies'),
+                   dict(manual, BP_KICK_SOLVER='FixedSite'),
                    dict(truth, BP_KICK_SOLVER='FixedSite', BP_INTERVALS='0'),
                    {'BP_KICK_SOLVER': 'FixedSite', 'BP_LOSS_STATE_MODE': 'Persistent6D'},
                    {'BP_KICK_SOLVER': 'FixedSite', 'BP_MEAN_LOG_LOSS': '0.1'}]
         for solver in reco:
             invalid.extend([dict(manual, BP_KICK_SOLVER=solver), dict(truth, BP_KICK_SOLVER=solver),
                             {'BP_KICK_SOLVER': solver, 'BP_INTERVALS': '0'}])
-        for idx in ('-1', '1,2', 'one'):
+        for idx in ('', ' , ', '-1', '1,2', 'one'):
             invalid.append(dict(manual, BP_KICK_SOLVER='FixedSite', BP_INTERVALS=idx))
         for controls in invalid:
             with self.subTest(controls=controls):
@@ -412,7 +413,6 @@ class BatchTest(unittest.TestCase):
         valid.extend([{'BP_KICK_SOLVER': 'FixedSite', 'BP_MEAN_LOG_LOSS': '0.0'},
                       dict(truth, BP_KICK_SOLVER='ThreeFamilies'),
                       dict(truth, BP_KICK_SOLVER='FixedSite'),
-                      dict(manual, BP_KICK_SOLVER='FixedSite', BP_INTERVALS=''),
                       dict(manual, BP_KICK_SOLVER='FixedSite', BP_INTERVALS='0'),
                       dict(manual, BP_KICK_SOLVER='FixedSite', BP_INTERVALS='+5,')])
         for i, controls in enumerate(valid):

@@ -171,6 +171,8 @@ def validate_kick_steering(controls):
         raise ValueError('BP_INTERVALS accepts one nonnegative hit index or an empty value') from error
     if intervals and (solver != 'FixedSite' or mode != 'Manual'):
         raise ValueError('BP_INTERVALS requires FixedSite and BP_INTERVAL_SELECTION_MODE=Manual')
+    if mode == 'Manual' and not intervals:
+        raise ValueError('BP_INTERVAL_SELECTION_MODE=Manual requires one nonnegative hit index in BP_INTERVALS')
 
 
 def prepare():

@@ -408,7 +408,7 @@ flat endpoint fields are inactive. Ordinary fits remain cumulative.
 See the [final-stage regression](agents_record/2026-12-02-final-stage-material-solves.md).
 The [ordinary-track regression](agents_record/2026-12-02-shared-ordinary-no-kick.md)
 records the branch migration and the matched eeHX checks.
-An explicit hit index requires `FixedSite` with `Manual`. Standalone
+Manual `FixedSite` steering requires exactly one explicit hit index. Standalone
 reconstructed solvers require an unset interval mode and find their own
 sites. For a discrete location search, `BP_KICK_SOLVER=DiscreteScan`
 fits the material loss at each eligible reconstructed site and publishes the winner.

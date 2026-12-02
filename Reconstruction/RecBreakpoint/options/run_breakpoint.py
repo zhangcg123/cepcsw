@@ -57,7 +57,7 @@ if solver_mode == "ThreeFamilies" and interval_mode != "Truth":
 if solver_mode not in ("FixedSite", "ThreeFamilies") and interval_mode is not None:
     raise ValueError("BP_INTERVAL_SELECTION_MODE supplies a FixedSite location; leave it unset for " + solver_mode)
 
-# A manual index places the material kick after that zero-based hit. Empty supplies no site.
+# A manual index places the material kick after that zero-based hit.
 try:
     breakpoint_intervals = [int(v) for v in os.environ.get("BP_INTERVALS", "").split(",") if v.strip()]
     if len(breakpoint_intervals) > 1 or any(i < 0 for i in breakpoint_intervals):
@@ -66,6 +66,8 @@ except ValueError as error:
     raise ValueError("BP_INTERVALS accepts one nonnegative hit index or an empty value") from error
 if breakpoint_intervals and (solver_mode != "FixedSite" or interval_mode != "Manual"):
     raise ValueError("BP_INTERVALS requires FixedSite and BP_INTERVAL_SELECTION_MODE=Manual")
+if interval_mode == "Manual" and not breakpoint_intervals:
+    raise ValueError("BP_INTERVAL_SELECTION_MODE=Manual requires one nonnegative hit index in BP_INTERVALS")
 
 from Gaudi.Configuration import INFO
 from GaudiKernel.DataHandle import DataHandle
