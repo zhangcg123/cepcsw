@@ -58,14 +58,7 @@ std::optional<edm4hep::TrackState> recordCalorimeterState(const breakpoint::FitR
               return breakpoint::toEDM(step.filtered, bz, edm4hep::TrackState::AtCalorimeter);
             else return breakpoint::toEDM(step.filtered.track(), bz, edm4hep::TrackState::AtCalorimeter);
           }, *fit.chargedEcalStep)
-        : [&] {
-            auto outer=fit.endpoint.back();
-            if (!fit.breakpoints.empty() && fit.breakpoints.front().index==static_cast<int>(hits.size())-1) {
-              TMatrixD kick(5,5);
-              outer=adapter.displacedKick(outer,fit.breakpoints.front().fittedLogLoss,fit.kickOffsetMm,kick);
-            }
-            return adapter.propagateToCalorimeter(outer,hits.back());
-          }();
+        : adapter.propagateToCalorimeter(fit.endpoint.back(), hits.back());
     caloTuple.assign(calo, bz, 1);
     return calo;
   } catch (const std::exception& error) {

@@ -12,7 +12,6 @@
 
 namespace breakpoint {
 struct BeamSpotFsrResult;
-class MaterialKickPath;
 struct FitSettings {
   std::vector<int> intervals; // i selects the outward transition hit[i] -> hit[i+1]
   double meanLogLoss = 0;
@@ -122,12 +121,10 @@ public:
   // Condition the native helix trajectory on one deterministic material kick.
   // Its covariance is conditional on the supplied b and s.
   PairedFitResult fitConditional(const std::vector<edm4hep::TrackerHit>& hits,
-      const MaterialKickPath& path, const FitSettings& settings, double sMm, double b,
-      bool runBackward=false) const;
-  double ecalGapMm(const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& settings) const;
+      const FitSettings& settings, double sMm, double b, bool runBackward=false) const;
 private:
   FitResult fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& settings,
-      double sMm=std::numeric_limits<double>::quiet_NaN(), double b=0., double offsetMm=0.) const;
+      double sMm=std::numeric_limits<double>::quiet_NaN(), double b=0.) const;
   FitResult fitNoBreakpointRTS(const std::vector<edm4hep::TrackerHit>& hits,
                        const FitSettings& settings) const;
   FitResult fitMaterialRTS(const std::vector<edm4hep::TrackerHit>& hits,

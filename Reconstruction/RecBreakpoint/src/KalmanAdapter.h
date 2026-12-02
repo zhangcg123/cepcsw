@@ -66,7 +66,7 @@ public:
   std::vector<const TVSurface*> calorimeterSurfaces() const;
   /// Native detector transport with its F/Q retained for the terminal RTS edge.
   MeasurementStep predictCalorimeter(const TrackState& state,
-                                    edm4hep::TrackerHit lastHit, double* arcMm = nullptr) const;
+                                    edm4hep::TrackerHit lastHit) const;
   /// Independent, unbroken MarlinTrk fit and its native smoother. Diagnostic
   /// reference for the empty-breakpoint limit, with exactly the same seed/hits.
   edm4hep::TrackState referenceKF(const std::vector<edm4hep::TrackerHit>& hits, double scale,

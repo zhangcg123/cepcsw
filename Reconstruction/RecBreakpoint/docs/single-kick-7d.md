@@ -7,11 +7,10 @@ uses five coordinates. Floating FSR adds an energy to the calorimeter
 observation. `Iterated7D` names one solver for this model.
 The positive loss `b = log(p_before/p_after)` gives
 `kappa_after = exp(b) * kappa_before`. The fitted location `s` is measured in
-mm from hit 0 along cumulative three-dimensional reconstructed hit chords.
-Beyond the last hit the coordinate continues along the extrapolated helix
-arc to ECAL. Within each interval, the fitter advances along the incoming
-helix by the local offset, changes curvature, and continues with native
-detector transport and process noise. A kick exactly at a hit follows
+mm along cumulative three-dimensional reconstructed hit chords, starting at
+hit 0. Between hits, the incoming helix is followed by the corresponding
+local arc length, its curvature jumps, and propagation continues with the
+native detector transport and process noise. A kick exactly at a hit follows
 that hit's measurement update. This path convention approximates continuous
 material coordinates between the measured surfaces.
 
@@ -104,16 +103,11 @@ family alone using the standard output names.
 | `ContinuousSimplex` | Searches continuous loss and position with bounded SIMPLEX. Each trial evaluates the same conditional trajectory. |
 | `Iterated7D` | Uses the seven-coordinate filter/smoother and its helix–kick correlations to propose steps. It accounts for the covariance-dependent score, checks steps against the full normalized likelihood and relinearizes after a successful step. |
 
-The reconstructed solvers start 0.01 mm after the first hit and cover the
-measured hit path, including later TPC rows and outer tracker hits. With a
-terminal ECAL observation in an RTS fit they end 5 mm before the first forward
-ECAL face, using the helix arc from the last hit from a no-kick tracker fit.
-The common bound is fixed before either solver starts. A kick in the last
-interval enters the terminal energy prediction and its transport Jacobian.
-Without the terminal observation the search ends 0.01 mm before the last hit.
-For measured hit paths shorter than 0.04 mm the hit-path inset is one quarter
-of the path length. Truth and manual fixed-site controls use their explicit
-hit coordinate. Reconstructed searches may cross a hit and change
+The reconstructed solvers use the full measured hit path, including later TPC
+rows and outer tracker hits. Both ends are inset by 0.01 mm, or by a quarter of
+the path length for paths shorter than 0.04 mm. The kick lies after the first
+hit and before the last hit. Truth and manual fixed-site controls use their
+explicit hit coordinate. Reconstructed searches may cross a hit and change
 the interval where the jump is applied. The production-electron truth selector,
 when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 **where to fit the loss** using the reconstructed measurements.

@@ -1,5 +1,6 @@
 #include "BeamSpotFsrFitter.h"
 #include "BreakpointFitter.h"
+#include "MaterialKickPath.h"
 #include "ChargedEnergyMeasurement.h"
 #include "NeutralEnergyMeasurement.h"
 #include "DelayedNeutralConditioning.h"
@@ -112,7 +113,7 @@ ElectronFsrP4 electronAndFsrP4(const TrackState& electron,double energy,const TM
 }
 
 FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit>& hits,
-    const FitSettings& settings,double sMm,double b,double offsetMm) const {
+                                         const FitSettings& settings,double sMm,double b) const {
   if (!settings.chargedEcalEnergy || !settings.beamSpot)
     throw std::invalid_argument("FSR requires ECAL and beam boundary; 000/100 are undetermined");
   if (settings.intervals.size()>1)
@@ -122,10 +123,7 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
   auto core=settings;core.beamSpotFsrLoss=false;core.captureFsrTrajectory=true;
   core.captureGaussianModel=true;core.chargedEcalEnergy.reset();core.neutralEcalEnergy.reset();
   core.resolvedEcalSum=false;core.delayedNeutral=false;
-  const bool material=std::isfinite(sMm);
-  auto result=material ? fitMaterialRTS(hits,core,b,offsetMm) : fit(hits,core,false).rts;
-  result.kickSMm=sMm;
-  if (material) result.kickOffsetMm=offsetMm;
+  auto result=std::isfinite(sMm) ? fitConditional(hits,core,sMm,b,false).rts : fit(hits,core,false).rts;
   auto diagnostic=std::make_shared<BeamSpotFsrResult>();
   auto baseScore=evaluateFitLikelihood(result);
   auto means=result.fsrMeans,covs=result.fsrCovariances,gains=result.fsrGains;
@@ -136,13 +134,9 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
   const TMatrixD beamGain=beam.filtered.covariance*transpose(beam.transport)*inverseCovariance(beam.firstHitPredicted.covariance);
   means.insert(means.begin(),beam.smoothed.mean);covs.insert(covs.begin(),beam.smoothed.covariance);
   gains.insert(gains.begin(),beamGain);nodes.insert(nodes.begin(),-3);
-  auto outer=result.smoothed.back();
-  TMatrixD kick(5,5);kick.UnitMatrix();
-  if (material && core.intervals.front()==static_cast<int>(hits.size())-1)
-    outer=m_adapter.displacedKick(outer,b,offsetMm,kick);
-  const auto step=m_adapter.predictCalorimeter(outer,hits.back());
+  const auto step=m_adapter.predictCalorimeter(result.smoothed.back(),hits.back());
   auto terminal=step.predicted;
-  const TMatrixD transport=step.transport*kick;
+  const auto& transport=step.transport;
   const TMatrixD terminalGain=covs.back()*transpose(transport)*inverseCovariance(terminal.covariance);
   gains.push_back(terminalGain);means.push_back(terminal.mean);covs.push_back(terminal.covariance);nodes.push_back(-2);
   const int d=terminal.mean.GetNrows(),m=settings.neutralEcalEnergy ? 2 : 1;
@@ -199,7 +193,7 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
   if (std::isfinite(sMm)) {
     const auto& incoming=result.smoothed.at(core.intervals.front());
     TMatrixD f(5,5);
-    const auto after=m_adapter.displacedKick(incoming,b,offsetMm,f);
+    const auto after=m_adapter.displacedKick(incoming,b,MaterialKickPath(hits).offset(sMm),f);
     const auto momentum=[](const TrackState& state) {
       return std::hypot(1.,state.mean(4,0))/std::abs(state.mean(2,0));
     };
