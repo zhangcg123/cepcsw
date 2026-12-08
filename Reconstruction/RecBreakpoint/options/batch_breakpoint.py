@@ -57,7 +57,7 @@ TRACKER_PASSTHROUGH = (
     'RecTofCollection', 'DndxTracks',
 )
 BP_CONTROLS = ('BP_INTERVALS', 'BP_INTERVAL_SELECTION_MODE', 'BP_TRUTH_KICK_MODE', 'BP_LOSS_STATE_MODE', 'BP_TRUTH_OVERRIDE',
-               'BP_SELECT_TRUTH_PRODUCTION_ELECTRONS', 'BP_KICK_SOLVER',
+               'BP_SELECT_TRUTH_PRODUCTION_ELECTRONS', 'BP_KICK_SOLVER', 'BP_CONTINUOUS_KICK_COUNT',
                'BP_NEUTRAL_THETA_MRAD', 'BP_NEUTRAL_PHI_MRAD',
                'BP_NEUTRAL_STOCHASTIC', 'BP_NEUTRAL_CONSTANT',
                'BP_INCLUDE_HCAL', 'BP_HCAL_SCALE', 'BP_HCAL_STOCHASTIC', 'BP_HCAL_CONSTANT',
@@ -166,6 +166,12 @@ def validate_kick_steering(controls):
         raise ValueError('BP_KICK_SOLVER is required; select ThreeFamilies, FixedSite, DiscreteScan, ContinuousSimplex or Iterated7D')
     if solver not in ('ThreeFamilies', 'FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
         raise ValueError('Invalid BP_KICK_SOLVER: ' + solver)
+    continuous_kick_count = int(controls.get('BP_CONTINUOUS_KICK_COUNT', '1'))
+    if continuous_kick_count < 1 or (continuous_kick_count > 1 and (
+        solver not in ('ContinuousSimplex', 'ThreeFamilies')
+        or controls.get('BP_NEUTRAL_ECAL_MEASUREMENT', '0') == '1'
+    )):
+        raise ValueError('BP_CONTINUOUS_KICK_COUNT above one requires ContinuousSimplex without a separate neutral measurement')
     if solver == 'ThreeFamilies' and mode not in (None, 'Truth'):
         raise ValueError('ThreeFamilies requires Truth interval selection')
     if solver not in ('FixedSite', 'ThreeFamilies') and mode is not None:

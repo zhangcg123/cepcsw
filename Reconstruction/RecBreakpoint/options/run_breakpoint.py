@@ -58,6 +58,12 @@ if not solver_mode.strip():
     raise ValueError("BP_KICK_SOLVER is required; select ThreeFamilies, FixedSite, DiscreteScan, ContinuousSimplex or Iterated7D")
 if solver_mode not in ("ThreeFamilies", "FixedSite", "DiscreteScan", "ContinuousSimplex", "Iterated7D"):
     raise ValueError("Invalid BP_KICK_SOLVER: " + solver_mode)
+continuous_kick_count = int(os.environ.get("BP_CONTINUOUS_KICK_COUNT", "1"))
+if continuous_kick_count < 1 or (continuous_kick_count > 1 and (
+    solver_mode not in ("ContinuousSimplex", "ThreeFamilies")
+    or os.environ.get("BP_NEUTRAL_ECAL_MEASUREMENT", "0") == "1"
+)):
+    raise ValueError("BP_CONTINUOUS_KICK_COUNT above one requires ContinuousSimplex without a separate neutral measurement")
 if solver_mode in ("FixedSite", "ThreeFamilies") and interval_mode is None:
     interval_mode = "Truth"
 if solver_mode == "ThreeFamilies" and interval_mode != "Truth":
@@ -176,6 +182,8 @@ if truth_kick_mode == "Multiple":
 # FixedSite uses the Truth/Manual location. Other solvers locate the material
 # kick from reconstructed hits and fit its physical log momentum loss.
 fit.KickSolver = "FixedSite" if solver_mode == "ThreeFamilies" else solver_mode
+if solver_mode == "ContinuousSimplex" and continuous_kick_count > 1:
+    fit.ContinuousKickCount = continuous_kick_count
 fit.SolverResultTree = ""
 fit.SeedScale = 1.0
 # Scale the full copied first-forward endpoint covariance for BackwardFilter
@@ -363,6 +371,8 @@ if solver_mode == "ThreeFamilies":
                               OrdinaryBackwardFilter=False, TruthOverride=False, TruthOverrideBackwardFilter=False)
         if truth_kick_mode == "Multiple":
             companion.TruthKickMode = "Single"
+        if solver == "ContinuousSimplex" and continuous_kick_count > 1:
+            companion.ContinuousKickCount = continuous_kick_count
         for name in writers:
             setattr(companion, name, str(getattr(fit, name)) + "_" + solver)
         fits.append(companion)

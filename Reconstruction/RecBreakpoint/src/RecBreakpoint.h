@@ -133,6 +133,7 @@ private:
   Gaudi::Property<double> m_beamSpotSigmaY{this, "BeamSpotSigmaY", 3.6e-5};
   Gaudi::Property<double> m_freeLossMax{this, "FreeLossMaxLogLoss", 1.0};
   Gaudi::Property<int> m_freeLossMaxCalls{this, "FreeLossMaxCallsPerStart", 180};
+  Gaudi::Property<int> m_continuousKickCount{this, "ContinuousKickCount", 1};
   Gaudi::Property<double> m_freeLossTolerance{this, "FreeLossTolerance", .001};
   Gaudi::Property<bool> m_enableTruthOverride{this, "TruthOverride", true};
   Gaudi::Property<double> m_maxChi2{this, "MaxChi2PerHit", 1.e100};
@@ -203,6 +204,7 @@ private:
   std::string m_lossStateModeName, m_kickSolverName;
   double m_kickSMm = 0, m_truthKickSMm = 0;
   std::string m_intervalSelectionName, m_truthKickModeName, m_intervalSelectionError;
+  int m_recordContinuousKickCount = 1;
   int m_intervalSelectionStatus = 0, m_intervalTruthTrack = -1;
   double m_intervalTruthDistance = 0;
   std::vector<int> m_selectedIntervals;

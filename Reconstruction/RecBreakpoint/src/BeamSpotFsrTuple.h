@@ -17,7 +17,7 @@ struct FsrFamilyTuple {
   double primary=missing,neutral=missing,closure=missing,materialClosure=missing,nll2=missing;
   std::vector<double> electronIp,electronP4,jointIpEnergy,jointP4;
   std::vector<int> materialIntervals;
-  std::vector<double> materialLosses;
+  std::vector<double> materialLosses, materialPathLengths;
   std::string error;
   void book(TTree& tree,const std::string& prefix, FsrTupleLayout layout=FsrTupleLayout::Diagnostic) {
     const bool bp110 = layout != FsrTupleLayout::Diagnostic;
@@ -28,6 +28,7 @@ struct FsrFamilyTuple {
       branch(bp110 ? "ebrem_path_length_mm" : "kick_s_mm",&kickSMm);
       branch(bp110 ? "ebrem_log_loss" : "material_b",&materialB);
       branch("breakpoint_interval",&materialIntervals);
+      branch("breakpoint_path_length_mm",&materialPathLengths);
       branch("fitted_log_loss",&materialLosses);
     }
     branch(bp110 ? "fsr_photon_energy_gev" : "energy",&energy);

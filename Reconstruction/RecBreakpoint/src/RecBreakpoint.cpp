@@ -47,9 +47,11 @@ void assignFsrMaterial(breakpoint::FsrFamilyTuple& family, const breakpoint::Fit
   family.materialB = 0.;
   family.materialIntervals.clear();
   family.materialLosses.clear();
+  family.materialPathLengths.clear();
   for (const auto& kick : fit.breakpoints) {
     family.materialIntervals.push_back(kick.index);
     family.materialLosses.push_back(kick.fittedLogLoss);
+    family.materialPathLengths.push_back(kick.sMm);
     family.materialB += kick.fittedLogLoss;
   }
 }
@@ -157,6 +159,12 @@ StatusCode RecBreakpoint::initialize() {
   if (m_truthKickModeName == "Multiple" &&
       (m_kickSolverName != "FixedSite" || m_intervalSelectionName != "Truth" || m_neutralEcalMeasurement)) {
     error() << "TruthKickMode=Multiple requires truth FixedSite without a separate neutral measurement" << endmsg;
+    return StatusCode::FAILURE;
+  }
+  m_recordContinuousKickCount=m_continuousKickCount.value();
+  if (m_recordContinuousKickCount<1 || (m_recordContinuousKickCount>1 &&
+      (m_kickSolverName!="ContinuousSimplex" || m_neutralEcalMeasurement))) {
+    error() << "ContinuousKickCount above one requires ContinuousSimplex without a separate neutral measurement" << endmsg;
     return StatusCode::FAILURE;
   }
   m_recordEcalConstraintInput = m_caloConstraintInput.value();
@@ -296,7 +304,7 @@ StatusCode RecBreakpoint::initialize() {
       return StatusCode::FAILURE;
     }
     m_file->cd();
-    m_tree = new TTree(treeName.c_str(), "Single-kick solver endpoints per input track");
+    m_tree = new TTree(treeName.c_str(), "Breakpoint solver endpoints per input track");
     bookSolverTree();
     info() << "Writing " << treeName << " to primary flat file " << path << endmsg;
     return StatusCode::SUCCESS;
@@ -437,6 +445,7 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("reference_backward_kf_pt", &m_backwardReferencePt);
   m_tree->Branch("reference_backward_kf_pt_error", &m_backwardReferencePtError);
   m_tree->Branch("kick_solver", &m_kickSolverName);
+  m_tree->Branch("continuous_kick_count", &m_recordContinuousKickCount);
   m_tree->Branch("rts_kick_s_mm", &m_kickSMm);
   m_tree->Branch("truth_override_rts_kick_s_mm", &m_truthKickSMm);
   m_tree->Branch("loss_state_mode", &m_lossStateModeName);
@@ -539,6 +548,7 @@ void RecBreakpoint::bookSolverTree() {
   m_tree->Branch("kf_pt", &m_kfPt);
   m_trackRecoTuple.book(*m_tree, true);
   m_tree->Branch("kick_solver", &m_kickSolverName);
+  m_tree->Branch("continuous_kick_count", &m_recordContinuousKickCount);
   m_tree->Branch("loss_state_mode", &m_lossStateModeName);
   m_tree->Branch("interval_selection_status", &m_intervalSelectionStatus);
   m_tree->Branch("interval_selection_error", &m_intervalSelectionError);
@@ -667,6 +677,7 @@ StatusCode RecBreakpoint::execute() {
       std::nullopt, std::nullopt, std::nullopt};
   freeLossControls.chargedEcalEnergyMode = settings.chargedEcalEnergyMode;
   freeLossControls.kickSolver = m_kickSolverName;
+  freeLossControls.continuousKickCount=m_recordContinuousKickCount;
   const bool searchLocation = m_kickSolverName != "FixedSite";
   const std::array<bool,3> constraintEnabled{{m_beamSpotConstraint.value(),
       m_chargedEcalMeasurement.value(), m_neutralEcalMeasurement.value()}};
@@ -1106,8 +1117,12 @@ StatusCode RecBreakpoint::execute() {
             << " nll2=" << freeFit.diagnostics.likelihood.nll2
             << " minuit_status=" << freeFit.diagnostics.minuitStatus << endmsg;
       }
-      if (searchLocation && freePair && !freePair->rts.breakpoints.empty())
-        m_selectedIntervals = {freePair->rts.breakpoints.front().index};
+      auto recordSearchedSites=[&](const auto& fit) {
+        if (!searchLocation || fit.breakpoints.empty()) return;
+        m_selectedIntervals.clear();
+        for (const auto& kick : fit.breakpoints) m_selectedIntervals.push_back(kick.index);
+      };
+      if (freePair) recordSearchedSites(freePair->rts);
       if (!primary) m_fitStatus = freePair ? 1 : (freeKFFallback ? -1 : 0);
       if (ordinary) {
         const auto& fit = ordinary->rts;
@@ -1330,8 +1345,7 @@ StatusCode RecBreakpoint::execute() {
                 if (!optimizedFit.fitted) throw std::runtime_error(optimizedFit.diagnostics.error);
                 constrained[i] = std::move(optimizedFit.fitted);
                 optimized = true;
-                if (searchLocation && !constrained[i]->rts.breakpoints.empty())
-                  m_selectedIntervals = {constrained[i]->rts.breakpoints.front().index};
+                recordSearchedSites(constrained[i]->rts);
               }
               previous = &*constrained[i];
               if (method==0) {

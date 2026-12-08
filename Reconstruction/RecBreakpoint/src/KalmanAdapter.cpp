@@ -156,7 +156,7 @@ TrackState mapKick(const TrackState& input, double b, double offset, double bz,
 
 MeasurementStep nativeStep(BreakpointTrackSystem& system, double bz, double maximum,
     const TrackState& input, edm4hep::TrackerHit sourceHit, edm4hep::TrackerHit targetHit,
-    bool inverseLoss = false, double meanLoss = 0, double offsetMm = 0.) {
+    const std::vector<DisplacedMaterialKick>& inverseKicks = {}) {
   TKalTrack track;
   track.SetOwner();
   TMatrixD pivotJacobian;
@@ -170,7 +170,7 @@ MeasurementStep nativeStep(BreakpointTrackSystem& system, double bz, double maxi
   MeasurementStep result;
   TMatrixD lossMap(5, 5);
   lossMap.UnitMatrix();
-  if (inverseLoss) {
+  if (!inverseKicks.empty()) {
     // Same physical owner as outward: propagation reaches hit i with the
     // post-loss curvature, then exp(-b) restores the pre-loss state at i.
     // Native KalTest still performs the entire measurement update.
@@ -180,8 +180,12 @@ MeasurementStep nativeStep(BreakpointTrackSystem& system, double bz, double maxi
       throw std::runtime_error("Inverse breakpoint requires its own active native track");
     sourcePointer->GetState(TVKalSite::kFiltered).Propagate(*target);
     auto& prediction = target->GetState(TVKalSite::kPredicted);
-    const auto incoming=readNative(*target,TVKalSite::kPredicted);
-    const auto restored=mapKick(incoming,meanLoss,offsetMm,bz,true,lossMap);
+    auto restored=readNative(*target,TVKalSite::kPredicted);
+    for (const auto& kick : inverseKicks) {
+      TMatrixD jacobian(5,5);
+      restored=mapKick(restored,kick.logLoss,kick.offsetMm,bz,true,jacobian);
+      lossMap=jacobian*lossMap;
+    }
     prediction.SetStateVec(TKalMatrix(restored.mean));
     prediction.SetCovMat(TKalMatrix(restored.covariance));
     if (!target->Filter()) throw std::runtime_error("KalTest rejected inverse-breakpoint hit update");
@@ -383,9 +387,8 @@ TrackState KalmanAdapter::displacedKick(const TrackState& source, double b, doub
 
 MeasurementStep KalmanAdapter::advanceBackward(const TrackState& source,
     edm4hep::TrackerHit sourceHit, edm4hep::TrackerHit targetHit,
-    bool breakpoint, double meanLoss, double offsetMm) const {
-  return nativeStep(*m_system, m_bz, m_maxChi2, source, sourceHit, targetHit,
-                    breakpoint, meanLoss, offsetMm);
+    const std::vector<DisplacedMaterialKick>& inverseKicks) const {
+  return nativeStep(*m_system, m_bz, m_maxChi2, source, sourceHit, targetHit,inverseKicks);
 }
 
 edm4hep::TrackState KalmanAdapter::propagateToIP(const TrackState& state,

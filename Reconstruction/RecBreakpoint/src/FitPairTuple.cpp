@@ -56,6 +56,7 @@ void FitPairTuple::book(TTree& tree, const std::string& prefix, bool includeBack
   m_rts.book(tree, prefix + "rts_", prefix + (bp110 ? "electron_" : "rts_"));
   if (includeBackward) m_backward.book(tree, prefix + "backward_", prefix + "backward_");
   tree.Branch((prefix + "breakpoint_interval").c_str(), &m_intervals);
+  tree.Branch((prefix + "breakpoint_path_length_mm").c_str(), &m_kickPathLengths);
   tree.Branch((prefix + "forward_chi2").c_str(), &m_forwardChi2);
   if (includeBackward) tree.Branch((prefix + "backward_chi2").c_str(), &m_backwardChi2);
   tree.Branch((prefix + "smoothed_chi2").c_str(), &m_smoothedChi2);
@@ -122,7 +123,10 @@ void FitPairTuple::assign(const PairedFitResult& pair, double bz, int status,
   m_smoothedChi2 = pair.rts.smoothedTotalChi2;
   m_smoothedStatus = pair.rts.smoothedChi2Status;
   m_smoothedError = pair.rts.smoothedChi2Error;
-  for (const auto& loss : pair.rts.breakpoints) m_intervals.push_back(loss.index);
+  for (const auto& loss : pair.rts.breakpoints) {
+    m_intervals.push_back(loss.index);
+    m_kickPathLengths.push_back(loss.sMm);
+  }
   if (!m_perHit) return;
   m_forwardLocal = pair.rts.localChi2;
   if (pair.backward && backwardIndex >= 0) m_backwardLocal = pair.backward->backwardChi2;

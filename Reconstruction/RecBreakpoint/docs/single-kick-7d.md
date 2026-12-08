@@ -112,6 +112,28 @@ the interval where the jump is applied. The production-electron truth selector,
 when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 **where to fit the loss** using the reconstructed measurements.
 
+### Multiple reconstructed kicks
+
+Set `BP_KICK_SOLVER=ContinuousSimplex` and `BP_CONTINUOUS_KICK_COUNT=2`
+to float two locations and two nonnegative losses. The count is configurable
+and defaults to one. `ThreeFamilies` applies it to the ContinuousSimplex
+family. Leave FixedSite interval steering unset for a standalone run.
+
+For multiple kicks, ROOT Minuit2 SIMPLEX minimizes the same normalized
+conditional likelihood. The fitter pairs each loss with its location, orders
+the kicks along the measured hit path, and applies them before the next hit
+update. More than one kick may fall in the same hit interval. The result can
+keep the one-kick solution with unused losses set to zero when the additional
+search finds no better converged candidate. The ordinary one-kick solver
+supplies that boundary solution. No truth assignment is used by this search.
+
+BP110 uses one combined ECAL observation for the sum of the losses, optionally
+with floating FSR. Multiple reconstructed kicks require
+`BP_NEUTRAL_ECAL_MEASUREMENT=0`. The tuple records `continuous_kick_count`
+and, for each hypothesis, aligned `breakpoint_interval`,
+`breakpoint_path_length_mm`, and fitted log-loss vectors. A single scalar path
+length remains undefined for a multi-kick result.
+
 ### FixedSite interval selection
 
 | `BP_INTERVAL_SELECTION_MODE` | What happens for each track |
@@ -130,8 +152,8 @@ Tracks without an eligible site retain the existing no-site handling.
 With `BP_TRUTH_OVERRIDE=1`, the separate truth-override endpoint fixes the
 loss at each selected site to its Geant4 value.
 
-Multiple is available with truth FixedSite, including its primary fit in
-`ThreeFamilies`. The other solvers retain their single-kick model. The combined
+Truth Multiple is available with truth FixedSite, including its primary fit in
+`ThreeFamilies`. The combined
 BP110 ECAL projection uses the sum of the fitted log losses in the existing
 total-energy model. Floating FSR is still profiled in that same observation.
 The separate neutral observation in BP111 requires a single kick and is

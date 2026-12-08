@@ -17,6 +17,7 @@ struct FreeLossSettings {
   std::optional<std::pair<double, double>> neutralEcalEnergy; // post-loss 6D KF observation [GeV]
   ChargedEnergyMode chargedEcalEnergyMode = ChargedEnergyMode::ElectronPhoton;
   std::string kickSolver = "FixedSite";
+  unsigned continuousKickCount = 1;
 };
 
 enum class FreeLossStatus { NotAttempted = 0, NoInterval = 1, Applied = 2,

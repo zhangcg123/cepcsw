@@ -120,39 +120,53 @@ TrackLikelihoodResult evaluateFitLikelihood(const FitResult& result) {
 PairedFitResult BreakpointFitter::fit(const std::vector<edm4hep::TrackerHit>& hits,
                                      const FitSettings& input, bool runBackward) const {
   auto settings=input;
-  if (!settings.intervals.empty()) {
-    if (settings.intervals.size()>1) {
-      const MaterialKickPath path(hits);
+  if (!settings.conditionalKicks.empty() || settings.intervals.size()>1) {
+    const MaterialKickPath path(hits);
+    std::vector<IntervalResult> kicks;
+    double totalB=0.;
+    auto append=[&](int site,double b,double s,double offset) {
+      if (!std::isfinite(b) || b<0.) throw std::invalid_argument("Invalid multiple-kick material loss");
+      kicks.push_back({site,b,b,0.,b,0.,0.,s,offset});
+      totalB+=b;
+    };
+    if (settings.conditionalKicks.empty()) {
       if (std::adjacent_find(settings.intervals.begin(),settings.intervals.end(),
                              std::greater_equal<int>())!=settings.intervals.end() ||
           settings.intervalMeanLogLoss.size()!=settings.intervals.size())
-        throw std::invalid_argument("Multiple kicks require ordered distinct sites and a loss per site");
-      double totalB=0.;
-      for (int site : settings.intervals) {
-        path.atHit(site);
-        const double b=settings.intervalMeanLogLoss.at(site);
-        if (!std::isfinite(b) || b<0.) throw std::invalid_argument("Invalid fixed-site material loss");
-        totalB+=b;
+        throw std::invalid_argument("Multiple fixed kicks require ordered distinct sites and a loss per site");
+      for (int site : settings.intervals) append(site,settings.intervalMeanLogLoss.at(site),path.atHit(site),0.);
+    } else {
+      if (settings.conditionalKicks.size()<2)
+        throw std::invalid_argument("Multiple moving kicks require at least two sites");
+      settings.intervals.clear();
+      for (const auto& kick : settings.conditionalKicks) {
+        if (!kicks.empty() && kick.sMm<kicks.back().sMm)
+          throw std::invalid_argument("Moving kicks must be in path order");
+        const int site=path.owner(kick.sMm);
+        append(site,kick.b,kick.sMm,kick.sMm-path.atHit(site));
+        settings.intervals.push_back(site);
       }
-      if (!std::isfinite(std::exp(totalB)) || !(settings.backwardSeedScale>0.) ||
-          !std::isfinite(settings.backwardSeedScale))
-        throw std::invalid_argument("Invalid total material loss or inward seed covariance scale");
-      settings.captureGaussianModel=true;
-      const bool resolved=combineResolvedEcalMeasurements(settings);
-      if (settings.neutralEcalEnergy || settings.delayedNeutral)
-        throw std::invalid_argument("Multiple fixed sites require a single combined ECAL observation");
-      if (settings.beamSpotFsrLoss) {
-        if (runBackward) throw std::invalid_argument("Beam FSR is RTS only");
-        auto result=fitBeamSpotFsr(hits,settings,std::numeric_limits<double>::quiet_NaN(),totalB);
-        result.resolvedEcalSum=resolved;
-        return {std::move(result),std::nullopt};
-      }
-      auto first=fitMaterialRTS(hits,settings,totalB,0.);
-      first.resolvedEcalSum=resolved;
-      if (!runBackward) return {std::move(first),std::nullopt};
-      auto inward=finishBackward(hits,settings,first);
-      return {std::move(first),std::move(inward)};
     }
+    if (!std::isfinite(std::exp(totalB)) || !(settings.backwardSeedScale>0.) ||
+        !std::isfinite(settings.backwardSeedScale))
+      throw std::invalid_argument("Invalid total material loss or inward seed covariance scale");
+    settings.captureGaussianModel=true;
+    const bool resolved=combineResolvedEcalMeasurements(settings);
+    if (settings.neutralEcalEnergy || settings.delayedNeutral)
+      throw std::invalid_argument("Multiple kicks require a single combined ECAL observation");
+    if (settings.beamSpotFsrLoss) {
+      if (runBackward) throw std::invalid_argument("Beam FSR is RTS only");
+      auto result=fitBeamSpotFsr(hits,settings,std::numeric_limits<double>::quiet_NaN(),totalB);
+      result.resolvedEcalSum=resolved;
+      return {std::move(result),std::nullopt};
+    }
+    auto first=fitMaterialRTS(hits,settings,totalB,std::move(kicks));
+    first.resolvedEcalSum=resolved;
+    if (!runBackward) return {std::move(first),std::nullopt};
+    auto inward=finishBackward(hits,settings,first);
+    return {std::move(first),std::move(inward)};
+  }
+  if (!settings.intervals.empty()) {
     const int site=settings.intervals.front();
     for (const auto& entry:settings.intervalMeanLogLoss)
       if (entry.first!=site) throw std::invalid_argument("Loss value outside selected site");
@@ -209,7 +223,7 @@ PairedFitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::Trac
       settings.chargedEcalEnergyMode==ChargedEnergyMode::ElectronPhoton)
     throw std::invalid_argument("Separate photon observation requires electron-only charged energy");
   const double offset=path.offset(sMm);
-  auto first=fitMaterialRTS(hits,settings,b,offset);
+  auto first=fitMaterialRTS(hits,settings,b,{{site,b,b,0.,b,0.,0.,sMm,offset}});
   first.kickSMm=sMm;
   first.kickOffsetMm=offset;
   first.resolvedEcalSum=resolved;
@@ -335,17 +349,16 @@ FitResult BreakpointFitter::finishBackward(const std::vector<edm4hep::TrackerHit
     result.backwardFiltered.back() = backwardSeed;
     result.backwardPredicted.back() = backwardSeed; // seed, no hit update
 
-    const double offset=result.breakpoints.size()==1 ? MaterialKickPath(hits).offset(result.kickSMm) : 0.;
     auto kick=result.breakpoints.rbegin();
+    std::vector<DisplacedMaterialKick> inverseKicks;
     for (int i=static_cast<int>(hits.size())-2;i>=0;--i) {
-      const bool atKick=kick!=result.breakpoints.rend() && kick->index==i;
-      const double b=atKick ? kick->fittedLogLoss : 0.;
-      const auto step=m_adapter.advanceBackward(result.backwardFiltered[i+1],hits[i+1],hits[i],
-          atKick && b!=0.,b,offset);
+      inverseKicks.clear();
+      for (;kick!=result.breakpoints.rend() && kick->index==i;++kick)
+        if (kick->fittedLogLoss!=0.) inverseKicks.push_back({kick->fittedLogLoss,kick->offsetMm});
+      const auto step=m_adapter.advanceBackward(result.backwardFiltered[i+1],hits[i+1],hits[i],inverseKicks);
       result.backwardPredicted[i]=step.predicted;
       result.backwardFiltered[i]=step.filtered;
       result.backwardChi2[i]=step.chi2;
-      if (atKick) ++kick;
     }
     result.endpoint = result.backwardFiltered;
     result.ip = m_adapter.propagateToIP(result.endpoint.front(), hits.front());
@@ -353,13 +366,10 @@ FitResult BreakpointFitter::finishBackward(const std::vector<edm4hep::TrackerHit
 }
 
 FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit>& hits,
-    const FitSettings& settings,double b,double offsetMm) const {
-  const int interval=settings.intervals.front();
+    const FitSettings& settings,double b,std::vector<IntervalResult> kicks) const {
+  const int interval=kicks.front().index;
   FitResult result;
-  for (int site : settings.intervals) {
-    const double loss=settings.intervals.size()==1 ? b : settings.intervalMeanLogLoss.at(site);
-    result.breakpoints.push_back({site,loss,loss,0.,loss,0.,0.});
-  }
+  result.breakpoints=std::move(kicks);
   const auto seed = m_adapter.seed(hits, settings.seedScale, settings.beamSpot);
   result.beamSpot = seed.beamSpot;
   result.predicted.push_back(seed.predicted);
@@ -415,8 +425,10 @@ FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit
   for (int i=0;i+1<static_cast<int>(hits.size());++i) {
     auto live=result.filtered.back();
     TMatrixD kick(5,5); kick.UnitMatrix();
-    if (material!=result.breakpoints.end() && material->index==i) {
-      live=m_adapter.displacedKick(live,material->fittedLogLoss,offsetMm,kick);
+    while (material!=result.breakpoints.end() && material->index==i) {
+      TMatrixD jacobian(5,5);
+      live=m_adapter.displacedKick(live,material->fittedLogLoss,material->offsetMm,jacobian);
+      kick=jacobian*kick;
       ++material;
       if (settings.neutralEcalEnergy) {
         neutralReference=live;

@@ -8,12 +8,14 @@
 
 namespace breakpoint {
 namespace {
-KickFitResult fitMultipleFixedSites(const BreakpointFitter& fitter,
+KickFitResult fitMultipleKicks(const BreakpointFitter& fitter,
     const std::vector<edm4hep::TrackerHit>& hits, FitSettings settings,
-    const FreeLossSettings& controls, bool runBackward) {
+    const FreeLossSettings& controls, bool moving, bool runBackward) {
   KickFitResult result;
-  const auto& sites=settings.intervals;
-  const auto size=sites.size();
+  const auto sites=settings.intervals;
+  const auto size=moving ? controls.continuousKickCount : sites.size();
+  const auto range=moving ? MaterialKickPath(hits).searchRange() : MaterialSearchRange{};
+  const auto dimensions=moving ? 2*size : size;
   for (int site : sites) settings.intervalMeanLogLoss.emplace(site,0.);
   auto evaluate=[&](const double* values, FreeLossTrialPhase phase,bool backward) {
     FreeLossTrial trial;
@@ -21,7 +23,15 @@ KickFitResult fitMultipleFixedSites(const BreakpointFitter& fitter,
     trial.phase=phase;
     ++result.calls;
     try {
-      for (std::size_t i=0;i<size;++i) settings.intervalMeanLogLoss.at(sites[i])=values[i];
+      if (moving) {
+        settings.conditionalKicks.clear();
+        for (std::size_t i=0;i<size;++i)
+          settings.conditionalKicks.push_back({range.at(values[size+i]),values[i]});
+        std::stable_sort(settings.conditionalKicks.begin(),settings.conditionalKicks.end(),
+                         [](const auto& a,const auto& b) {return a.sMm<b.sMm;});
+      } else {
+        for (std::size_t i=0;i<size;++i) settings.intervalMeanLogLoss.at(sites[i])=values[i];
+      }
       auto refit=fitter.fit(hits,settings,backward);
       if (!std::isfinite(refit.rts.ip.omega) || refit.rts.ip.omega==0 ||
           (backward && (!refit.backward || !std::isfinite(refit.backward->ip.omega) ||
@@ -57,8 +67,8 @@ KickFitResult fitMultipleFixedSites(const BreakpointFitter& fitter,
     } catch (const std::exception&) {
       return 1.e30;
     }
-  },size);
-  for (double totalStart : {.01,.15,.6}) {
+  },dimensions);
+  auto minimize=[&](const std::vector<double>& start) {
     ++result.attempts;
     ROOT::Minuit2::Minuit2Minimizer optimizer(ROOT::Minuit2::kSimplex);
     optimizer.SetFunction(objective);
@@ -66,25 +76,51 @@ KickFitResult fitMultipleFixedSites(const BreakpointFitter& fitter,
     optimizer.SetTolerance(controls.tolerance);
     optimizer.SetPrintLevel(-1);
     for (std::size_t i=0;i<size;++i)
-      optimizer.SetLimitedVariable(i,"b"+std::to_string(i),
-          controls.maxLogLoss*totalStart/size,.05*controls.maxLogLoss,0.,controls.maxLogLoss);
+      optimizer.SetLimitedVariable(i,"b"+std::to_string(i),start[i],.05*controls.maxLogLoss,0.,controls.maxLogLoss);
+    if (moving)
+      for (std::size_t i=0;i<size;++i)
+        optimizer.SetLimitedVariable(size+i,"u"+std::to_string(i),start[size+i],.04,0.,1.);
     if (!optimizer.Minimize() || !std::isfinite(optimizer.MinValue()) || optimizer.MinValue()>=1.e30)
-      continue;
+      return;
     ++result.converged;
     if (optimizer.MinValue()<bestScore) {
       bestScore=optimizer.MinValue();
-      best.assign(optimizer.X(),optimizer.X()+size);
+      best.assign(optimizer.X(),optimizer.X()+dimensions);
       result.minuitStatus=optimizer.Status();
     }
+  };
+  if (moving) {
+    // The one-kick solution is a feasible boundary of the larger model.
+    auto single=fitMaterialKick(fitter,hits,settings,controls,KickSolver::ContinuousSimplex,std::nullopt,false);
+    result.calls=single.calls;
+    result.trials=std::move(single.trials);
+    if (single.fitted) {
+      std::vector<double> start(dimensions,0.);
+      const double anchor=(single.sMm-range.lower)/(range.upper-range.lower);
+      start[0]=single.b;
+      start[size]=std::clamp(anchor,0.,1.);
+      for (std::size_t i=1;i<size;++i) start[size+i]=double(i)/size;
+      const double score=objective(start.data());
+      if (score<1.e30) {best=start;bestScore=score;}
+      for (std::size_t i=1;i<size;++i) start[i]=.025*controls.maxLogLoss;
+      minimize(start);
+    }
+  }
+  for (double totalStart : {.01,.15,.6}) {
+    std::vector<double> start(dimensions,controls.maxLogLoss*totalStart/size);
+    if (moving)
+      for (std::size_t i=0;i<size;++i)
+        start[size+i]=totalStart*.45+(.95-totalStart)*double(i+1)/(size+1);
+    minimize(start);
   }
   if (best.empty()) {
-    result.error="No converged multiple fixed-site material fit";
+    result.error="No accepted multiple-kick material fit";
     return result;
   }
   result.fitted=evaluate(best.data(),FreeLossTrialPhase::Repeat,runBackward);
   result.likelihood=result.trials.back().likelihood;
   if (std::abs(result.likelihood.nll2-bestScore)>1.e-7)
-    throw std::runtime_error("Multiple fixed-site minimum did not reproduce");
+    throw std::runtime_error("Multiple-kick minimum did not reproduce");
   result.b=result.trials.back().b;
   result.locationActive=result.b>0.;
   result.status=2;
@@ -99,8 +135,9 @@ FreeLossFitResult FreeLossFitter::fit(const std::vector<edm4hep::TrackerHit>& hi
   diagnostic.solver = controls.kickSolver;
   try {
     const auto solver = parseKickSolver(controls.kickSolver);
-    const bool multiple=ordinary.intervals.size()>1;
-    if (multiple && solver!=KickSolver::FixedSite) {
+    const bool moving=solver==KickSolver::ContinuousSimplex && controls.continuousKickCount>1;
+    const bool multiple=moving || ordinary.intervals.size()>1;
+    if (ordinary.intervals.size()>1 && solver!=KickSolver::FixedSite) {
       diagnostic.status = FreeLossStatus::Unsupported;
       diagnostic.error = "The material hypothesis has one kick";
       return result;
@@ -119,7 +156,7 @@ FreeLossFitResult FreeLossFitter::fit(const std::vector<edm4hep::TrackerHit>& hi
     settings.chargedEcalEnergyMode = controls.chargedEcalEnergyMode;
     settings.neutralEcalEnergy = controls.neutralEcalEnergy;
     settings.beamSpot = controls.beamSpot;
-    auto best = multiple ? fitMultipleFixedSites(m_fitter,hits,settings,controls,runBackward)
+    auto best = multiple ? fitMultipleKicks(m_fitter,hits,settings,controls,moving,runBackward)
                          : fitMaterialKick(m_fitter,hits,settings,controls,solver,fixedS,runBackward);
     diagnostic.attempts = best.attempts;
     diagnostic.converged = best.converged;

@@ -15,6 +15,9 @@
 class TVSurface;
 
 namespace breakpoint {
+struct DisplacedMaterialKick {
+  double logLoss, offsetMm;
+};
 class BreakpointTrackSystem;
 struct MeasurementStep {
   std::optional<BeamSpotMeasurement> beamSpot;
@@ -53,9 +56,9 @@ public:
   // then express the result again at the original pivot.
   TrackState displacedKick(const TrackState& source, double b, double offsetMm,
                            TMatrixD& jacobian, bool inverse=false) const;
-  /// Propagate inward first, undo the selected upstream loss before its hit.
+  /// Propagate inward first, then undo the kicks in inward order before the hit.
   MeasurementStep advanceBackward(const TrackState& source, edm4hep::TrackerHit sourceHit,
-      edm4hep::TrackerHit targetHit, bool breakpoint, double meanLoss, double offsetMm=0.) const;
+      edm4hep::TrackerHit targetHit, const std::vector<DisplacedMaterialKick>& inverseKicks) const;
   // One native, material-aware IP operation for every endpoint family.
   edm4hep::TrackState propagateToIP(const TrackState& state, edm4hep::TrackerHit hit) const;
   // The same native ECAL-face extrapolation used by CompleteTracks. It starts
