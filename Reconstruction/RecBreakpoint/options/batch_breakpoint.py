@@ -56,7 +56,7 @@ TRACKER_PASSTHROUGH = (
     'CompleteTracks', 'CompleteTracksParticleAssociation',
     'RecTofCollection', 'DndxTracks',
 )
-BP_CONTROLS = ('BP_INTERVALS', 'BP_INTERVAL_SELECTION_MODE', 'BP_LOSS_STATE_MODE', 'BP_TRUTH_OVERRIDE',
+BP_CONTROLS = ('BP_INTERVALS', 'BP_INTERVAL_SELECTION_MODE', 'BP_TRUTH_KICK_MODE', 'BP_LOSS_STATE_MODE', 'BP_TRUTH_OVERRIDE',
                'BP_SELECT_TRUTH_PRODUCTION_ELECTRONS', 'BP_KICK_SOLVER',
                'BP_NEUTRAL_THETA_MRAD', 'BP_NEUTRAL_PHI_MRAD',
                'BP_NEUTRAL_STOCHASTIC', 'BP_NEUTRAL_CONSTANT',
@@ -170,6 +170,14 @@ def validate_kick_steering(controls):
         raise ValueError('ThreeFamilies requires Truth interval selection')
     if solver not in ('FixedSite', 'ThreeFamilies') and mode is not None:
         raise ValueError('BP_INTERVAL_SELECTION_MODE supplies a FixedSite location; leave it unset for ' + solver)
+    truth_kick_mode = controls.get('BP_TRUTH_KICK_MODE', 'Single')
+    if truth_kick_mode not in ('Single', 'Multiple'):
+        raise ValueError('BP_TRUTH_KICK_MODE accepts Single or Multiple')
+    if truth_kick_mode == 'Multiple' and (
+        solver not in ('FixedSite', 'ThreeFamilies') or mode == 'Manual'
+        or controls.get('BP_NEUTRAL_ECAL_MEASUREMENT', '0') == '1'
+    ):
+        raise ValueError('BP_TRUTH_KICK_MODE=Multiple requires truth FixedSite without a separate neutral measurement')
     try:
         intervals = [int(v) for v in controls.get('BP_INTERVALS', '').split(',') if v.strip()]
         if len(intervals) > 1 or any(i < 0 for i in intervals):

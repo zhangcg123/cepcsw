@@ -44,7 +44,14 @@ constexpr const char* constraintOutputProperties[] = {
 };
 void assignFsrMaterial(breakpoint::FsrFamilyTuple& family, const breakpoint::FitResult& fit) {
   family.kickSMm = fit.kickSMm;
-  family.materialB = fit.breakpoints.empty() ? 0. : fit.breakpoints.front().fittedLogLoss;
+  family.materialB = 0.;
+  family.materialIntervals.clear();
+  family.materialLosses.clear();
+  for (const auto& kick : fit.breakpoints) {
+    family.materialIntervals.push_back(kick.index);
+    family.materialLosses.push_back(kick.fittedLogLoss);
+    family.materialB += kick.fittedLogLoss;
+  }
 }
 std::optional<edm4hep::TrackState> recordCalorimeterState(const breakpoint::FitResult& fit,
     const std::vector<edm4hep::TrackerHit>& hits,double bz,
@@ -128,6 +135,7 @@ StatusCode RecBreakpoint::initialize() {
   m_lossStateModeName = m_lossStateMode.value();
   m_kickSolverName = m_kickSolver.value();
   m_intervalSelectionName = m_intervalSelection.value();
+  m_truthKickModeName = m_truthKickMode.value();
   if (m_kickSolverName == "FixedSite") {
     if (m_intervalSelectionName.empty()) m_intervalSelectionName = "Truth";
     if (m_intervalSelectionName != "Truth" && m_intervalSelectionName != "Manual") {
@@ -140,6 +148,15 @@ StatusCode RecBreakpoint::initialize() {
     }
   } else if (!m_intervalSelectionName.empty() || !m_intervals.value().empty()) {
     error() << "IntervalSelectionMode and BreakpointIntervals require KickSolver=FixedSite" << endmsg;
+    return StatusCode::FAILURE;
+  }
+  if (m_truthKickModeName != "Single" && m_truthKickModeName != "Multiple") {
+    error() << "TruthKickMode must be Single or Multiple" << endmsg;
+    return StatusCode::FAILURE;
+  }
+  if (m_truthKickModeName == "Multiple" &&
+      (m_kickSolverName != "FixedSite" || m_intervalSelectionName != "Truth" || m_neutralEcalMeasurement)) {
+    error() << "TruthKickMode=Multiple requires truth FixedSite without a separate neutral measurement" << endmsg;
     return StatusCode::FAILURE;
   }
   m_recordEcalConstraintInput = m_caloConstraintInput.value();
@@ -424,6 +441,7 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("truth_override_rts_kick_s_mm", &m_truthKickSMm);
   m_tree->Branch("loss_state_mode", &m_lossStateModeName);
   m_tree->Branch("interval_selection_mode", &m_intervalSelectionName);
+  m_tree->Branch("truth_kick_mode", &m_truthKickModeName);
   m_truthOwnership.book(*m_tree);
   m_tree->Branch("interval_selection_status", &m_intervalSelectionStatus);
   m_tree->Branch("interval_selection_error", &m_intervalSelectionError);
@@ -1009,15 +1027,18 @@ StatusCode RecBreakpoint::execute() {
         } else {
           m_intervalTruthTrack = match.g4TrackID;
           m_intervalTruthDistance = match.maxEndpointDistance;
-          // One shared physical breakpoint: largest eligible layer-owned loss;
-          // ties keep the innermost hit. Unowned emissions remain in the tuple.
-          const auto* largest = largestOwnedBreakpoint();
-          if (largest) {
-            settings.intervals.push_back(largest->hitIndex);
-            m_intervalTruthLoss.push_back(largest->ebremLoss);
-            m_intervalTruthZ.push_back(largest->retainedFraction);
+          auto select=[&](const TruthBreakpointLoss& loss) {
+            settings.intervals.push_back(loss.hitIndex);
+            m_intervalTruthLoss.push_back(loss.ebremLoss);
+            m_intervalTruthZ.push_back(loss.retainedFraction);
+          };
+          if (m_truthKickModeName == "Multiple") {
+            for (const auto& loss : ownedMatch.breakpoints)
+              if (loss.ebremLoss > 0.) select(loss);
+          } else if (const auto* largest = largestOwnedBreakpoint()) {
+            select(*largest);
           }
-          m_intervalSelectionStatus = largest ? 2 : ownedMatch.emissions.empty() ? 3 : 4;
+          m_intervalSelectionStatus = !settings.intervals.empty() ? 2 : ownedMatch.emissions.empty() ? 3 : 4;
         }
       } else {
         m_intervalSelectionStatus = 1;

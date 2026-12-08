@@ -64,6 +64,13 @@ if solver_mode == "ThreeFamilies" and interval_mode != "Truth":
     raise ValueError("ThreeFamilies requires Truth interval selection")
 if solver_mode not in ("FixedSite", "ThreeFamilies") and interval_mode is not None:
     raise ValueError("BP_INTERVAL_SELECTION_MODE supplies a FixedSite location; leave it unset for " + solver_mode)
+truth_kick_mode = os.environ.get("BP_TRUTH_KICK_MODE", "Single")
+if truth_kick_mode not in ("Single", "Multiple"):
+    raise ValueError("BP_TRUTH_KICK_MODE accepts Single or Multiple")
+if truth_kick_mode == "Multiple" and (
+    interval_mode != "Truth" or os.environ.get("BP_NEUTRAL_ECAL_MEASUREMENT", "0") == "1"
+):
+    raise ValueError("BP_TRUTH_KICK_MODE=Multiple requires truth FixedSite without a separate neutral measurement")
 
 # A manual index places the material kick after that zero-based hit.
 try:
@@ -153,17 +160,19 @@ fit.OutputTruthOverrideRTSIndex = "BreakpointTruthOverrideRTSIndex"
 fit.OutputTruthOverrideBackwardIndex = "BreakpointTruthOverrideBackwardIndex"
 fit.BreakpointIntervals = breakpoint_intervals
 # FixedSite interval selection. DiscreteScan, ContinuousSimplex and Iterated7D locate the kick themselves.
-# Truth (default): select ONLY the eligible layer-owned breakpoint with the
-# largest summed G4 eBrem momentum loss (ties: innermost).
+# Truth (default): Single selects the eligible layer-owned breakpoint with the
+# largest summed G4 eBrem momentum loss (ties: innermost). Multiple fits all
+# distinct eligible layer-owned sites with positive loss.
 # Both halves of one sensor and uniquely owned support map to the same hit.
 # Shared/unassigned material, missing/ambiguous hits and the last hit cannot
 # select a breakpoint; their emissions/statuses remain saved in the flat tuple.
 # No eligible loss means no breakpoint, NOT necessarily no physical eBrem.
-# Other loss locations are not fitted;
 # keep BreakpointIntervals empty here, since the list is built for each track.
 # Manual: use only BreakpointIntervals above, even if actual eBrem occurs elsewhere.
 # Selection provides the location for the FixedSite material fit. Ordinary always has no site.
 fit.IntervalSelectionMode = interval_mode or ""
+if truth_kick_mode == "Multiple":
+    fit.TruthKickMode = truth_kick_mode
 # FixedSite uses the Truth/Manual location. Other solvers locate the material
 # kick from reconstructed hits and fit its physical log momentum loss.
 fit.KickSolver = "FixedSite" if solver_mode == "ThreeFamilies" else solver_mode
@@ -352,6 +361,8 @@ if solver_mode == "ThreeFamilies":
         companion = fit.clone("RecBreakpoint" + solver, KickSolver=solver, IntervalSelectionMode="",
                               SolverResultTree="breakpoint_" + solver,
                               OrdinaryBackwardFilter=False, TruthOverride=False, TruthOverrideBackwardFilter=False)
+        if truth_kick_mode == "Multiple":
+            companion.TruthKickMode = "Single"
         for name in writers:
             setattr(companion, name, str(getattr(fit, name)) + "_" + solver)
         fits.append(companion)

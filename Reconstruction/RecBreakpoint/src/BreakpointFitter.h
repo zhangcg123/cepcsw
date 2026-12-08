@@ -37,7 +37,7 @@ inline bool combineResolvedEcalMeasurements(FitSettings& settings, bool allowNoB
   if (settings.resolvedEcalSum && settings.chargedEcalEnergyMode != ChargedEnergyMode::ElectronPhoton)
     throw std::invalid_argument("Resolved ECAL sum requires ElectronPhoton");
   if (!settings.resolvedEcalSum ||
-      (settings.intervals.size()!=1 && !(allowNoBreakpoint && settings.intervals.empty())) ||
+      (settings.intervals.empty() && !allowNoBreakpoint) ||
       !settings.chargedEcalEnergy || !settings.neutralEcalEnergy)
     return false;
   const auto charged=*settings.chargedEcalEnergy, neutral=*settings.neutralEcalEnergy;

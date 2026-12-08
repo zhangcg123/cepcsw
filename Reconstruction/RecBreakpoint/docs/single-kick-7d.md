@@ -119,6 +119,31 @@ when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 | `Truth` (default) | Choose the eligible interval with the largest assigned Geant4 eBrem loss for the FixedSite control. The free-loss fit estimates the amount. |
 | `Manual` | Requires exactly one zero-based hit index in `BP_INTERVALS`. For example, `5` places the kick just after hit 5 on the way to hit 6. Missing or empty input fails configuration. |
 
+Set `BP_TRUTH_KICK_MODE=Multiple` to fit one loss per eligible hit interval
+with positive Geant4 eBrem loss. Emissions mapped to the same interval share
+one kick. The default is `Single`, which uses the largest group as above.
+This selection has no 1 GeV photon cut. Multiple selects sites from truth and jointly fits the loss
+magnitudes with bounded Minuit2 SIMPLEX using the existing normalized
+conditional likelihood. Each loss is between zero and `BP_FREE_LOSS_MAX_LOG_LOSS`.
+The fit uses the single-site solver when just one eligible site is available.
+Tracks without an eligible site retain the existing no-site handling.
+With `BP_TRUTH_OVERRIDE=1`, the separate truth-override endpoint fixes the
+loss at each selected site to its Geant4 value.
+
+Multiple is available with truth FixedSite, including its primary fit in
+`ThreeFamilies`. The other solvers retain their single-kick model. The combined
+BP110 ECAL projection uses the sum of the fitted log losses in the existing
+total-energy model. Floating FSR is still profiled in that same observation.
+The separate neutral observation in BP111 requires a single kick and is
+incompatible with Multiple.
+
+In the flat tuple, `truth_kick_mode` records the steering and
+`selected_breakpoint_interval` records the selected site list. For BP110,
+`bp110_ebrem_only_rts_fitted_log_loss` and
+`bp110_ebrem_and_fsr_fitted_log_loss` align with their respective
+`breakpoint_interval` vectors in hit order. The scalar `ebrem_log_loss`
+records the total. `ebrem_path_length_mm` is undefined for multiple sites.
+
 In the grouped run, `Truth` supplies a location only for FixedSite.
 The group accepts an omitted interval mode or explicit `Truth`, with an empty
 index list. For standalone DiscreteScan, ContinuousSimplex or Iterated7D,

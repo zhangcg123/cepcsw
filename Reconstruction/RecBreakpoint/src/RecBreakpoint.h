@@ -100,6 +100,7 @@ private:
 
   Gaudi::Property<std::vector<int>> m_intervals{this, "BreakpointIntervals", {}};
   Gaudi::Property<std::string> m_intervalSelection{this, "IntervalSelectionMode", ""};
+  Gaudi::Property<std::string> m_truthKickMode{this, "TruthKickMode", "Single"};
   Gaudi::Property<double> m_seedScale{this, "SeedScale", 1.0};
   Gaudi::Property<double> m_backwardSeedScale{this, "BackwardSeedScale", 100.0};
   Gaudi::Property<bool> m_ordinaryBackwardFilter{this, "OrdinaryBackwardFilter", false};
@@ -201,7 +202,7 @@ private:
   std::string m_seedSelectionName;
   std::string m_lossStateModeName, m_kickSolverName;
   double m_kickSMm = 0, m_truthKickSMm = 0;
-  std::string m_intervalSelectionName, m_intervalSelectionError;
+  std::string m_intervalSelectionName, m_truthKickModeName, m_intervalSelectionError;
   int m_intervalSelectionStatus = 0, m_intervalTruthTrack = -1;
   double m_intervalTruthDistance = 0;
   std::vector<int> m_selectedIntervals;
