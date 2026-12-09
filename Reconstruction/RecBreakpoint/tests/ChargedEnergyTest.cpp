@@ -1,6 +1,5 @@
 #include "ChargedEnergyMeasurement.h"
 #include "BreakpointFitter.h"
-#include "FreeLossFitter.h"
 #include "ScalarMeasurementSite.h"
 #include <limits>
 #include <stdexcept>
@@ -11,9 +10,8 @@ void close(double a, double b, double tolerance=1.e-7) {
     throw std::runtime_error("Charged energy projection regression failed");
 }
 int main() {
-  if (FitSettings{}.chargedEcalEnergyMode!=ChargedEnergyMode::ElectronPhoton ||
-      FreeLossSettings{}.chargedEcalEnergyMode!=ChargedEnergyMode::ElectronPhoton)
-    throw std::runtime_error("Charged energy must default to ElectronPhoton in both fitters");
+  if (FitSettings{}.chargedEcalEnergyMode!=ChargedEnergyMode::ElectronPhoton)
+    throw std::runtime_error("Charged energy must default to ElectronPhoton");
   for (bool allowNoBreakpoint : {false,true}) for (bool sumStage : {false,true})
     for (bool breakpoint : {false,true}) for (bool charged : {false,true}) for (bool neutral : {false,true}) {
       FitSettings original;

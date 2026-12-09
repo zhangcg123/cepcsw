@@ -672,12 +672,9 @@ StatusCode RecBreakpoint::execute() {
   settings.backwardSeedScale = m_backwardSeedScale;
   settings.captureGaussianModel = true; // passive score for ordinary and truth RTS
   settings.chargedEcalEnergyMode = breakpoint::parseChargedEnergyMode(m_recordChargedEcalEnergyMode);
-  breakpoint::FreeLossSettings freeLossControls{m_freeLossMax.value(),
+  const breakpoint::FreeLossSettings freeLossControls{m_freeLossMax.value(),
       static_cast<unsigned>(m_freeLossMaxCalls.value()), m_freeLossTolerance.value(),
-      std::nullopt, std::nullopt, std::nullopt};
-  freeLossControls.chargedEcalEnergyMode = settings.chargedEcalEnergyMode;
-  freeLossControls.kickSolver = m_kickSolverName;
-  freeLossControls.continuousKickCount=m_recordContinuousKickCount;
+      m_kickSolverName, static_cast<unsigned>(m_recordContinuousKickCount)};
   const bool searchLocation = m_kickSolverName != "FixedSite";
   const std::array<bool,3> constraintEnabled{{m_beamSpotConstraint.value(),
       m_chargedEcalMeasurement.value(), m_neutralEcalMeasurement.value()}};
@@ -1069,14 +1066,8 @@ StatusCode RecBreakpoint::execute() {
       if (m_verbose) info() << "event=" << m_event << " track=" << m_trackIndex
           << " seed=" << m_seedSelectionName << " ordered-hit indices="
           << seedIndices[0] << ',' << seedIndices[1] << ',' << seedIndices[2] << endmsg;
-      // Baseline families never inherit optional observations.
       auto optimize = [&](const breakpoint::FitSettings& variant, bool backward) {
-        auto controls = freeLossControls;
-        controls.beamSpot = variant.beamSpot;
-        controls.chargedEcalEnergy = variant.chargedEcalEnergy;
-        controls.chargedEcalEnergyMode = variant.chargedEcalEnergyMode;
-        controls.neutralEcalEnergy = variant.neutralEcalEnergy;
-        return breakpoint::FreeLossFitter(fitter).fit(hits, variant, controls, backward);
+        return breakpoint::FreeLossFitter(fitter).fit(hits, variant, freeLossControls, backward);
       };
       auto noKick = settings;
       noKick.intervals.clear();

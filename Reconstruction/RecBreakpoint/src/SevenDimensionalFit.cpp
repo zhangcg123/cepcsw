@@ -14,6 +14,39 @@ KickSolver parseKickSolver(const std::string& value) {
   throw std::invalid_argument("KickSolver must be FixedSite, DiscreteScan, ContinuousSimplex or Iterated7D");
 }
 
+PairedFitResult KickFitResult::evaluateTrial(double loss, double pathMm, FreeLossTrialPhase phase,
+    bool backward, const std::function<PairedFitResult()>& fit) {
+  ++calls;
+  auto& trial = trials.emplace_back();
+  trial.b = loss;
+  trial.sMm = pathMm;
+  trial.phase = phase;
+  try {
+    auto pair = fit();
+    const auto validEndpoint = [](const FitResult& endpoint) {
+      return std::isfinite(endpoint.ip.omega) && endpoint.ip.omega != 0.;
+    };
+    if (!validEndpoint(pair.rts) || (backward && (!pair.backward || !validEndpoint(*pair.backward))))
+      throw std::runtime_error("Invalid conditional kick endpoint");
+    trial.likelihood = evaluateFitLikelihood(pair.rts);
+    trial.objectiveNll2 = trial.likelihood.nll2;
+    if (!std::isfinite(trial.objectiveNll2))
+      throw std::runtime_error("Nonfinite conditional kick score");
+    if (pair.rts.chargedEcalStep) {
+      trial.chargedEcalPredictedEnergy = pair.rts.chargedEcalPredictedEnergy;
+      trial.chargedEcalResidual = pair.rts.chargedEcalResidual;
+      trial.chargedEcalInnovationVariance = pair.rts.chargedEcalInnovationVariance;
+      trial.chargedEcalChi2 = pair.rts.chargedEcalChi2;
+    }
+    trial.valid = true;
+    return pair;
+  } catch (const std::exception& e) {
+    trial.error = e.what();
+    trial.likelihood.nll2 = trial.objectiveNll2 = std::numeric_limits<double>::quiet_NaN();
+    throw;
+  }
+}
+
 namespace {
 struct Point { double b, s; };
 struct Evaluation {
@@ -32,33 +65,9 @@ struct Objective {
 
   PairedFitResult evaluate(Point p, FreeLossTrialPhase phase, bool backward = false) {
     if (result.calls>=callLimit) throw std::runtime_error("Material-kick call limit");
-    FreeLossTrial trial;
-    trial.sMm=p.s; trial.b=p.b; trial.phase=phase;
-    trial.objectiveNll2=std::numeric_limits<double>::quiet_NaN();
-    ++result.calls;
-    try {
-      auto pair=fit(p.s,p.b,backward);
-      if (!std::isfinite(pair.rts.ip.omega) || pair.rts.ip.omega==0 ||
-          (backward && (!pair.backward || !std::isfinite(pair.backward->ip.omega) || pair.backward->ip.omega==0)))
-        throw std::runtime_error("Invalid conditional kick endpoint");
-      trial.likelihood=evaluateFitLikelihood(pair.rts);
-      trial.objectiveNll2=trial.likelihood.nll2;
-      if (!std::isfinite(trial.objectiveNll2)) throw std::runtime_error("Nonfinite conditional kick score");
-      trial.valid=true;
-      if (pair.rts.chargedEcalStep) {
-        trial.chargedEcalPredictedEnergy=pair.rts.chargedEcalPredictedEnergy;
-        trial.chargedEcalResidual=pair.rts.chargedEcalResidual;
-        trial.chargedEcalInnovationVariance=pair.rts.chargedEcalInnovationVariance;
-        trial.chargedEcalChi2=pair.rts.chargedEcalChi2;
-      }
-      scores[{p.b,p.s}]=trial.objectiveNll2;
-      result.trials.push_back(std::move(trial));
-      return pair;
-    } catch (const std::exception& e) {
-      trial.error=e.what();
-      trial.likelihood.nll2=trial.objectiveNll2=std::numeric_limits<double>::quiet_NaN();
-      result.trials.push_back(std::move(trial)); throw;
-    }
+    auto pair = result.evaluateTrial(p.b, p.s, phase, backward, [&] { return fit(p.s, p.b, backward); });
+    scores[{p.b,p.s}] = result.trials.back().objectiveNll2;
+    return pair;
   }
   Evaluation model(Point p) {
     auto pair=evaluate(p,FreeLossTrialPhase::Minimize);

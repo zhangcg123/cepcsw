@@ -18,11 +18,9 @@ KickFitResult fitMultipleKicks(const BreakpointFitter& fitter,
   const auto dimensions=moving ? 2*size : size;
   for (int site : sites) settings.intervalMeanLogLoss.emplace(site,0.);
   auto evaluate=[&](const double* values, FreeLossTrialPhase phase,bool backward) {
-    FreeLossTrial trial;
-    trial.b=std::accumulate(values,values+size,0.);
-    trial.phase=phase;
-    ++result.calls;
-    try {
+    const double totalLoss = std::accumulate(values, values + size, 0.);
+    // Multiple sites have no single path coordinate.
+    return result.evaluateTrial(totalLoss, std::numeric_limits<double>::quiet_NaN(), phase, backward, [&] {
       if (moving) {
         settings.conditionalKicks.clear();
         for (std::size_t i=0;i<size;++i)
@@ -32,29 +30,8 @@ KickFitResult fitMultipleKicks(const BreakpointFitter& fitter,
       } else {
         for (std::size_t i=0;i<size;++i) settings.intervalMeanLogLoss.at(sites[i])=values[i];
       }
-      auto refit=fitter.fit(hits,settings,backward);
-      if (!std::isfinite(refit.rts.ip.omega) || refit.rts.ip.omega==0 ||
-          (backward && (!refit.backward || !std::isfinite(refit.backward->ip.omega) ||
-                        refit.backward->ip.omega==0)))
-        throw std::runtime_error("Invalid conditional multiple-kick endpoint");
-      trial.likelihood=evaluateFitLikelihood(refit.rts);
-      trial.objectiveNll2=trial.likelihood.nll2;
-      if (!std::isfinite(trial.objectiveNll2)) throw std::runtime_error("Nonfinite multiple-kick likelihood");
-      trial.valid=true;
-      if (refit.rts.chargedEcalStep) {
-        trial.chargedEcalPredictedEnergy=refit.rts.chargedEcalPredictedEnergy;
-        trial.chargedEcalResidual=refit.rts.chargedEcalResidual;
-        trial.chargedEcalInnovationVariance=refit.rts.chargedEcalInnovationVariance;
-        trial.chargedEcalChi2=refit.rts.chargedEcalChi2;
-      }
-      result.trials.push_back(std::move(trial));
-      return refit;
-    } catch (const std::exception& e) {
-      trial.error=e.what();
-      trial.likelihood.nll2=trial.objectiveNll2=std::numeric_limits<double>::quiet_NaN();
-      result.trials.push_back(std::move(trial));
-      throw;
-    }
+      return fitter.fit(hits, settings, backward);
+    });
   };
   std::vector<double> best;
   double bestScore=std::numeric_limits<double>::infinity();
@@ -152,10 +129,6 @@ FreeLossFitResult FreeLossFitter::fit(const std::vector<edm4hep::TrackerHit>& hi
     }
     auto settings = ordinary;
     settings.intervalMeanLogLoss.clear();
-    settings.chargedEcalEnergy = controls.chargedEcalEnergy;
-    settings.chargedEcalEnergyMode = controls.chargedEcalEnergyMode;
-    settings.neutralEcalEnergy = controls.neutralEcalEnergy;
-    settings.beamSpot = controls.beamSpot;
     auto best = multiple ? fitMultipleKicks(m_fitter,hits,settings,controls,moving,runBackward)
                          : fitMaterialKick(m_fitter,hits,settings,controls,solver,fixedS,runBackward);
     diagnostic.attempts = best.attempts;

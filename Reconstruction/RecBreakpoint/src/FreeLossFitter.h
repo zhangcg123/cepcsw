@@ -12,10 +12,6 @@ struct FreeLossSettings {
   double maxLogLoss = 1; // upper bound on the actual material log loss
   unsigned maxCallsPerStart = 180;
   double tolerance = .001;
-  std::optional<BeamSpotSettings> beamSpot; // initial KF measurement, shared with ordinary
-  std::optional<std::pair<double, double>> chargedEcalEnergy; // terminal 6D KF observation [GeV]
-  std::optional<std::pair<double, double>> neutralEcalEnergy; // post-loss 6D KF observation [GeV]
-  ChargedEnergyMode chargedEcalEnergyMode = ChargedEnergyMode::ElectronPhoton;
   std::string kickSolver = "FixedSite";
   unsigned continuousKickCount = 1;
 };

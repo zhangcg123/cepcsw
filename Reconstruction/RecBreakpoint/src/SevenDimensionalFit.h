@@ -17,6 +17,9 @@ struct KickFitResult {
   std::vector<FreeLossTrial> trials;
   bool locationActive = false;
   std::string error;
+
+  PairedFitResult evaluateTrial(double b, double sMm, FreeLossTrialPhase phase,
+      bool backward, const std::function<PairedFitResult()>& fit);
 };
 
 // A supplied s fixes the physical location in any method, including truth controls.
