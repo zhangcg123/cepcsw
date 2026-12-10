@@ -39,7 +39,7 @@ KickFitResult fitMultipleKicks(const BreakpointFitter& fitter,
   ROOT::Math::Functor objective([&](const double* values) {
     try {
       evaluate(values,FreeLossTrialPhase::Minimize);
-      return result.trials.back().objectiveNll2;
+      return result.trials.back().likelihood.nll2;
     } catch (const std::exception&) {
       return 1.e30;
     }
@@ -152,7 +152,6 @@ FreeLossFitResult FreeLossFitter::fit(const FitSettings& ordinary, const FreeLos
     diagnostic.upperBound = std::any_of(endpoint.breakpoints.begin(),endpoint.breakpoints.end(),
         [&](const auto& kick) {return kick.b==controls.maxLogLoss;});
     diagnostic.likelihood = best.likelihood;
-    diagnostic.objectiveNll2 = best.likelihood.nll2;
     diagnostic.neutralEcal = endpoint.neutralEcal;
     if (settings.chargedEcalEnergy) {
       diagnostic.chargedEcalPredictedEnergy = endpoint.chargedEcalPredictedEnergy;

@@ -26,20 +26,13 @@ FitResult KickFitResult::evaluateTrial(double loss, double pathMm, FreeLossTrial
     if (!std::isfinite(trajectory.ip.omega) || trajectory.ip.omega == 0.)
       throw std::runtime_error("Invalid conditional kick endpoint");
     trial.likelihood = evaluateFitLikelihood(trajectory);
-    trial.objectiveNll2 = trial.likelihood.nll2;
-    if (!std::isfinite(trial.objectiveNll2))
+    if (!std::isfinite(trial.likelihood.nll2))
       throw std::runtime_error("Nonfinite conditional kick score");
-    if (trajectory.chargedEcalStep) {
-      trial.chargedEcalPredictedEnergy = trajectory.chargedEcalPredictedEnergy;
-      trial.chargedEcalResidual = trajectory.chargedEcalResidual;
-      trial.chargedEcalInnovationVariance = trajectory.chargedEcalInnovationVariance;
-      trial.chargedEcalChi2 = trajectory.chargedEcalChi2;
-    }
     trial.valid = true;
     return trajectory;
   } catch (const std::exception& e) {
     trial.error = e.what();
-    trial.likelihood.nll2 = trial.objectiveNll2 = std::numeric_limits<double>::quiet_NaN();
+    trial.likelihood.nll2 = std::numeric_limits<double>::quiet_NaN();
     throw;
   }
 }
@@ -47,8 +40,7 @@ FitResult KickFitResult::evaluateTrial(double loss, double pathMm, FreeLossTrial
 namespace {
 struct Point { double b, s; };
 struct Evaluation {
-  Point p;
-  TrackLikelihoodResult score;
+  double nll2;
   std::shared_ptr<const GaussianTrackModel> model;
   bool profiled;
 };
@@ -63,19 +55,19 @@ struct Objective {
   FitResult evaluate(Point p, FreeLossTrialPhase phase) {
     if (result.calls>=callLimit) throw std::runtime_error("Material-kick call limit");
     auto trajectory = result.evaluateTrial(p.b, p.s, phase, [&] { return fit(p.s, p.b); });
-    scores[{p.b,p.s}] = result.trials.back().objectiveNll2;
+    scores[{p.b,p.s}] = result.trials.back().likelihood.nll2;
     return trajectory;
   }
   Evaluation model(Point p) {
     auto trajectory=evaluate(p,FreeLossTrialPhase::Minimize);
     if (!trajectory.gaussianModel) throw std::runtime_error("Missing conditional Gaussian chain");
-    return {p,result.trials.back().likelihood,trajectory.gaussianModel,bool(trajectory.beamFsr)};
+    return {result.trials.back().likelihood.nll2,trajectory.gaussianModel,bool(trajectory.beamFsr)};
   }
   double value(Point p, FreeLossTrialPhase phase=FreeLossTrialPhase::Minimize) {
     auto it=scores.find({p.b,p.s});
     if (it!=scores.end()) return it->second;
     if (result.calls>=callLimit) throw std::runtime_error("Material-kick call limit");
-    try { evaluate(p,phase); return result.trials.back().objectiveNll2; }
+    try { evaluate(p,phase); return result.trials.back().likelihood.nll2; }
     catch (const std::exception&) { return std::numeric_limits<double>::infinity(); }
   }
 };
@@ -197,7 +189,7 @@ double covarianceObjective(const Evaluation& evaluation, const Moments& nominal)
   }
   double value=conditionalLikelihood(m).nll2;
   // Floating FSR has an extra profiled ECAL factor outside the tracking chain.
-  if (evaluation.profiled) value+=evaluation.score.nll2-conditionalLikelihood(*evaluation.model).nll2;
+  if (evaluation.profiled) value+=evaluation.nll2-conditionalLikelihood(*evaluation.model).nll2;
   return value;
 }
 struct Derivative {
@@ -208,7 +200,7 @@ Derivative derivative(const Evaluation& low, const Evaluation& high, double rang
   const Moments left(*low.model), right(*high.model);
   Derivative d;
   d.covarianceScore=(covarianceObjective(high,nominal)-covarianceObjective(low,nominal))/range;
-  d.fullScore=(high.score.nll2-low.score.nll2)/range;
+  d.fullScore=(high.nll2-low.nll2)/range;
   for (std::size_t i=0;i<nominal.mean.size();++i) {
     d.state.push_back((1./range)*(right.mean.at(i)-left.mean.at(i)));
     d.residual.push_back((1./range)*(right.residual.at(i)-left.residual.at(i)));
@@ -337,10 +329,10 @@ Candidate iterate(Objective& f,const MaterialKickPath& path,const FreeLossSettin
       if (std::abs(feasible)>1.e-12 && std::abs(d[j].fullScore)*std::min(resolution,std::abs(feasible))>controls.tolerance)
         stationary=false;
     }
-    if (across && f.value(*across)<center.score.nll2-controls.tolerance) {p=*across;continue;}
+    if (across && f.value(*across)<center.nll2-controls.tolerance) {p=*across;continue;}
     if (stationary && std::abs(gain)<=controls.tolerance &&
-        locallyMinimal(f,p,center.score.nll2,maxB,range,controls.tolerance))
-      return {p,center.score.nll2};
+        locallyMinimal(f,p,center.nll2,maxB,range,controls.tolerance))
+      return {p,center.nll2};
     if (!(gain>0.) || !std::isfinite(gain)) throw std::runtime_error("Joint proposal fails normalized-score descent");
     bool accepted=false;
     for (double alpha=1.;alpha>=1./1024.;alpha*=.5) {
@@ -353,7 +345,7 @@ Candidate iterate(Objective& f,const MaterialKickPath& path,const FreeLossSettin
       };
       Point trial{maxB*next(p.b/maxB,step(0,0)),
                   fixedS ? *fixedS : range.at(next((p.s-range.lower)/length,step(1,0)))};
-      if (f.value(trial)<=center.score.nll2-1.e-4*alpha*gain) {p=trial;accepted=true;break;}
+      if (f.value(trial)<=center.nll2-1.e-4*alpha*gain) {p=trial;accepted=true;break;}
     }
     if (!accepted) throw std::runtime_error("Joint proposal failed normalized-score line search");
   }

@@ -70,7 +70,6 @@ struct IntervalResult {
 };
 
 struct FitResult {
-  double kickOffsetMm=std::numeric_limits<double>::quiet_NaN(); // Arc from upstream owning hit [mm].
   double kickSMm=std::numeric_limits<double>::quiet_NaN(); // Reconstructed path from the first hit [mm].
   std::shared_ptr<BeamSpotFsrResult> beamFsr;
   std::vector<TMatrixD> fsrMeans, fsrCovariances, fsrGains;

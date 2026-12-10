@@ -36,7 +36,7 @@ FsrProfile profileFsr(const TMatrixD& r,const TMatrixD& s) {
   }
   if (!std::isfinite(best.quadratic) || !(determinant>0))
     throw std::runtime_error("FSR profile failed");
-  best.innovation.ResizeTo(s); best.innovation=s;best.logDet=std::log(determinant);
+  best.logDet=std::log(determinant);
   return best;
 }
 

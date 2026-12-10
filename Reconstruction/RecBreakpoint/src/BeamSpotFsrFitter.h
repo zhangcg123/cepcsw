@@ -9,7 +9,7 @@ namespace breakpoint {
 struct FsrProfile {
   int activeMask=0;
   double quadratic=0, logDet=0;
-  TMatrixD energy, innovation;
+  TMatrixD energy;
 };
 // Profile nonnegative additive photon energies, with a flat (no BH) FSR prior.
 FsrProfile profileFsr(const TMatrixD& residual,const TMatrixD& covariance);

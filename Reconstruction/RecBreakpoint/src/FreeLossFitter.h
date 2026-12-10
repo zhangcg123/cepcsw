@@ -24,11 +24,6 @@ struct FreeLossTrial {
   double sMm = std::numeric_limits<double>::quiet_NaN();
   double b = 0; // physical trial log(p_before/p_after)
   TrackLikelihoodResult likelihood;
-  double chargedEcalPredictedEnergy = std::numeric_limits<double>::quiet_NaN();
-  double chargedEcalResidual = std::numeric_limits<double>::quiet_NaN();
-  double chargedEcalInnovationVariance = std::numeric_limits<double>::quiet_NaN();
-  double chargedEcalChi2 = std::numeric_limits<double>::quiet_NaN();
-  double objectiveNll2 = std::numeric_limits<double>::quiet_NaN();
   bool valid = false;
   FreeLossTrialPhase phase = FreeLossTrialPhase::Scan;
   std::string error;
@@ -44,14 +39,11 @@ struct FreeLossDiagnostics {
   bool locationActive = false;
   double sMm = std::numeric_limits<double>::quiet_NaN();
   double b = std::numeric_limits<double>::quiet_NaN(); // optimized physical log loss
-  double bError = std::numeric_limits<double>::quiet_NaN(); // unavailable unless independently evaluated
-  double edm = std::numeric_limits<double>::quiet_NaN();
   TrackLikelihoodResult likelihood;
   double chargedEcalPredictedEnergy = std::numeric_limits<double>::quiet_NaN();
   double chargedEcalResidual = std::numeric_limits<double>::quiet_NaN();
   double chargedEcalInnovationVariance = std::numeric_limits<double>::quiet_NaN();
   double chargedEcalChi2 = std::numeric_limits<double>::quiet_NaN();
-  double objectiveNll2 = std::numeric_limits<double>::quiet_NaN();
   bool lowerBound = false, upperBound = false;
   std::string error;
   std::vector<FreeLossTrial> trials;

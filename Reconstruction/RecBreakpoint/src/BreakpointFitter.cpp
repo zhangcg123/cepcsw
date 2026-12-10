@@ -216,7 +216,6 @@ FitResult BreakpointFitter::fitConditional(const FitSettings& input, double sMm,
   const double offset=sMm-path.atHit(site);
   auto first=fitMaterialRTS(hits,settings,b,{{site,b,sMm,offset}});
   first.kickSMm=sMm;
-  first.kickOffsetMm=offset;
   first.resolvedEcalSum=resolved;
   return first;
 }
