@@ -22,14 +22,11 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     SOURCES src/RecBreakpoint.cpp src/TrackState.cpp src/KalmanAdapter.cpp
             src/RecBreakpointIdentification.cpp src/BaselineKFDiagnostics.cpp
             src/BreakpointFitter.cpp src/BeamSpotFsrFitter.cpp
-            src/SevenDimensionalFit.cpp src/FreeLossFitter.cpp src/FreeLossTuple.cpp src/RtsTrackTuple.cpp src/Null110Reference.cpp
-            src/Null110Tuple.cpp
-            src/CaloStateTuple.cpp src/RecoAssociationTuple.cpp src/TruthElectronSelector.cpp
-            src/PhotonCaloProjection.cpp src/PhotonCaloTuple.cpp
+            src/SevenDimensionalFit.cpp src/FreeLossFitter.cpp src/Null110Reference.cpp
+            src/BreakpointTuple.cpp src/TruthElectronSelector.cpp src/PhotonCaloProjection.cpp
             src/NeutralLossCandidate.cpp src/NeutralEnergyMeasurement.cpp
             src/ChargedEnergyCandidate.cpp
-            src/TruthLayerOwnership.cpp src/TruthBreakpointOwnership.cpp src/TruthBreakpointTuple.cpp
-            src/LikelihoodTuple.cpp src/BeamSpotMeasurement.cpp
+            src/TruthLayerOwnership.cpp src/TruthBreakpointOwnership.cpp src/BeamSpotMeasurement.cpp
             # Reuse the exact maintained relation-driven reader, without
             # linking the GSF algorithm plugin or changing its implementation.
             ../RecGsfTracking/src/TruthBHLossEventData.cpp
@@ -104,20 +101,20 @@ if(BUILD_TESTING)
     target_include_directories(RecBreakpointTruthElectronSelectorTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(RecBreakpointTruthElectronSelectorTest PRIVATE EDM4HEP::edm4hep)
     add_test(NAME RecBreakpointTruthElectronSelector COMMAND RecBreakpointTruthElectronSelectorTest)
-    add_executable(RecBreakpointNull110TupleTest tests/Null110TupleTest.cpp
-      src/Null110Tuple.cpp)
+    add_executable(RecBreakpointNull110TupleTest tests/Null110TupleTest.cpp)
     target_compile_features(RecBreakpointNull110TupleTest PRIVATE cxx_std_17)
     target_compile_options(RecBreakpointNull110TupleTest PRIVATE -UNDEBUG)
     target_include_directories(RecBreakpointNull110TupleTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(RecBreakpointNull110TupleTest PRIVATE EDM4HEP::edm4hep ROOT::Tree)
+    add_dependencies(RecBreakpointNull110TupleTest RecBreakpoint)
+    target_link_libraries(RecBreakpointNull110TupleTest PRIVATE $<TARGET_FILE:RecBreakpoint> EDM4HEP::edm4hep ROOT::Tree)
     add_test(NAME RecBreakpointNull110Tuple COMMAND RecBreakpointNull110TupleTest)
-    add_executable(RecBreakpointTruthEcalTupleTest tests/TruthEcalTupleTest.cpp
-      src/RecoAssociationTuple.cpp)
+    add_executable(RecBreakpointTruthEcalTupleTest tests/TruthEcalTupleTest.cpp)
     target_compile_features(RecBreakpointTruthEcalTupleTest PRIVATE cxx_std_17)
     target_include_directories(RecBreakpointTruthEcalTupleTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_include_directories(RecBreakpointTruthEcalTupleTest BEFORE PRIVATE
       ${PROJECT_BINARY_DIR}/Simulation/GsfTruthEventData/generated)
-    target_link_libraries(RecBreakpointTruthEcalTupleTest PRIVATE GsfTruthEventData
+    add_dependencies(RecBreakpointTruthEcalTupleTest RecBreakpoint)
+    target_link_libraries(RecBreakpointTruthEcalTupleTest PRIVATE $<TARGET_FILE:RecBreakpoint> GsfTruthEventData
       EDM4HEP::edm4hep ROOT::Tree ROOT::TreePlayer)
     add_test(NAME RecBreakpointTruthEcalTuple COMMAND RecBreakpointTruthEcalTupleTest)
     add_executable(RecBreakpointPhotonProjectionTest tests/PhotonProjectionTest.cpp

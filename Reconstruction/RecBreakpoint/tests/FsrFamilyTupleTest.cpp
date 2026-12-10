@@ -2,6 +2,7 @@
 #include "CalorimeterFitTuple.h"
 #include "TFile.h"
 #include "TLeaf.h"
+#include "TTree.h"
 #include <cassert>
 #include <cmath>
 #include <iostream>
