@@ -1,3 +1,4 @@
+#include "ChargedEnergyCandidate.h"
 #include "NeutralLossCandidate.h"
 
 #include <cmath>
@@ -16,7 +17,53 @@ Direction direction(double x, double y, double z) {
     throw std::invalid_argument("Invalid ECAL reference or cluster position");
   return {std::atan2(transverse, z), std::atan2(y, x)};
 }
+
+bool usableCluster(const edm4hep::Cluster& cluster, const std::set<edm4hep::Cluster>& ecal) {
+  return ecal.count(cluster) && cluster.hits_size() > 0 &&
+         std::isfinite(cluster.getEnergy()) && cluster.getEnergy() > 0;
+}
+
+double addClusterEnergy(double energy, double stochasticError, double constantError,
+                        double& totalEnergy, double& variance) {
+  const double sigma = stochasticError * std::sqrt(energy) + constantError * energy;
+  totalEnergy += energy;
+  variance += sigma * sigma;
+  return sigma;
+}
 } // namespace
+
+ChargedEnergyCandidate collectChargedEnergy(const edm4hep::Track& track,
+    const edm4hep::ReconstructedParticleCollection& pfos,
+    const edm4hep::ClusterCollection& ecalClusters,
+    double stochasticError, double constantError) {
+  if (!std::isfinite(stochasticError) || stochasticError < 0 ||
+      !std::isfinite(constantError) || constantError < 0 ||
+      stochasticError + constantError <= 0)
+    throw std::invalid_argument("Invalid charged ECAL energy error");
+  ChargedEnergyCandidate result;
+  std::set<edm4hep::Cluster> available, selected;
+  for (const auto& cluster : ecalClusters) available.insert(cluster);
+  int linkedPfos = 0;
+  double variance = 0;
+  for (const auto& pfo : pfos) {
+    if (pfo.getCharge() == 0) continue;
+    bool ownsTrack = false;
+    for (const auto& linked : pfo.getTracks())
+      if (linked == track) { ownsTrack = true; break; }
+    if (!ownsTrack) continue;
+    if (++linkedPfos > 1) return {3, 0, 0, {}};
+    result.pfoIndices.push_back(pfo.id().index);
+    for (const auto& cluster : pfo.getClusters()) {
+      if (!usableCluster(cluster, available)) continue;
+      if (!selected.insert(cluster).second) continue;
+      result.clusterIndices.push_back(cluster.id().index);
+      addClusterEnergy(cluster.getEnergy(), stochasticError, constantError, result.energy, variance);
+    }
+  }
+  result.sigma = std::sqrt(variance);
+  if (linkedPfos == 1 && result.energy > 0) result.status = 2;
+  return result;
+}
 
 NeutralLossCandidate collectNeutralLoss(const edm4hep::Track& track,
     const edm4hep::ReconstructedParticleCollection& pfos,
@@ -52,9 +99,8 @@ NeutralLossCandidate collectNeutralLoss(const edm4hep::Track& track,
     if (pfo.getCharge() != 0 || !pfo.getTracks().empty()) continue;
     bool selectedPfo = false;
     for (const auto& cluster : pfo.getClusters()) {
-      if (!ecal.count(cluster) || cluster.hits_size() == 0) continue;
+      if (!usableCluster(cluster, ecal)) continue;
       const double energy = cluster.getEnergy();
-      if (!std::isfinite(energy) || energy <= 0) continue;
       const auto& point = cluster.getPosition();
       Direction candidate;
       try { candidate = direction(point.x, point.y, point.z); }
@@ -63,14 +109,11 @@ NeutralLossCandidate collectNeutralLoss(const edm4hep::Track& track,
       if (std::abs(candidate.theta - reference.theta) > thetaWindow ||
           std::abs(dphi) > phiWindow) continue;
       selectedPfo = true;
-      if (selected.count(cluster)) continue;
-      selected.insert(cluster);
+      if (!selected.insert(cluster).second) continue;
       result.clusterIndices.push_back(cluster.id().index);
       result.clusterEnergies.push_back(energy);
-      result.energy += energy;
-      const double sigma = stochasticError * std::sqrt(energy) + constantError * energy;
+      const double sigma = addClusterEnergy(energy, stochasticError, constantError, result.energy, variance);
       result.clusterEnergyErrors.push_back(sigma);
-      variance += sigma * sigma;
     }
     if (selectedPfo) result.pfoIndices.push_back(pfo.id().index);
   }

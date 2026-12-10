@@ -24,8 +24,7 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             src/BreakpointFitter.cpp src/BeamSpotFsrFitter.cpp
             src/SevenDimensionalFit.cpp src/FreeLossFitter.cpp src/Null110Reference.cpp
             src/BreakpointTuple.cpp src/TruthElectronSelector.cpp src/PhotonCaloProjection.cpp
-            src/NeutralLossCandidate.cpp src/NeutralEnergyMeasurement.cpp
-            src/ChargedEnergyCandidate.cpp
+            src/EcalEnergyCandidates.cpp src/NeutralEnergyMeasurement.cpp
             src/TruthLayerOwnership.cpp src/TruthBreakpointOwnership.cpp src/BeamSpotMeasurement.cpp
             # Reuse the exact maintained relation-driven reader, without
             # linking the GSF algorithm plugin or changing its implementation.
@@ -144,13 +143,13 @@ if(BUILD_TESTING)
       ${ROOT_LIBRARIES} ${LCIO_LIBRARIES})
     add_test(NAME RecBreakpointTruthMatch COMMAND RecBreakpointTruthMatchTest)
     add_executable(RecBreakpointNeutralLossCandidateTest tests/NeutralLossCandidateTest.cpp
-      src/NeutralLossCandidate.cpp)
+      src/EcalEnergyCandidates.cpp)
     target_compile_features(RecBreakpointNeutralLossCandidateTest PRIVATE cxx_std_17)
     target_include_directories(RecBreakpointNeutralLossCandidateTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(RecBreakpointNeutralLossCandidateTest PRIVATE EDM4HEP::edm4hep)
     add_test(NAME RecBreakpointNeutralLossCandidate COMMAND RecBreakpointNeutralLossCandidateTest)
     add_executable(RecBreakpointChargedEnergyCandidateTest tests/ChargedEnergyCandidateTest.cpp
-      src/ChargedEnergyCandidate.cpp)
+      src/EcalEnergyCandidates.cpp)
     target_compile_features(RecBreakpointChargedEnergyCandidateTest PRIVATE cxx_std_17)
     target_include_directories(RecBreakpointChargedEnergyCandidateTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(RecBreakpointChargedEnergyCandidateTest PRIVATE EDM4HEP::edm4hep)

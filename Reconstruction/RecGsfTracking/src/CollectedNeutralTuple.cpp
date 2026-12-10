@@ -120,7 +120,7 @@ void CollectedNeutralTuple::assign(const edm4hep::TrackCollection& tracks,
       // Match BP's charged-HCAL exclusion, including unavailable/ambiguous charged ECAL.
       std::vector<int> chargedOwners;
       try {
-        const auto charged = breakpoint::collectChargedEnergy(track, *pfos, *ecal, *ecal,
+        const auto charged = breakpoint::collectChargedEnergy(track, *pfos, *ecal,
             settings.stochastic, settings.constant);
         chargedState = charged.status;
         if (charged.status == 2) chargedOwners = charged.pfoIndices;

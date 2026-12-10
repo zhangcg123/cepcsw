@@ -37,8 +37,7 @@ gaudi_add_module(RecGsfFlatTuple
                  SOURCES
                         src/GsfFlatTuple.cpp
                         src/CollectedNeutralTuple.cpp
-                        ../RecBreakpoint/src/NeutralLossCandidate.cpp
-                        ../RecBreakpoint/src/ChargedEnergyCandidate.cpp
+                        ../RecBreakpoint/src/EcalEnergyCandidates.cpp
                  LINK Gaudi::GaudiKernel
                       k4FWCore::k4FWCore
                       EDM4HEP::edm4hep EDM4HEP::edm4hepDict
@@ -79,8 +78,7 @@ install(TARGETS RecGsfSimHitTuple
 
 if(BUILD_TESTING)
   add_executable(RecGsfCollectedNeutralTupleTest tests/CollectedNeutralTupleTest.cpp
-    src/CollectedNeutralTuple.cpp ../RecBreakpoint/src/NeutralLossCandidate.cpp
-    ../RecBreakpoint/src/ChargedEnergyCandidate.cpp)
+    src/CollectedNeutralTuple.cpp ../RecBreakpoint/src/EcalEnergyCandidates.cpp)
   target_compile_options(RecGsfCollectedNeutralTupleTest PRIVATE -UNDEBUG)
   target_include_directories(RecGsfCollectedNeutralTupleTest PRIVATE src ../RecBreakpoint/src)
   target_link_libraries(RecGsfCollectedNeutralTupleTest PRIVATE EDM4HEP::edm4hep ROOT::Tree ROOT::TreePlayer ROOT::RIO)
