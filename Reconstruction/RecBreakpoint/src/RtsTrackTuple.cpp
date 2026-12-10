@@ -26,8 +26,8 @@ void RtsTrackTuple::Endpoint::assign(const FitResult& fit, double bz) {
   parameters = {ip.D0, ip.phi, ip.omega, ip.Z0, ip.tanLambda};
   covariance.assign(ip.covMatrix.begin(), ip.covMatrix.end());
   for (const auto& item : fit.breakpoints) {
-    loss.push_back(item.fittedLogLoss);
-    lossVariance.push_back(item.fittedVariance);
+    loss.push_back(item.b);
+    lossVariance.push_back(0.); // Conditional on the supplied kick.
   }
 }
 

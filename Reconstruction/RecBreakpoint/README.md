@@ -8,6 +8,10 @@ and enabling floating FSR also provides Hꜰ and Hβꜰ when the measurements ar
 available. The [7D model and output reference](docs/single-kick-7d.md)
 describes the current steering and flat branches.
 
+With `BP_TRUTH_OVERRIDE=0`, the truth-override EDM track collection is empty.
+Each input retains result status 0 and EDM index −1. The flat tree keeps
+its schema and writes no fitted values into the truth-override branches.
+
 The December 10 schema retires the independent ordinary, material free-loss
 and truth-override backward hit refilters. Regenerate frozen breakpoint cards
 that assign their properties. Existing ROOT files retain their original schema.
@@ -559,7 +563,7 @@ backward continuation uses the established local-joint inward loss treatment
 on the common forward endpoint's 5D marginal, not a new persistent inward
 six-dimensional implementation.
 
-### TruthOverride
+### Historical Persistent6D TruthOverride
 
 The default diagnostic chain is Truth interval selection + Persistent6D +
 TruthOverride=True. The effective interval list is shared by both pairs:
@@ -1012,7 +1016,7 @@ the native source/predicted/filtered states, `F` and `Q`.
 | InputTracks | CompleteTracks | Input hit-list tracks |
 | OutputTracks | BreakpointTracksRTS | RTS collection |
 | OutputTracksFreeLossRTS | BreakpointTracksFreeLossRTS | Optimized RTS, or exact ordinary RTS copy |
-| OutputTracksTruthOverrideRTS | BreakpointTracksTruthOverrideRTS | Oracle RTS or ordinary RTS copy |
+| OutputTracksTruthOverrideRTS | BreakpointTracksTruthOverrideRTS | Empty when disabled. When enabled, a truth-override fit or an ordinary copy for an empty FixedSite selection. |
 | OutputTracksDiffuseAugmentedRTS | BreakpointTracksDiffuseAugmentedRTS | Exact-diffuse augmented RTS or ordinary copy; input KF fallback on failure |
 | TruthOverride | true | Extra pair uses truth b prior centers with SAME SigmaLogLoss/mode; otherwise copy ordinary pair |
 | IntervalSelectionMode | Truth | Truth or Manual for FixedSite. Auto is reserved and rejected. |

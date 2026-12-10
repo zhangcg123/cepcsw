@@ -192,12 +192,12 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
   for (const auto& material : result.breakpoints) {
     if (material.index!=previousInterval) incoming=result.smoothed.at(material.index);
     TMatrixD f(5,5);
-    const auto after=m_adapter.displacedKick(incoming,material.fittedLogLoss,material.offsetMm,f);
+    const auto after=m_adapter.displacedKick(incoming,material.b,material.offsetMm,f);
     const auto momentum=[](const TrackState& state) {
       return std::hypot(1.,state.mean(4,0))/std::abs(state.mean(2,0));
     };
     diagnostic->materialClosure=std::max(diagnostic->materialClosure,
-        std::abs(momentum(incoming)-momentum(after)*std::exp(material.fittedLogLoss)));
+        std::abs(momentum(incoming)-momentum(after)*std::exp(material.b)));
     incoming=after;
     previousInterval=material.index;
   }

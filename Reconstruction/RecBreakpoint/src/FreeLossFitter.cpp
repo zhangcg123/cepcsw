@@ -152,7 +152,7 @@ FreeLossFitResult FreeLossFitter::fit(const std::vector<edm4hep::TrackerHit>& hi
     diagnostic.locationActive = best.locationActive;
     diagnostic.lowerBound = best.b == 0.;
     diagnostic.upperBound = std::any_of(endpoint.breakpoints.begin(),endpoint.breakpoints.end(),
-        [&](const auto& kick) {return kick.fittedLogLoss==controls.maxLogLoss;});
+        [&](const auto& kick) {return kick.b==controls.maxLogLoss;});
     diagnostic.likelihood = best.likelihood;
     diagnostic.objectiveNll2 = best.likelihood.nll2;
     diagnostic.neutralEcal = endpoint.neutralEcal;

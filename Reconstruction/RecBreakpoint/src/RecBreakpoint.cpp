@@ -47,9 +47,9 @@ void assignFsrMaterial(breakpoint::FsrFamilyTuple& family, const breakpoint::Fit
   family.materialPathLengths.clear();
   for (const auto& kick : fit.breakpoints) {
     family.materialIntervals.push_back(kick.index);
-    family.materialLosses.push_back(kick.fittedLogLoss);
+    family.materialLosses.push_back(kick.b);
     family.materialPathLengths.push_back(kick.sMm);
-    family.materialB += kick.fittedLogLoss;
+    family.materialB += kick.b;
   }
 }
 std::optional<edm4hep::TrackState> recordCalorimeterState(const breakpoint::FitResult& fit,
@@ -100,7 +100,7 @@ RecBreakpoint::RecBreakpoint(const std::string& name, ISvcLocator* locator)
   declareProperty("OutputTracksFsrOnlyRTS", m_fsrOnlyOutput, "Shared BP110 electron with floating FSR");
   declareProperty("OutputTracksChargedEcalFreeLossFsrRTS", m_chargedEcalFsrOutput, "BP110 material plus floating FSR electron");
   declareProperty("OutputTracksNeutralEcalFreeLossFsrRTS", m_neutralEcalFsrOutput, "BP111 material plus floating FSR electron");
-  declareProperty("OutputTracksTruthOverrideRTS", m_truthRTSOutput, "Oracle RTS, or ordinary RTS copy when disabled");
+  declareProperty("OutputTracksTruthOverrideRTS", m_truthRTSOutput, "Truth-override RTS tracks; empty when disabled");
   declareProperty("OutputStatus", m_status, "Per-input fit status");
   declareProperty("OutputIndex", m_outputIndex, "Per-input RTS index");
   declareProperty("OutputFreeLossStatus", m_freeResultStatus, "Per-input free-loss status");
@@ -693,7 +693,7 @@ StatusCode RecBreakpoint::execute() {
     for (auto& photon : m_photonCalo) photon.reset();
     m_caloStates[InputKF].assignFromTrack(track, m_bz, 2);
     m_rtsIPParameters.clear(); m_rtsIPCovariance.clear();
-    m_truthLossTreatment = "FixedPhysicalLoss";
+    m_truthLossTreatment = m_enableTruthOverride ? "FixedPhysicalLoss" : "";
     m_truthResultCode = 0;
     m_truthRTSPt = m_truthRTSPtError = nan;
     m_truthForwardChi2 = m_truthSmoothedChi2 = nan;
@@ -707,7 +707,6 @@ StatusCode RecBreakpoint::execute() {
     m_fitStatus = -1;
     m_ordinaryIndex = -1;
     settings.intervals = m_intervals.value(); // never reuse the previous track's truth-selected list
-    bool needTruthLoss = false;
     m_intervalSelectionStatus = 0; m_intervalSelectionError.clear();
     m_selectedIntervals.clear(); m_intervalTruthLoss.clear(); m_intervalTruthZ.clear();
     m_intervalTruthTrack = -1; m_intervalTruthDistance = nan;
@@ -912,7 +911,6 @@ StatusCode RecBreakpoint::execute() {
         m_intervalSelectionStatus = 1;
       }
       m_selectedIntervals = settings.intervals;
-      needTruthLoss = m_enableTruthOverride && (searchLocation || !settings.intervals.empty());
       if (m_verbose) {
         std::ostringstream selection;
         selection << "event=" << m_event << " track=" << m_trackIndex
@@ -1354,130 +1352,132 @@ StatusCode RecBreakpoint::execute() {
         }
       }
 
-      // A truth-oracle failure leaves the reconstructed material solution intact.
-      try {
-        auto oracleSettings = settings;
-        if (m_enableTruthOverride && m_intervalSelectionStatus<0) {
-          m_truthOverrideStatus=m_intervalSelectionStatus;
-          throw std::runtime_error(m_intervalSelectionError);
-        }
-        if (needTruthLoss) {
-          if (!truthPrepared) {
-            m_truthOverrideStatus = -1;
-            m_truthOverrideError = truthEventError;
-            throw std::runtime_error("TruthOverride event data: " + truthEventError);
+      if (m_enableTruthOverride) {
+        // A truth-oracle failure leaves the reconstructed material solution intact.
+        try {
+          auto oracleSettings = settings;
+          if (m_intervalSelectionStatus<0) {
+            m_truthOverrideStatus=m_intervalSelectionStatus;
+            throw std::runtime_error(m_intervalSelectionError);
           }
-          const bool matched = matchTruth();
-          m_truthOverrideError = matchError;
-          m_truthG4Track = match.g4TrackID;
-          m_truthMaxDistance = match.maxEndpointDistance;
-          if (!matched) {
-            m_truthOverrideStatus = -2;
-            throw std::runtime_error("TruthOverride track association: " + m_truthOverrideError);
+          if (material) {
+            if (!truthPrepared) {
+              m_truthOverrideStatus = -1;
+              m_truthOverrideError = truthEventError;
+              throw std::runtime_error("TruthOverride event data: " + truthEventError);
+            }
+            const bool matched = matchTruth();
+            m_truthOverrideError = matchError;
+            m_truthG4Track = match.g4TrackID;
+            m_truthMaxDistance = match.maxEndpointDistance;
+            if (!matched) {
+              m_truthOverrideStatus = -2;
+              throw std::runtime_error("TruthOverride track association: " + m_truthOverrideError);
+            }
+            if (searchLocation) {
+              oracleSettings.intervals.clear();
+              if (const auto* owner = largestOwnedBreakpoint()) oracleSettings.intervals = {owner->hitIndex};
+            }
+            for (int interval : oracleSettings.intervals) {
+              if (interval < 0 || interval >= static_cast<int>(match.materialIntervals.size())) {
+                m_truthOverrideStatus = -3;
+                m_truthOverrideError = "Configured interval is outside the matched track";
+                throw std::runtime_error(m_truthOverrideError);
+              }
+            }
+            for (int interval : oracleSettings.intervals) {
+              const auto& truth = match.materialIntervals[interval]; // physical hook metadata only
+              const auto found = std::find_if(ownedMatch.breakpoints.begin(), ownedMatch.breakpoints.end(),
+                  [interval](const auto& loss) { return loss.hitIndex == interval; });
+              const double retained = found == ownedMatch.breakpoints.end() ? 1. : found->retainedFraction;
+              const double loss = found == ownedMatch.breakpoints.end() ? 0. : found->ebremLoss;
+              const double before = found == ownedMatch.breakpoints.end() ?
+                  std::numeric_limits<double>::quiet_NaN() : found->momentumBefore;
+              const double b = -std::log(retained);
+              oracleSettings.intervalMeanLogLoss.emplace(interval, b);
+              m_truthIntervals.push_back(interval); m_truthZ.push_back(retained);
+              m_truthB.push_back(b); m_truthMomentumBefore.push_back(before);
+              m_truthEbremLoss.push_back(loss); m_truthTX0.push_back(truth.truthTX0);
+              m_truthFirstStep.push_back(truth.firstStepNumber); m_truthLastStep.push_back(truth.lastStepNumber);
+              m_truthStartFraction.push_back(truth.startHookFraction); m_truthEndFraction.push_back(truth.endHookFraction);
+              if (m_verbose) info() << std::setprecision(17) << "TruthOverride event=" << m_event
+                  << " track=" << m_trackIndex << " interval=" << interval << " g4Track=" << match.g4TrackID
+                  << " z=" << retained << " fixed_b=" << b
+                  << " steps=" << truth.firstStepNumber << ':' << truth.startHookFraction
+                  << "->" << truth.lastStepNumber << ':' << truth.endHookFraction << endmsg;
+            }
+            m_truthOverrideStatus = 1;
           }
-          if (searchLocation) {
-            oracleSettings.intervals.clear();
-            if (const auto* owner = largestOwnedBreakpoint()) oracleSettings.intervals = {owner->hitIndex};
+
+          std::unique_ptr<breakpoint::FitResult> oracle;
+          if (material)
+            oracle = std::make_unique<breakpoint::FitResult>(
+                fitter.fit(hits, oracleSettings));
+          if (!oracle && !ordinary) throw std::runtime_error("Ordinary fallback unavailable");
+          const auto& truthRTS = oracle ? *oracle : *ordinary;
+          if (oracle) m_truthLikelihood.assign(truthRTS);
+          else m_truthLikelihood = m_ordinaryLikelihood;
+          if (!std::isfinite(truthRTS.ip.omega) || truthRTS.ip.omega == 0)
+            throw std::runtime_error("Invalid truth-override endpoint curvature");
+
+          // Use exactly the same endpoint representation and chi2 conventions.
+          m_truthRTSPt = std::abs(m_bz * 2.99792458e-4 / truthRTS.ip.omega);
+          m_truthRTSPtError = breakpoint::transverseMomentumError(truthRTS.ip, m_bz);
+          m_truthForwardChi2 = truthRTS.chi2;
+          m_truthSmoothedChi2 = truthRTS.smoothedTotalChi2;
+          m_truthSmoothedStatus = truthRTS.smoothedChi2Status;
+          m_truthSmoothedError = truthRTS.smoothedChi2Error;
+          m_truthForwardLocal = truthRTS.localChi2;
+          m_truthSmoothedLocal = truthRTS.smoothedChi2;
+          m_truthSmoothedMeasurement = truthRTS.smoothedMeasurementChi2;
+          m_truthSmoothedProcess = truthRTS.smoothedProcessChi2;
+          m_truthSmoothedNative = truthRTS.smoothedNativeMeasurementChi2;
+          m_truthSmoothedSeed = truthRTS.smoothedSeedChi2;
+          for (const auto& loss : truthRTS.breakpoints) {
+            m_truthRTSLoss.push_back(loss.b);
+            m_truthRTSLossVariance.push_back(0.); // Truth loss is fixed.
           }
-          for (int interval : oracleSettings.intervals) {
-            if (interval < 0 || interval >= static_cast<int>(match.materialIntervals.size())) {
-              m_truthOverrideStatus = -3;
-              m_truthOverrideError = "Configured interval is outside the matched track";
-              throw std::runtime_error(m_truthOverrideError);
+          auto saveIP = [](const edm4hep::TrackState& ip, std::vector<double>& parameters,
+                           std::vector<double>& covariance) {
+            parameters = {ip.D0, ip.phi, ip.omega, ip.Z0, ip.tanLambda};
+            covariance.assign(ip.covMatrix.begin(), ip.covMatrix.end());
+          };
+          m_truthKickSMm = truthRTS.kickSMm;
+          saveIP(truthRTS.ip, m_truthRTSParameters, m_truthRTSCovariance);
+          truthRTSIndex = publishTrack(*truthRTSOutput, truthRTS, hits, m_bz,
+                                       m_truthSmoothedChi2, adapter, m_caloStates[TruthRTS]);
+          m_truthResultCode = material ? 2 : 1;
+          if (m_verbose) {
+            for (std::size_t i = 0; i < hits.size(); ++i) {
+              std::vector<std::pair<const char*, const breakpoint::TrackState*>> states{
+                  {"truth_rts", &truthRTS.smoothed[i]}};
+              for (const auto& named : states) {
+                std::ostringstream dump;
+                dump << std::setprecision(17) << named.first << " hit=" << i << " mean=[";
+                for (int row = 0; row < 5; ++row) dump << named.second->mean(row, 0) << ' ';
+                dump << "] covariance(row-major)=[";
+                for (int row = 0; row < 5; ++row)
+                  for (int col = 0; col < 5; ++col) dump << named.second->covariance(row, col) << ' ';
+                dump << ']';
+                info() << dump.str() << endmsg;
+              }
             }
           }
-          for (int interval : oracleSettings.intervals) {
-            const auto& truth = match.materialIntervals[interval]; // physical hook metadata only
-            const auto found = std::find_if(ownedMatch.breakpoints.begin(), ownedMatch.breakpoints.end(),
-                [interval](const auto& loss) { return loss.hitIndex == interval; });
-            const double retained = found == ownedMatch.breakpoints.end() ? 1. : found->retainedFraction;
-            const double loss = found == ownedMatch.breakpoints.end() ? 0. : found->ebremLoss;
-            const double before = found == ownedMatch.breakpoints.end() ?
-                std::numeric_limits<double>::quiet_NaN() : found->momentumBefore;
-            const double b = -std::log(retained);
-            oracleSettings.intervalMeanLogLoss.emplace(interval, b);
-            m_truthIntervals.push_back(interval); m_truthZ.push_back(retained);
-            m_truthB.push_back(b); m_truthMomentumBefore.push_back(before);
-            m_truthEbremLoss.push_back(loss); m_truthTX0.push_back(truth.truthTX0);
-            m_truthFirstStep.push_back(truth.firstStepNumber); m_truthLastStep.push_back(truth.lastStepNumber);
-            m_truthStartFraction.push_back(truth.startHookFraction); m_truthEndFraction.push_back(truth.endHookFraction);
-            if (m_verbose) info() << std::setprecision(17) << "TruthOverride event=" << m_event
-                << " track=" << m_trackIndex << " interval=" << interval << " g4Track=" << match.g4TrackID
-                << " z=" << retained << " fixed_b=" << b
-                << " steps=" << truth.firstStepNumber << ':' << truth.startHookFraction
-                << "->" << truth.lastStepNumber << ':' << truth.endHookFraction << endmsg;
-          }
-          m_truthOverrideStatus = 1;
+        } catch (const std::exception& exception) {
+          m_truthLikelihood.invalidate(exception.what());
+          m_truthResultCode = m_truthOverrideStatus < 0 ? m_truthOverrideStatus : -4;
+          truthRTSIndex = -1;
+          m_truthRTSPt = m_truthRTSPtError = nan;
+          m_truthForwardChi2 = m_truthSmoothedChi2 = nan;
+          m_truthSmoothedStatus = 0; m_truthSmoothedError.clear();
+          m_truthForwardLocal.clear(); m_truthSmoothedLocal.clear();
+          m_truthSmoothedMeasurement.clear(); m_truthSmoothedProcess.clear(); m_truthSmoothedNative.clear();
+          m_truthSmoothedSeed = nan;
+          m_truthRTSParameters.clear(); m_truthRTSCovariance.clear();
+          m_truthRTSLoss.clear(); m_truthRTSLossVariance.clear();
+          m_truthOverrideError = exception.what();
+          warning() << "Ordinary fit retained; truth-override fit failed: " << exception.what() << endmsg;
         }
-
-        std::unique_ptr<breakpoint::FitResult> oracle;
-        if (needTruthLoss)
-          oracle = std::make_unique<breakpoint::FitResult>(
-              fitter.fit(hits, oracleSettings));
-        if (!oracle && !ordinary) throw std::runtime_error("Ordinary fallback unavailable");
-        const auto& truthRTS = oracle ? *oracle : *ordinary;
-        if (oracle) m_truthLikelihood.assign(truthRTS);
-        else m_truthLikelihood = m_ordinaryLikelihood;
-        if (!std::isfinite(truthRTS.ip.omega) || truthRTS.ip.omega == 0)
-          throw std::runtime_error("Invalid truth-override endpoint curvature");
-
-        // Use exactly the same endpoint representation and chi2 conventions.
-        m_truthRTSPt = std::abs(m_bz * 2.99792458e-4 / truthRTS.ip.omega);
-        m_truthRTSPtError = breakpoint::transverseMomentumError(truthRTS.ip, m_bz);
-        m_truthForwardChi2 = truthRTS.chi2;
-        m_truthSmoothedChi2 = truthRTS.smoothedTotalChi2;
-        m_truthSmoothedStatus = truthRTS.smoothedChi2Status;
-        m_truthSmoothedError = truthRTS.smoothedChi2Error;
-        m_truthForwardLocal = truthRTS.localChi2;
-        m_truthSmoothedLocal = truthRTS.smoothedChi2;
-        m_truthSmoothedMeasurement = truthRTS.smoothedMeasurementChi2;
-        m_truthSmoothedProcess = truthRTS.smoothedProcessChi2;
-        m_truthSmoothedNative = truthRTS.smoothedNativeMeasurementChi2;
-        m_truthSmoothedSeed = truthRTS.smoothedSeedChi2;
-        for (const auto& loss : truthRTS.breakpoints) {
-          m_truthRTSLoss.push_back(loss.fittedLogLoss);
-          m_truthRTSLossVariance.push_back(loss.fittedVariance);
-        }
-        auto saveIP = [](const edm4hep::TrackState& ip, std::vector<double>& parameters,
-                         std::vector<double>& covariance) {
-          parameters = {ip.D0, ip.phi, ip.omega, ip.Z0, ip.tanLambda};
-          covariance.assign(ip.covMatrix.begin(), ip.covMatrix.end());
-        };
-        m_truthKickSMm = truthRTS.kickSMm;
-        saveIP(truthRTS.ip, m_truthRTSParameters, m_truthRTSCovariance);
-        truthRTSIndex = publishTrack(*truthRTSOutput, truthRTS, hits, m_bz,
-                                     m_truthSmoothedChi2, adapter, m_caloStates[TruthRTS]);
-        m_truthResultCode = needTruthLoss ? 2 : 1;
-        if (m_verbose) {
-          for (std::size_t i = 0; i < hits.size(); ++i) {
-            std::vector<std::pair<const char*, const breakpoint::TrackState*>> states{
-                {"truth_rts", &truthRTS.smoothed[i]}};
-            for (const auto& named : states) {
-              std::ostringstream dump;
-              dump << std::setprecision(17) << named.first << " hit=" << i << " mean=[";
-              for (int row = 0; row < 5; ++row) dump << named.second->mean(row, 0) << ' ';
-              dump << "] covariance(row-major)=[";
-              for (int row = 0; row < 5; ++row)
-                for (int col = 0; col < 5; ++col) dump << named.second->covariance(row, col) << ' ';
-              dump << ']';
-              info() << dump.str() << endmsg;
-            }
-          }
-        }
-      } catch (const std::exception& exception) {
-        m_truthLikelihood.invalidate(exception.what());
-        m_truthResultCode = m_truthOverrideStatus < 0 ? m_truthOverrideStatus : -4;
-        truthRTSIndex = -1;
-        m_truthRTSPt = m_truthRTSPtError = nan;
-        m_truthForwardChi2 = m_truthSmoothedChi2 = nan;
-        m_truthSmoothedStatus = 0; m_truthSmoothedError.clear();
-        m_truthForwardLocal.clear(); m_truthSmoothedLocal.clear();
-        m_truthSmoothedMeasurement.clear(); m_truthSmoothedProcess.clear(); m_truthSmoothedNative.clear();
-        m_truthSmoothedSeed = nan;
-        m_truthRTSParameters.clear(); m_truthRTSCovariance.clear();
-        m_truthRTSLoss.clear(); m_truthRTSLossVariance.clear();
-        m_truthOverrideError = exception.what();
-        warning() << "Ordinary fit retained; truth-override fit failed: " << exception.what() << endmsg;
       }
     } catch (const std::exception& exception) {
       warning() << "event=" << m_event << " track=" << m_trackIndex << ": " << exception.what() << endmsg;

@@ -129,9 +129,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('after')
     parser.add_argument('--before')
+    parser.add_argument('--truth-override-off', action='store_true',
+                        help='Verify that disabled truth override published no fit in any row')
     args = parser.parse_args()
     after = read_rows(args.after)
     assert after, 'No attempted tracks in tuple'
+    if args.truth_override_off:
+        for row in after:
+            assert row['truth_override_result_status'] == 0
+            assert row['truth_override_likelihood_status'] == 0
+            assert math.isnan(row['truth_override_rts_pt'])
+            assert not row['truth_override_rts_ip_parameters']
+            assert not row['truth_override_rts_fitted_log_loss']
     result = dict(rows=len(after), **check_rows(after))
     if args.before:
         before = read_rows(args.before)

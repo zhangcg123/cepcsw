@@ -217,7 +217,7 @@ private:
   std::vector<double> m_truthSmoothedMeasurement, m_truthSmoothedProcess, m_truthSmoothedNative;
   double m_truthSmoothedSeed = 0;
   std::vector<double> m_truthRTSParameters, m_truthRTSCovariance;
-  std::string m_truthLossTreatment = "FixedPhysicalLoss";
+  std::string m_truthLossTreatment;
   std::vector<double> m_truthRTSLoss, m_truthRTSLossVariance;
 };
 #endif

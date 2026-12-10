@@ -63,12 +63,7 @@ ChargedEnergyProjection fixedEnergyProjection(const TrackState& state, double b,
 
 struct IntervalResult {
   int index = -1;
-  double priorLogLoss = 0; // Historical field name; records the imposed physical b.
-  double fittedLogLoss = 0;
-  double fittedVariance = 0;
-  double localLogLoss = 0;
-  double localVariance = 0;
-  double covarianceClosure = 0;
+  double b = 0.; // Fixed log(p_before/p_after) for this conditional fit.
   double sMm = std::numeric_limits<double>::quiet_NaN();
   double offsetMm = 0.;
 };

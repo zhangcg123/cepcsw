@@ -126,7 +126,7 @@ FitResult BreakpointFitter::fit(const std::vector<edm4hep::TrackerHit>& hits,
     double totalB=0.;
     auto append=[&](int site,double b,double s,double offset) {
       if (!std::isfinite(b) || b<0.) throw std::invalid_argument("Invalid multiple-kick material loss");
-      kicks.push_back({site,b,b,0.,b,0.,0.,s,offset});
+      kicks.push_back({site,b,s,offset});
       totalB+=b;
     };
     if (settings.conditionalKicks.empty()) {
@@ -210,7 +210,7 @@ FitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::TrackerHit
       settings.chargedEcalEnergyMode==ChargedEnergyMode::ElectronPhoton)
     throw std::invalid_argument("Separate photon observation requires electron-only charged energy");
   const double offset=path.offset(sMm);
-  auto first=fitMaterialRTS(hits,settings,b,{{site,b,b,0.,b,0.,0.,sMm,offset}});
+  auto first=fitMaterialRTS(hits,settings,b,{{site,b,sMm,offset}});
   first.kickSMm=sMm;
   first.kickOffsetMm=offset;
   first.resolvedEcalSum=resolved;
@@ -371,7 +371,7 @@ FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit
     TMatrixD kick(5,5); kick.UnitMatrix();
     while (material!=result.breakpoints.end() && material->index==i) {
       TMatrixD jacobian(5,5);
-      live=m_adapter.displacedKick(live,material->fittedLogLoss,material->offsetMm,jacobian);
+      live=m_adapter.displacedKick(live,material->b,material->offsetMm,jacobian);
       kick=jacobian*kick;
       ++material;
       if (settings.neutralEcalEnergy) {

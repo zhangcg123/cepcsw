@@ -144,6 +144,12 @@ The fit uses the single-site solver when just one eligible site is available.
 Tracks without an eligible site retain the existing no-site handling.
 With `BP_TRUTH_OVERRIDE=1`, the separate truth-override endpoint fixes the
 loss at each selected site to its Geant4 value.
+With `BP_TRUTH_OVERRIDE=0`, the diagnostic produces no track. The flat
+schema stays readable across runs. Its result status is 0, its fit vectors
+are empty, its momentum and score are NaN, and its EDM track index is −1.
+With override enabled, status 2 identifies a truth fit and status 1 identifies
+an ordinary copy when FixedSite found no applicable interval. Negative status
+identifies a failed diagnostic.
 
 Truth Multiple requires truth FixedSite. The combined
 BP110 ECAL projection uses the sum of the fitted log losses in the existing
