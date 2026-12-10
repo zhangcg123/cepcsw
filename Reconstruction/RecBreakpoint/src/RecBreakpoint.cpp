@@ -42,6 +42,9 @@ std::string formatState(const State& state, const char* covarianceLabel = "covar
   return " mean=" + formatMatrix(state.mean) + " " + covarianceLabel + "=" + formatMatrix(state.covariance);
 }
 
+enum ConstraintStage { BeamStage, ChargedStage, NeutralStage };
+enum ConstraintFit { OrdinaryFit, MaterialFit };
+
 enum CaloFamily {
   InputKF, OrdinaryRTS, FreeRTS, TruthRTS
 };
@@ -590,8 +593,8 @@ StatusCode RecBreakpoint::execute() {
   const bool searchLocation = m_kickSolverName != "FixedSite";
   const std::array<bool,3> constraintEnabled{{m_beamSpotConstraint.value(),
       m_chargedEcalMeasurement.value(), m_neutralEcalMeasurement.value()}};
-  const int finalMaterialStage = constraintEnabled[2] ? 2 :
-      constraintEnabled[1] ? 1 : constraintEnabled[0] ? 0 : -1;
+  const int finalMaterialStage = m_neutralEcalMeasurement ? NeutralStage :
+      m_chargedEcalMeasurement ? ChargedStage : m_beamSpotConstraint ? BeamStage : -1;
   const bool solveTrackerOnly = m_freeLossFit && finalMaterialStage == -1;
   const bool needTruthData = selected && (m_intervalSelectionName == "Truth" ||
       (m_enableTruthOverride && (searchLocation || !settings.intervals.empty())));
@@ -1082,111 +1085,114 @@ StatusCode RecBreakpoint::execute() {
       const double chargedError=m_chargedCaloError;
       const double neutralEnergy=m_neutralCaloEnergy;
       const double neutralError=m_neutralCaloError;
-      auto ordinarySettings=noKick;
       const auto chargedMode = settings.chargedEcalEnergyMode;
       const bool resolvedSum = chargedMode == breakpoint::ChargedEnergyMode::ElectronPhoton
           && m_collectedNeutralStatus == 2;
       m_recordChargedEcalEffectiveMode = chargedMode == breakpoint::ChargedEnergyMode::ElectronPhoton
           ? "ElectronPhoton" : "ElectronOnly";
-      const auto* previousOrdinary=ordinary ? &*ordinary : nullptr;
+      const auto* previousOrdinary = ordinary ? &*ordinary : nullptr;
+      const auto* materialFallback = previousOrdinary;
       int requestedMask = 0;
-      for (std::size_t kind=0; kind<constraintEnabled.size(); ++kind) {
-        if (!constraintEnabled[kind]) continue;
-        requestedMask |= 1 << kind;
-        const auto* upstreamOrdinary=previousOrdinary;
-        for (std::size_t method=0; method<2; ++method) {
-          if (method==1 && (!m_freeLossFit || int(kind)!=finalMaterialStage)) continue;
-          const std::size_t i = 2*kind+method;
-          auto variant = method==0 ? ordinarySettings : settings;
-          const auto* previous=method==0 ? previousOrdinary : upstreamOrdinary;
-          if (method==1 && constraintEnabled[0]) variant.beamSpot=m_recordBeamSpotSettings;
-          bool available = false;
-          if (kind == 0) {
-            variant.beamSpot = m_recordBeamSpotSettings;
-            available = true;
-          } else {
-            if (kind == 1 && m_chargedEcalMeasurementStatus == 2) {
-              variant.chargedEcalEnergy = std::make_pair(
-                  chargedEnergy, chargedError);
-              // Raw parts enter the shared sum projection, even with the neutral switch off.
-              if (resolvedSum) {
-                variant.resolvedEcalSum = true;
-                variant.neutralEcalEnergy = std::make_pair(
-                    neutralEnergy, neutralError);
-              }
-              available = true;
-            } else if (kind == 2 && method==1 && material && m_collectedNeutralStatus == 2 &&
-                       (!constraintEnabled[1] || m_chargedEcalMeasurementStatus==2)) {
-              // Refit the separate observations; never add neutral on top of the sum.
-              variant.resolvedEcalSum = false;
-              variant.chargedEcalEnergyMode = breakpoint::ChargedEnergyMode::ElectronOnly;
-              if (constraintEnabled[1]) variant.chargedEcalEnergy=std::make_pair(chargedEnergy,chargedError);
-              variant.neutralEcalEnergy = std::make_pair(
-                  neutralEnergy, neutralError);
-              variant.delayedNeutral = m_delayedNeutralExperiment;
-              available = true;
-            }
-          }
-          calo.status[i] = available ? 2 : 1;
-          calo.requestedMask[i] = requestedMask;
-          bool optimized = false;
+
+      auto setChargedObservation = [&](breakpoint::FitSettings& variant) {
+        variant.chargedEcalEnergy = std::make_pair(chargedEnergy, chargedError);
+        if (resolvedSum) {
+          variant.resolvedEcalSum = true;
+          variant.neutralEcalEnergy = std::make_pair(neutralEnergy, neutralError);
+        }
+      };
+      auto runStage = [&](int stage, ConstraintFit fit, bool available,
+                          const breakpoint::FitResult* fallback, auto fitEndpoint) {
+        const int i = 2 * stage + fit;
+        auto& result = constrained[i];
+        const auto* endpoint = fallback;
+        calo.requestedMask[i] = requestedMask;
+        calo.status[i] = available ? 2 : 1;
+        if (available) {
           try {
-            if (available) {
-              if (method == 0) {
-                if (kind == 1 && m_beamSpotConstraint) {
-                  if (!ordinary110) throw std::runtime_error(calo.null110.error.empty() ?
-                      "No BP110 no-kick result" : calo.null110.error.front());
-                  constrained[i] = std::move(ordinary110);
-                } else {
-                  bool sum=false;
-                  if (kind==1) {
-                    sum=breakpoint::combineResolvedEcalMeasurements(variant,true);
-                    variant.resolvedEcalSum=false;
-                    variant.chargedEcalEnergyMode=breakpoint::ChargedEnergyMode::ElectronOnly;
-                  }
-                  constrained[i]=fitter.fit(variant);
-                  constrained[i]->resolvedEcalSum=sum;
-                }
-              } else if (!material) {
-                if (m_intervalSelectionStatus < 0) throw std::runtime_error(m_intervalSelectionError);
-                if (!constrained[2*kind]) throw std::runtime_error("No ordinary fit for this setup");
-                constrained[i] = constrained[2*kind];
-              } else {
-                auto optimizedFit = optimize(variant);
-                calo.optimization[kind].assign(optimizedFit.diagnostics);
-                if (!optimizedFit.fitted) throw std::runtime_error(optimizedFit.diagnostics.error);
-                constrained[i] = std::move(optimizedFit.fitted);
-                optimized = true;
-                recordSearchedSites(*constrained[i]);
-              }
-              previous = &*constrained[i];
-              if (method==0) {
-                ordinarySettings=variant;
-                previousOrdinary=previous;
-              }
-            }
+            fitEndpoint(result);
+            endpoint = &*result;
           } catch (const std::exception& error) {
             calo.status[i] = -1;
             calo.error[i] = error.what();
             warning() << constraintPrefixes[i] << error.what() << "; retain previous constraint stage" << endmsg;
           }
-          // Missing/failed new measurements preserve earlier accepted constraints.
-          if (!previous) {
-            publishKFFallback(*constraintOutputs[i], track, m_bz, calo.tracks[i], calo.calo[i]);
-          } else {
-            const auto& endpoint = *previous;
-            calo.mask[i] = (endpoint.beamSpot ? 1 : 0)
-                | (endpoint.chargedEcalStep ? 2 : 0) | (endpoint.neutralEcal ? 4 : 0);
-            const int index=publishTrack(*constraintOutputs[i],endpoint,hits,m_bz,adapter,calo.calo[i]);
-            calo.tracks[i].assign(endpoint, m_bz,
-                constrained[i] && (method == 0 || optimized) ? 2 : 1, index);
-            if (method == 0) calo.likelihood[kind].assign(endpoint);
-            if (kind == 0 && endpoint.beamSpot) {
-              m_beamMeasurements[method] = *endpoint.beamSpot;
-              m_beamApplied[method] = true;
-            }
-          }
         }
+        if (!endpoint) {
+          publishKFFallback(*constraintOutputs[i], track, m_bz, calo.tracks[i], calo.calo[i]);
+          return endpoint;
+        }
+        calo.mask[i] = (endpoint->beamSpot ? 1 : 0)
+            | (endpoint->chargedEcalStep ? 2 : 0) | (endpoint->neutralEcal ? 4 : 0);
+        const int index = publishTrack(*constraintOutputs[i], *endpoint, hits, m_bz, adapter, calo.calo[i]);
+        calo.tracks[i].assign(*endpoint, m_bz, result && (fit == OrdinaryFit || material) ? 2 : 1, index);
+        if (fit == OrdinaryFit) calo.likelihood[stage].assign(*endpoint);
+        if (stage == BeamStage && endpoint->beamSpot) {
+          m_beamMeasurements[fit] = *endpoint->beamSpot;
+          m_beamApplied[fit] = true;
+        }
+        return endpoint;
+      };
+
+      for (int stage = BeamStage; stage <= NeutralStage; ++stage) {
+        if (!constraintEnabled[stage]) continue;
+        requestedMask |= 1 << stage;
+        // A failed material solve falls back to the ordinary endpoint preceding its stage.
+        if (stage == finalMaterialStage) materialFallback = previousOrdinary;
+        const bool available = stage == BeamStage || (stage == ChargedStage && m_chargedEcalMeasurementStatus == 2);
+        previousOrdinary = runStage(stage, OrdinaryFit, available, previousOrdinary, [&](OptionalFit& result) {
+          if (stage == ChargedStage && m_beamSpotConstraint) {
+            if (!ordinary110) throw std::runtime_error(calo.null110.error.empty() ?
+                "No BP110 no-kick result" : calo.null110.error.front());
+            result = std::move(ordinary110);
+            return;
+          }
+          auto variant = noKick;
+          bool sum = false;
+          if (stage == BeamStage) {
+            variant.beamSpot = m_recordBeamSpotSettings;
+          } else {
+            setChargedObservation(variant);
+            sum = breakpoint::combineResolvedEcalMeasurements(variant, true);
+            variant.resolvedEcalSum = false;
+            variant.chargedEcalEnergyMode = breakpoint::ChargedEnergyMode::ElectronOnly;
+          }
+          result = fitter.fit(variant);
+          result->resolvedEcalSum = sum;
+        });
+      }
+
+      if (m_freeLossFit && finalMaterialStage >= BeamStage) {
+        const int stage = finalMaterialStage;
+        const bool chargedAvailable = m_chargedEcalMeasurementStatus == 2;
+        const bool available = stage == BeamStage || (stage == ChargedStage && chargedAvailable)
+            || (stage == NeutralStage && material && m_collectedNeutralStatus == 2
+                && (!m_chargedEcalMeasurement || chargedAvailable));
+        runStage(stage, MaterialFit, available, materialFallback, [&](OptionalFit& result) {
+          if (!material) {
+            if (m_intervalSelectionStatus < 0) throw std::runtime_error(m_intervalSelectionError);
+            if (!constrained[2 * stage]) throw std::runtime_error("No ordinary fit for this setup");
+            result = constrained[2 * stage];
+            return;
+          }
+          auto variant = settings;
+          if (m_beamSpotConstraint) variant.beamSpot = m_recordBeamSpotSettings;
+          if (stage == ChargedStage) {
+            setChargedObservation(variant);
+          } else if (stage == NeutralStage) {
+            // The neutral stage uses separate observations, including after a summed ordinary fit.
+            variant.resolvedEcalSum = false;
+            variant.chargedEcalEnergyMode = breakpoint::ChargedEnergyMode::ElectronOnly;
+            if (m_chargedEcalMeasurement) variant.chargedEcalEnergy = std::make_pair(chargedEnergy, chargedError);
+            variant.neutralEcalEnergy = std::make_pair(neutralEnergy, neutralError);
+            variant.delayedNeutral = m_delayedNeutralExperiment;
+          }
+          auto optimized = optimize(variant);
+          calo.optimization[stage].assign(optimized.diagnostics);
+          if (!optimized.fitted) throw std::runtime_error(optimized.diagnostics.error);
+          result = std::move(optimized.fitted);
+          recordSearchedSites(*result);
+        });
       }
       if (m_beamFsrLoss && m_freeLossFit) {
         if (freeResult) {
