@@ -27,6 +27,21 @@
 #include <utility>
 
 namespace {
+std::string formatMatrix(const TMatrixD& matrix) {
+  std::ostringstream output;
+  output << std::setprecision(17) << '[';
+  for (int row = 0; row < matrix.GetNrows(); ++row)
+    for (int col = 0; col < matrix.GetNcols(); ++col)
+      output << matrix(row, col) << ' ';
+  output << ']';
+  return output.str();
+}
+
+template<class State>
+std::string formatState(const State& state, const char* covarianceLabel = "covariance") {
+  return " mean=" + formatMatrix(state.mean) + " " + covarianceLabel + "=" + formatMatrix(state.covariance);
+}
+
 enum CaloFamily {
   InputKF, OrdinaryRTS, FreeRTS, TruthRTS
 };
@@ -879,12 +894,7 @@ StatusCode RecBreakpoint::execute() {
                   <<" resolvedSum="<<calo.fsrOnlyResolvedSum<<" boundary="<<calo.fsrOnly110.active
                   <<" closure="<<calo.fsrOnly110.closure<<" nll2="<<calo.fsrOnly110.nll2<<endmsg;
             for (std::size_t node=0;node<fit.smoothed.size();++node) {
-              const auto& state=fit.smoothed[node];std::ostringstream dump;
-              dump<<std::setprecision(17)<<"FsrOnly110State hit="<<node<<" mean=[";
-              for (int j=0;j<5;++j) dump<<state.mean(j,0)<<' ';
-              dump<<"] covariance=[";
-              for (int i=0;i<5;++i) for (int j=0;j<5;++j) dump<<state.covariance(i,j)<<' ';
-              dump<<']';info()<<dump.str()<<endmsg;
+              info() << "FsrOnly110State hit=" << node << formatState(fit.smoothed[node]) << endmsg;
             }
           }
         } catch (const std::exception& failure) {
@@ -1021,19 +1031,10 @@ StatusCode RecBreakpoint::execute() {
           if (m_verbose) {
             // Complete state/covariance dumps make selected-interval mechanics
             // auditable without reducing them to only a curvature error bar.
-            std::vector<std::pair<const char*, const breakpoint::TrackState*>> states{
-                {"predicted", &fit.predicted[i]}, {"filtered", &fit.filtered[i]}};
-            if (!fit.smoothed.empty()) states.push_back({"smoothed", &fit.smoothed[i]});
-            for (const auto& named : states) {
-              std::ostringstream dump;
-              dump << std::setprecision(17) << named.first << " hit=" << i << " mean=[";
-              for (int row = 0; row < 5; ++row) dump << named.second->mean(row, 0) << ' ';
-              dump << "] covariance(row-major)=[";
-              for (int row = 0; row < 5; ++row)
-                for (int col = 0; col < 5; ++col) dump << named.second->covariance(row, col) << ' ';
-              dump << ']';
-              info() << dump.str() << endmsg;
-            }
+            info() << "predicted hit=" << i << formatState(fit.predicted[i], "covariance(row-major)") << endmsg;
+            info() << "filtered hit=" << i << formatState(fit.filtered[i], "covariance(row-major)") << endmsg;
+            if (!fit.smoothed.empty())
+              info() << "smoothed hit=" << i << formatState(fit.smoothed[i], "covariance(row-major)") << endmsg;
           }
         }
         m_ordinaryIndex = publishTrack(*output, fit, hits, m_bz,
@@ -1246,11 +1247,7 @@ StatusCode RecBreakpoint::execute() {
                       <<" neutral="<<previousFsr->neutralPart<<" boundary="<<previousFsr->activeMask
                       <<" materialClosure="<<previousFsr->materialClosure<<" closure="<<previousFsr->nonlinearClosure<<" nll2="<<previousFsr->likelihood.nll2<<endmsg;
                 for(std::size_t node=0;node<experiment.smoothed.size();++node) {
-                  const auto& state=experiment.smoothed[node];std::ostringstream dump;
-                  dump<<std::setprecision(17)<<"BeamSpotFSRState hit="<<node<<" mean=[";
-                  for(int j=0;j<5;++j)dump<<state.mean(j,0)<<' ';
-                  dump<<"] covariance=[";for(int i=0;i<5;++i)for(int j=0;j<5;++j)dump<<state.covariance(i,j)<<' ';
-                  dump<<']';info()<<dump.str()<<endmsg;
+                  info() << "BeamSpotFSRState hit=" << node << formatState(experiment.smoothed[node]) << endmsg;
                 }
               }
               if (stage==2) calo.materialFsrOptimized=true;
@@ -1261,97 +1258,69 @@ StatusCode RecBreakpoint::execute() {
           }
         }
       }
-      std::vector<std::pair<std::string, const breakpoint::FitResult*>> diagnosticFits{
-          {"ordinary", ordinary ? &*ordinary : nullptr}, {"free_loss", freeResult}};
-      for (std::size_t i=0; i<constrained.size(); ++i)
-        if (constrained[i]) diagnosticFits.emplace_back(constraintPrefixes[i], &*constrained[i]);
-      for (const auto& named : diagnosticFits) {
-        if (!named.second) continue;
-        const auto& neutral = *named.second;
-        if (m_verbose && neutral.beamSpot) {
-          const auto& beam = *neutral.beamSpot;
-          info() << std::setprecision(17) << "BeamSpotKF event=" << m_event << " track=" << m_trackIndex
-                 << " family=" << named.first << " predicted=" << beam.predictedDrho
-                 << " filtered=" << beam.filteredDrho << " smoothed=" << beam.smoothedDrho
-                 << " affine=" << beam.smoothedAffineDrho << " variance=" << beam.beamVariance
-                 << " innovationVariance=" << beam.innovationVariance << " chi2=" << beam.chi2
-                 << " boundaryProcessChi2=" << beam.processChi2
-                 << " boundaryCovarianceClosure=" << beam.covarianceClosure << endmsg;
-          for (const auto* state : {&beam.predicted, &beam.filtered, &beam.smoothed}) {
-            std::ostringstream dump;
-            dump << std::setprecision(17) << "BeamSpotKF mean=[";
-            for (int i=0;i<5;++i) dump << state->mean(i,0) << ' ';
-            dump << "] covariance=[";
-            for (int i=0;i<5;++i) for (int j=0;j<5;++j) dump << state->covariance(i,j) << ' ';
-            info() << dump.str() << ']' << endmsg;
+      if (m_verbose) {
+        std::vector<std::pair<std::string, const breakpoint::FitResult*>> diagnosticFits{
+            {"ordinary", ordinary ? &*ordinary : nullptr}, {"free_loss", freeResult}};
+        for (std::size_t i=0; i<constrained.size(); ++i)
+          if (constrained[i]) diagnosticFits.emplace_back(constraintPrefixes[i], &*constrained[i]);
+        for (const auto& named : diagnosticFits) {
+          if (!named.second) continue;
+          const auto& neutral = *named.second;
+          if (neutral.beamSpot) {
+            const auto& beam = *neutral.beamSpot;
+            info() << std::setprecision(17) << "BeamSpotKF event=" << m_event << " track=" << m_trackIndex
+                   << " family=" << named.first << " predicted=" << beam.predictedDrho
+                   << " filtered=" << beam.filteredDrho << " smoothed=" << beam.smoothedDrho
+                   << " affine=" << beam.smoothedAffineDrho << " variance=" << beam.beamVariance
+                   << " innovationVariance=" << beam.innovationVariance << " chi2=" << beam.chi2
+                   << " boundaryProcessChi2=" << beam.processChi2
+                   << " boundaryCovarianceClosure=" << beam.covarianceClosure << endmsg;
+            for (const auto* state : {&beam.predicted, &beam.filtered, &beam.smoothed}) {
+              info() << "BeamSpotKF" << formatState(*state) << endmsg;
+            }
+            for (const auto& item : std::vector<std::pair<const char*, const TMatrixD*>>{
+                {"source_mean", &beam.filtered.mean}, {"source_covariance", &beam.filtered.covariance},
+                {"predicted_mean", &beam.firstHitPredicted.mean},
+                {"predicted_covariance", &beam.firstHitPredicted.covariance},
+                {"filtered_mean", &neutral.filtered.front().mean},
+                {"filtered_covariance", &neutral.filtered.front().covariance},
+                {"transport", &beam.transport}, {"noise", &beam.noise}}) {
+              info() << "BeamBoundaryKF " << item.first << "=" << formatMatrix(*item.second) << endmsg;
+            }
           }
-          for (const auto& item : std::vector<std::pair<const char*, const TMatrixD*>>{
-              {"source_mean", &beam.filtered.mean}, {"source_covariance", &beam.filtered.covariance},
-              {"predicted_mean", &beam.firstHitPredicted.mean},
-              {"predicted_covariance", &beam.firstHitPredicted.covariance},
-              {"filtered_mean", &neutral.filtered.front().mean},
-              {"filtered_covariance", &neutral.filtered.front().covariance},
-              {"transport", &beam.transport}, {"noise", &beam.noise}}) {
-            std::ostringstream dump;
-            dump << std::setprecision(17) << "BeamBoundaryKF " << item.first << "=[";
-            for (int i=0;i<item.second->GetNrows();++i)
-              for (int j=0;j<item.second->GetNcols();++j) dump << (*item.second)(i,j) << ' ';
-            info() << dump.str() << ']' << endmsg;
+          if (neutral.chargedEcalStep) {
+            const auto& step = *neutral.chargedEcalStep;
+            info() << std::setprecision(17) << "ChargedEnergyKF event=" << m_event
+                   << " track=" << m_trackIndex << " family=" << named.first << " pivot=[" << step.predicted.pivot.x << ' '
+                   << step.predicted.pivot.y << ' ' << step.predicted.pivot.z << ']' << endmsg;
+            for (const auto& item : std::vector<std::pair<const char*, const TMatrixD*>>{
+                {"source_mean", &neutral.filtered.back().mean},
+                {"source_covariance", &neutral.filtered.back().covariance},
+                {"predicted_mean", &step.predicted.mean}, {"predicted_covariance", &step.predicted.covariance},
+                {"filtered_mean", &step.filtered.mean}, {"filtered_covariance", &step.filtered.covariance},
+                {"transport", &step.transport}, {"noise", &step.noise}}) {
+              info() << "ChargedEnergyKF " << item.first << "=" << formatMatrix(*item.second) << endmsg;
+            }
           }
-        }
-        if (m_verbose && neutral.chargedEcalStep) {
-          const auto& step = *neutral.chargedEcalStep;
-          info() << std::setprecision(17) << "ChargedEnergyKF event=" << m_event
-                 << " track=" << m_trackIndex << " family=" << named.first << " pivot=[" << step.predicted.pivot.x << ' '
-                 << step.predicted.pivot.y << ' ' << step.predicted.pivot.z << ']' << endmsg;
-          for (const auto& item : std::vector<std::pair<const char*, const TMatrixD*>>{
-              {"source_mean", &neutral.filtered.back().mean},
-              {"source_covariance", &neutral.filtered.back().covariance},
-              {"predicted_mean", &step.predicted.mean}, {"predicted_covariance", &step.predicted.covariance},
-              {"filtered_mean", &step.filtered.mean}, {"filtered_covariance", &step.filtered.covariance},
-              {"transport", &step.transport}, {"noise", &step.noise}}) {
-            std::ostringstream dump;
-            dump << std::setprecision(17) << "ChargedEnergyKF " << item.first << "=[";
-            for (int i=0;i<item.second->GetNrows();++i)
-              for (int j=0;j<item.second->GetNcols();++j) dump << (*item.second)(i,j) << ' ';
-            info() << dump.str() << ']' << endmsg;
-          }
-        }
-        if (m_verbose && neutral.neutralEcal) {
-          const auto& observation = *neutral.neutralEcal;
-          info() << std::setprecision(17) << "NeutralEnergyKF event=" << m_event
-                 << " track=" << m_trackIndex << " family=" << named.first << " measured=" << observation.energy
-                 << " sigma=" << observation.sigma << " predicted=" << observation.predictedEnergy
-                 << " filtered=" << observation.filteredEnergy << " smoothed=" << observation.smoothedEnergy
-                 << " chi2=" << observation.chi2 << " IPpt="
-                 << std::abs(m_bz * 2.99792458e-4 / neutral.ip.omega) << endmsg;
-          for (const auto* state : {&observation.predicted, &observation.filtered, &observation.smoothed}) {
-            std::ostringstream dump;
-            dump << std::setprecision(17) << "NeutralEnergyKF mean=[";
-            for (int i=0;i<6;++i) dump << state->mean(i,0) << ' ';
-            dump << "] covariance=[";
-            for (int i=0;i<6;++i) for (int j=0;j<6;++j) dump << state->covariance(i,j) << ' ';
-            info() << dump.str() << ']' << endmsg;
+          if (neutral.neutralEcal) {
+            const auto& observation = *neutral.neutralEcal;
+            info() << std::setprecision(17) << "NeutralEnergyKF event=" << m_event
+                   << " track=" << m_trackIndex << " family=" << named.first << " measured=" << observation.energy
+                   << " sigma=" << observation.sigma << " predicted=" << observation.predictedEnergy
+                   << " filtered=" << observation.filteredEnergy << " smoothed=" << observation.smoothedEnergy
+                   << " chi2=" << observation.chi2 << " IPpt="
+                   << std::abs(m_bz * 2.99792458e-4 / neutral.ip.omega) << endmsg;
+            for (const auto* state : {&observation.predicted, &observation.filtered, &observation.smoothed}) {
+              info() << "NeutralEnergyKF" << formatState(*state) << endmsg;
+            }
           }
         }
       }
       if (m_verbose && freeResult) {
         for (std::size_t i = 0; i < hits.size(); ++i) {
-          std::vector<std::pair<const char*, const breakpoint::TrackState*>> states{
-              {"free_predicted", &freeResult->predicted[i]},
-              {"free_filtered", &freeResult->filtered[i]},
-              {"free_smoothed", &freeResult->smoothed[i]}};
-          for (const auto& named : states) {
-            std::ostringstream dump;
-            dump << std::setprecision(17) << named.first << " hit=" << i << " mean=[";
-            for (int row = 0; row < 5; ++row) dump << named.second->mean(row, 0) << ' ';
-            dump << "] covariance(row-major)=[";
-            for (int row = 0; row < 5; ++row)
-              for (int column = 0; column < 5; ++column)
-                dump << named.second->covariance(row, column) << ' ';
-            dump << ']';
-            info() << dump.str() << endmsg;
-          }
+          info() << "free_predicted hit=" << i << formatState(freeResult->predicted[i], "covariance(row-major)") << endmsg;
+          info() << "free_filtered hit=" << i << formatState(freeResult->filtered[i], "covariance(row-major)") << endmsg;
+          info() << "free_smoothed hit=" << i << formatState(freeResult->smoothed[i], "covariance(row-major)") << endmsg;
         }
       }
 
@@ -1451,18 +1420,7 @@ StatusCode RecBreakpoint::execute() {
           m_truthResultCode = material ? 2 : 1;
           if (m_verbose) {
             for (std::size_t i = 0; i < hits.size(); ++i) {
-              std::vector<std::pair<const char*, const breakpoint::TrackState*>> states{
-                  {"truth_rts", &truthRTS.smoothed[i]}};
-              for (const auto& named : states) {
-                std::ostringstream dump;
-                dump << std::setprecision(17) << named.first << " hit=" << i << " mean=[";
-                for (int row = 0; row < 5; ++row) dump << named.second->mean(row, 0) << ' ';
-                dump << "] covariance(row-major)=[";
-                for (int row = 0; row < 5; ++row)
-                  for (int col = 0; col < 5; ++col) dump << named.second->covariance(row, col) << ' ';
-                dump << ']';
-                info() << dump.str() << endmsg;
-              }
+              info() << "truth_rts hit=" << i << formatState(truthRTS.smoothed[i], "covariance(row-major)") << endmsg;
             }
           }
         } catch (const std::exception& exception) {
