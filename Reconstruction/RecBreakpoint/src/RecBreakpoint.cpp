@@ -70,7 +70,7 @@ std::optional<edm4hep::TrackState> recordCalorimeterState(const breakpoint::FitR
 }
 // Every endpoint family uses identical EDM representation and hit references.
 int publishTrack(edm4hep::TrackCollection& output, const breakpoint::FitResult& fit,
-                 const std::vector<edm4hep::TrackerHit>& hits, double bz, double chi2,
+                 const std::vector<edm4hep::TrackerHit>& hits, double bz,
                  const breakpoint::KalmanAdapter& adapter,
                  breakpoint::CaloStateTuple& caloTuple) {
   const int index = output.size();
@@ -79,11 +79,19 @@ int publishTrack(edm4hep::TrackCollection& output, const breakpoint::FitResult& 
   track.addToTrackStates(breakpoint::toEDM(fit.smoothed.front(), bz, 2));
   track.addToTrackStates(breakpoint::toEDM(fit.smoothed.back(), bz, 3));
   if (auto calo=recordCalorimeterState(fit,hits,bz,adapter,caloTuple)) track.addToTrackStates(*calo);
-  track.setChi2(chi2);
+  track.setChi2(fit.smoothedTotalChi2);
   const int dimensions = fit.beamFsr ? fit.beamFsr->likelihood.measurementDimensions : fit.measurementDimensions;
   track.setNdf(dimensions - 5); // conditional helix fit
   for (auto hit : hits) track.addToTrackerHits(hit);
   return index;
+}
+
+void publishKFFallback(edm4hep::TrackCollection& output, const edm4hep::Track& track,
+                       double bz, breakpoint::RtsTrackTuple& trackTuple,
+                       breakpoint::CaloStateTuple& caloTuple) {
+  trackTuple.assignKF(track, bz, output.size());
+  output.push_back(track.clone());
+  caloTuple.assignFromTrack(track, bz, 2);
 }
 }
 
@@ -855,8 +863,7 @@ StatusCode RecBreakpoint::execute() {
           assignFsrMaterial(calo.fsrOnly110, fit);
           calo.fsrOnlyDimensions=fit.beamFsr->likelihood.measurementDimensions;
           breakpoint::CaloStateTuple caloState;
-          calo.fsrOnly110.rtsIndex=publishTrack(*fsrOnlyOutput,fit,hits,m_bz,
-                                                fit.smoothedTotalChi2,adapter,caloState);
+          calo.fsrOnly110.rtsIndex=publishTrack(*fsrOnlyOutput,fit,hits,m_bz,adapter,caloState);
           if (m_verbose) {
             info()<<std::setprecision(17)<<"FsrOnly110 mode=primary event="<<m_event<<" track="<<m_trackIndex
                   <<" energy="<<calo.fsrOnly110.energy<<" variance="<<calo.fsrOnly110.variance
@@ -1021,7 +1028,7 @@ StatusCode RecBreakpoint::execute() {
             }
           }
         }
-        m_ordinaryIndex = publishTrack(*output, fit, hits, m_bz, fit.smoothedTotalChi2,
+        m_ordinaryIndex = publishTrack(*output, fit, hits, m_bz,
                                        adapter, m_caloStates[OrdinaryRTS]);
         m_fitStatus = 1;
 
@@ -1036,10 +1043,7 @@ StatusCode RecBreakpoint::execute() {
       if (freeKFFallback) {
         m_freeLikelihood.invalidate("Free-loss output is input KF fallback; no breakpoint likelihood");
         try {
-          const int rtsIndex = freeRTSOutput->size();
-          m_freeLossTracks.assignKF(track, m_bz, rtsIndex);
-          freeRTSOutput->push_back(track.clone());
-          m_caloStates[FreeRTS].assignFromTrack(track, m_bz, 2);
+          publishKFFallback(*freeRTSOutput, track, m_bz, m_freeLossTracks, m_caloStates[FreeRTS]);
           if (m_verbose) info() << "FreeLoss KF fallback event=" << m_event
               << " track=" << m_trackIndex << " inputPt=" << m_kfPt << endmsg;
         } catch (const std::exception& error) {
@@ -1059,8 +1063,7 @@ StatusCode RecBreakpoint::execute() {
         } else {
           m_freeLikelihood = m_ordinaryLikelihood; // No selected material site.
         }
-        const int freeRTSIndex = publishTrack(*freeRTSOutput, *freeResult, hits, m_bz,
-                                              freeResult->smoothedTotalChi2, adapter,
+        const int freeRTSIndex = publishTrack(*freeRTSOutput, *freeResult, hits, m_bz, adapter,
                                               m_caloStates[FreeRTS]);
         m_freeLossTracks.assign(*freeResult, m_bz, materialFit ? 2 : 1, freeRTSIndex);
         m_freeLossPhotonCalo.assign(*freeResult,adapter);
@@ -1160,16 +1163,12 @@ StatusCode RecBreakpoint::execute() {
           }
           // Missing/failed new measurements preserve earlier accepted constraints.
           if (!previous) {
-            const int index = constraintOutputs[i]->size();
-            calo.tracks[i].assignKF(track, m_bz, index);
-            constraintOutputs[i]->push_back(track.clone());
-            calo.calo[i].assignFromTrack(track, m_bz, 2);
+            publishKFFallback(*constraintOutputs[i], track, m_bz, calo.tracks[i], calo.calo[i]);
           } else {
             const auto& endpoint = *previous;
             calo.mask[i] = (endpoint.beamSpot ? 1 : 0)
                 | (endpoint.chargedEcalStep ? 2 : 0) | (endpoint.neutralEcal ? 4 : 0);
-            const int index=publishTrack(*constraintOutputs[i],endpoint,hits,m_bz,
-                endpoint.smoothedTotalChi2,adapter,calo.calo[i]);
+            const int index=publishTrack(*constraintOutputs[i],endpoint,hits,m_bz,adapter,calo.calo[i]);
             calo.tracks[i].assign(endpoint, m_bz,
                 constrained[i] && (method == 0 || optimized) ? 2 : 1, index);
             if (method == 0) calo.likelihood[kind].assign(endpoint);
@@ -1231,8 +1230,7 @@ StatusCode RecBreakpoint::execute() {
               assignFsrMaterial(calo.fsr.families[stage], experiment);
               breakpoint::CaloStateTuple caloState;
               auto* fsrOutput = stage==2 ? chargedEcalFsrOutput : neutralEcalFsrOutput;
-              calo.fsr.families[stage].rtsIndex=publishTrack(*fsrOutput,experiment,hits,m_bz,
-                  experiment.smoothedTotalChi2,adapter,caloState);
+              calo.fsr.families[stage].rtsIndex=publishTrack(*fsrOutput,experiment,hits,m_bz,adapter,caloState);
               if(m_verbose) {
                 info()<<std::setprecision(17)<<"BeamSpotFSR mode=primary event="<<m_event<<" track="<<m_trackIndex
                       <<" setup="<<(stage==2 ? 110 : 111)<<" energy="<<previousFsr->energy
@@ -1441,8 +1439,7 @@ StatusCode RecBreakpoint::execute() {
           };
           m_truthKickSMm = truthRTS.kickSMm;
           saveIP(truthRTS.ip, m_truthRTSParameters, m_truthRTSCovariance);
-          truthRTSIndex = publishTrack(*truthRTSOutput, truthRTS, hits, m_bz,
-                                       m_truthSmoothedChi2, adapter, m_caloStates[TruthRTS]);
+          truthRTSIndex = publishTrack(*truthRTSOutput, truthRTS, hits, m_bz, adapter, m_caloStates[TruthRTS]);
           m_truthResultCode = material ? 2 : 1;
           if (m_verbose) {
             for (std::size_t i = 0; i < hits.size(); ++i) {
