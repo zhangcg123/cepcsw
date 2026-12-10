@@ -166,7 +166,7 @@ private:
   breakpoint::RtsTrackTuple m_freeLossTracks;
   // KF input and the ordinary, free-loss and truth RTS endpoints.
   std::array<breakpoint::CaloStateTuple, 4> m_caloStates;
-  std::array<breakpoint::PhotonCaloTuple, 2> m_photonCalo;
+  breakpoint::PhotonCaloTuple m_freeLossPhotonCalo;
   // Collected independently for each input track, even when the ECAL fit is off.
   breakpoint::NeutralLossCandidate m_collectedNeutral;
   int m_collectedNeutralStatus = 0, m_collectedNeutralCount = 0;
@@ -186,7 +186,7 @@ private:
   std::vector<int> m_chargedEcalClusterIndices;
   std::string m_seedSelectionName;
   std::string m_lossStateModeName, m_kickSolverName;
-  double m_kickSMm = 0, m_truthKickSMm = 0;
+  double m_truthKickSMm = 0;
   std::string m_intervalSelectionName, m_truthKickModeName, m_intervalSelectionError;
   int m_recordContinuousKickCount = 1;
   int m_intervalSelectionStatus = 0, m_intervalTruthTrack = -1;

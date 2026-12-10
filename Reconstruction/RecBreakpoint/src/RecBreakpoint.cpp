@@ -288,8 +288,7 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("production_electron_track_selected", &m_electronTrackSelected);
   for (std::size_t i = 0; i < m_caloStates.size(); ++i)
     m_caloStates[i].book(*m_tree, caloPrefixes[i]);
-  m_photonCalo[0].book(*m_tree,"rts_photon_calo_");
-  m_photonCalo[1].book(*m_tree,"free_loss_rts_photon_calo_");
+  m_freeLossPhotonCalo.book(*m_tree,"free_loss_rts_photon_calo_");
   m_freeLossTuple.book(*m_tree);
   m_calo.book(*m_tree,m_beamFsrLoss);
   m_ordinaryLikelihood.book(*m_tree, "ordinary_likelihood_");
@@ -390,7 +389,6 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("smoothed_seed_chi2", &m_smoothedSeedChi2);
   m_tree->Branch("kick_solver", &m_kickSolverName);
   m_tree->Branch("continuous_kick_count", &m_recordContinuousKickCount);
-  m_tree->Branch("rts_kick_s_mm", &m_kickSMm);
   m_tree->Branch("truth_override_rts_kick_s_mm", &m_truthKickSMm);
   m_tree->Branch("loss_state_mode", &m_lossStateModeName);
   m_tree->Branch("interval_selection_mode", &m_intervalSelectionName);
@@ -690,7 +688,7 @@ StatusCode RecBreakpoint::execute() {
     m_beamApplied.fill(false);
     for (auto& measurement : m_beamMeasurements) measurement = breakpoint::BeamSpotMeasurement{};
     for (auto& calo : m_caloStates) calo.reset();
-    for (auto& photon : m_photonCalo) photon.reset();
+    m_freeLossPhotonCalo.reset();
     m_caloStates[InputKF].assignFromTrack(track, m_bz, 2);
     m_rtsIPParameters.clear(); m_rtsIPCovariance.clear();
     m_truthLossTreatment = m_enableTruthOverride ? "FixedPhysicalLoss" : "";
@@ -702,7 +700,7 @@ StatusCode RecBreakpoint::execute() {
     m_truthSmoothedMeasurement.clear(); m_truthSmoothedProcess.clear(); m_truthSmoothedNative.clear();
     m_truthSmoothedSeed = nan;
     m_truthRTSParameters.clear(); m_truthRTSCovariance.clear();
-    m_kickSMm = m_truthKickSMm = nan;
+    m_truthKickSMm = nan;
     m_truthRTSLoss.clear(); m_truthRTSLossVariance.clear();
     m_fitStatus = -1;
     m_ordinaryIndex = -1;
@@ -1026,7 +1024,6 @@ StatusCode RecBreakpoint::execute() {
         m_ordinaryIndex = publishTrack(*output, fit, hits, m_bz, fit.smoothedTotalChi2,
                                        adapter, m_caloStates[OrdinaryRTS]);
         m_fitStatus = 1;
-        m_photonCalo[0].assign(fit,adapter);
 
         m_rtsIPParameters = {fit.ip.D0, fit.ip.phi, fit.ip.omega, fit.ip.Z0, fit.ip.tanLambda};
         m_rtsIPCovariance.assign(fit.ip.covMatrix.begin(), fit.ip.covMatrix.end());
@@ -1066,7 +1063,7 @@ StatusCode RecBreakpoint::execute() {
                                               freeResult->smoothedTotalChi2, adapter,
                                               m_caloStates[FreeRTS]);
         m_freeLossTracks.assign(*freeResult, m_bz, materialFit ? 2 : 1, freeRTSIndex);
-        m_photonCalo[1].assign(*freeResult,adapter);
+        m_freeLossPhotonCalo.assign(*freeResult,adapter);
       }
       std::array<OptionalFit,6> constrained;
       const double chargedEnergy=m_chargedCaloEnergy;

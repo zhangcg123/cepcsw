@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace breakpoint {
 FsrProfile profileFsr(const TMatrixD& r,const TMatrixD& s) {
@@ -123,8 +124,10 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
   auto result=std::isfinite(sMm) ? fitConditional(hits,core,sMm,b) : fit(hits,core);
   auto diagnostic=std::make_shared<BeamSpotFsrResult>();
   auto baseScore=evaluateFitLikelihood(result);
-  auto means=result.fsrMeans,covs=result.fsrCovariances,gains=result.fsrGains;
-  auto nodes=result.fsrNodeHits;
+  auto means = std::move(result.fsrMeans);
+  auto covs = std::move(result.fsrCovariances);
+  auto gains = std::move(result.fsrGains);
+  auto nodes = std::move(result.fsrNodeHits);
   if (means.size()!=hits.size() || gains.size()+1!=means.size())
     throw std::runtime_error("Missing FSR smoother chain");
   auto& beam=*result.beamSpot;

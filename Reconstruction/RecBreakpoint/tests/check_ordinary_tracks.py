@@ -30,15 +30,22 @@ def check(flat, edm):
     tree = flat['breakpoint']
     h0 = 'bp110_no_ebrem_no_fsr_'
     ordinary = 'charged_ecal_ordinary_'
-    fields = ['event_index', 'input_track_index', 'rts_kick_s_mm', 'fitted_log_loss',
+    fields = ['event_index', 'input_track_index', 'status', 'kf_pt', 'rts_pt',
+              'rts_ip_parameters', 'rts_ip_covariance',
               h0 + 'score_valid', h0 + 'minus2_log_likelihood', h0 + 'electron_ip_parameters',
               h0 + 'electron_ip_covariance', ordinary + 'rts_ip_parameters', ordinary + 'rts_ip_covariance',
               ordinary + 'likelihood_nll2', ordinary + 'breakpoint_interval']
     rows = tree.arrays(fields, cut='production_electron_track_selected == 1').to_list()
-    valid = 0
+    indices = edm['events/BreakpointOutputIndex'].array().to_list()
+    valid = tracker_only = 0
     for row in rows:
         key = (row['event_index'], row['input_track_index'])
-        assert math.isnan(row['rts_kick_s_mm']) and row['fitted_log_loss'] == [], key
+        event, track = key
+        assert (indices[event][track] >= 0) == (row['status'] == 1), key
+        if row['status'] == 1:
+            tracker_only += 1
+            assert math.isfinite(row['rts_pt']) and row['rts_pt'] > 0, key
+            assert len(row['rts_ip_parameters']) == 5 and len(row['rts_ip_covariance']) == 21, key
         assert row[ordinary + 'breakpoint_interval'] == [], key
         if row[h0 + 'score_valid']:
             valid += 1
@@ -46,6 +53,8 @@ def check(flat, edm):
                 assert row[ordinary + 'rts_' + field] == row[h0 + 'electron_' + field], (key, field)
             assert row[ordinary + 'likelihood_nll2'] == row[h0 + 'minus2_log_likelihood'], key
     assert valid > 0, 'Use a sample containing a valid H0 result'
+    assert any(row['status'] == 1 and math.isfinite(row['kf_pt']) and row['kf_pt'] > 0 for row in rows), \
+        'Use a sample with both a tracker-only 000 refit and a Baseline KF momentum'
 
     collections = set(edm['events'].keys(recursive=False))
     for name in ('BreakpointTracksRTS', 'BreakpointTracksBeamSpotRTS', 'BreakpointTracksChargedEcalRTS'):
@@ -72,7 +81,8 @@ def check(flat, edm):
         assert row['beam_spot_free_loss_optimizer_calls'] == 0
         if not row['bp110_ebrem_only_optimizer_enabled']:
             assert not row['bp110_ebrem_only_score_valid'] and not row['bp110_ebrem_and_fsr_score_valid']
-    print(f'{len(rows)} selected tracks, {valid} identical ordinary/H0 endpoints and scores, '
+    print(f'{len(rows)} selected tracks, {tracker_only} successful 000 refits, '
+          f'{valid} identical ordinary/H0 endpoints and scores, '
           'zero upstream material fits')
 
 

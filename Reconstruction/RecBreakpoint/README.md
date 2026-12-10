@@ -1203,9 +1203,11 @@ direct regression/debugging. These additions never steer the fit.
 
 ### Passive collinear photon projection at ECAL
 
-`rts_photon_calo_*` and `free_loss_rts_photon_calo_*` are default-on derived
-diagnostics for the unconstrained ordinary and free-loss RTS results. They
-never enter the fit, objective, ECAL measurements or endpoint selection.
+`free_loss_rts_photon_calo_*` records the photon projection for the
+unconstrained material fit. The ordinary tracker-only 000 fit saves the
+electron endpoint in `rts_pt`, `rts_ip_parameters`, `rts_ip_covariance` and
+the EDM collection `BreakpointTracksRTS` for comparison with Baseline KF.
+Its empty `rts_photon_calo_*` and `rts_kick_s_mm` fields have been retired.
 No extra KF parameter, measurement or photon propagation noise is introduced.
 No backward, diffuse, truth or cumulative-constraint output family is changed.
 
