@@ -40,7 +40,7 @@ class CompactTruthCardsTest(unittest.TestCase):
                      and 'solver_mode !=' in ast.unparse(node.test)
                      and '_in_memory_chain' in ast.unparse(node.test))
         inputs = ['CompleteTracks', 'GsfG4MaterialSteps', 'GsfG4BremsPhotons', 'MCParticle']
-        for solver in ('Iterated7D', 'ThreeFamilies'):
+        for solver in ('DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
             for truth in (set(), {'GsfG4MaterialSteps'}):
                 with self.subTest(solver=solver, truth=truth):
                     reader = types.SimpleNamespace(collections=inputs.copy())

@@ -87,7 +87,7 @@ Regenerate prepared breakpoint cards that use `EcalConstraintInput`,
 New cards use `CaloConstraintInput` and `CaloEnergyMode`. Both charged
 and neutral clusters come from the selected PFO snapshot.
 
-For REC-only production use `SAMPLE_REGION=higgs STAGES=breakpoint BP_KICK_SOLVER=ThreeFamilies` with
+For REC-only production use `SAMPLE_REGION=higgs STAGES=breakpoint BP_KICK_SOLVER=ContinuousSimplex` with
 `subbreakpointjobs.sh`. `WALLTIME_FLAVOUR=mid` is frozen in each manifest and
 submitted with `hep_sub -wt mid`; `default` leaves scheduler selection unchanged.
 Truth-assisted locations, H0/HF, floating FSR, neutral-delay handling and the
@@ -101,7 +101,7 @@ cmake --build build.105.0.0.x86_64-el9-gcc11-opt --target RecBreakpoint -j4
 cmake -P build.105.0.0.x86_64-el9-gcc11-opt/Reconstruction/RecBreakpoint/cmake_install.cmake
 BP_INPUT=/absolute/path/to/tracker.root \
 BP_OUTPUT=/absolute/path/to/new_breakpoint_flat.root \
-BP_KICK_SOLVER=ThreeFamilies BP_EVENTS=18 BP_SELECTED=11,16,17 BP_VERBOSE=1 \
+BP_KICK_SOLVER=ContinuousSimplex BP_EVENTS=18 BP_SELECTED=11,16,17 BP_VERBOSE=1 \
 build.105.0.0.x86_64-el9-gcc11-opt/run \
   gaudirun.py Reconstruction/RecBreakpoint/options/run_breakpoint.py
 ```
@@ -524,18 +524,16 @@ rows. Earlier tuples keep this layout. The
 [archived per-site schema](../../agents_record/2026-11-04-location-scan-full-ip-state.md)
 describes those files.
 
-For all available Higgs REC events (current inventory249 files x200), without rerunning sim/rec:
+To refit the configured Higgs REC sample:
 
 ```bash
 ./subbreakpointhiggsscanjobs.sh
 ./subbreakpointhiggsscanjobs.sh submit-prepared
 ```
 
-The first command prepares frozen cards for the historical 249-file Higgs REC
-sample. The launcher keeps its original filename and output directory. Its normal
-mode runs the configured solver families and uses Truth for FixedSite. External
-REC files are retained. To run a discrete material-location search alone, set
-`BP_KICK_SOLVER=DiscreteScan` in the general batch helper.
+The first command prepares frozen cards using `ContinuousSimplex` by default.
+Set `BP_KICK_SOLVER=DiscreteScan` during preparation to run the discrete
+location search instead. The second command submits the prepared cards.
 
 Scanning is opt-in and expensive. Neighboring sites can be indistinguishable,
 end losses can be underconstrained, and one breakpoint can approximate several
@@ -1403,8 +1401,8 @@ PodioOutput lines remain in the dedicated card for optional serialization.
 
 Use the root scripts `subbreakpointjobs.sh` and `dump_breakpoint.sh`.
 This workflow is independent of GSF and does not run its fitter.
-For a grouped run set `BP_KICK_SOLVER=ThreeFamilies`. The dedicated Higgs launchers
-set this in their campaign recipes. Free loss, beam and charged ECAL are enabled. The separate BP111 neutral observation is
+Each run takes one solver. The dedicated Higgs launchers default to `ContinuousSimplex`.
+Free loss, beam and charged ECAL are enabled. The separate BP111 neutral observation is
 off. Enable `BP_NEUTRAL_ECAL_MEASUREMENT=1` to request it. Set
 `BP_KICK_SOLVER=DiscreteScan` to publish the best reconstructed discrete site. The batch helper freezes
 the effective steering along with the complete card at preparation.
@@ -1414,7 +1412,7 @@ Prepared cards containing the retired likelihood-audit property must be
 regenerated before use with the updated plugin; do not edit checksummed cards.
 For FixedSite, the default Truth selection chooses the location from embedded
 Geant4 provenance. Manual uses the supplied hit index for every selected track.
-An empty Manual list gives a fresh no-material refit.
+Manual requires exactly one nonnegative hit index.
 
 The current submission helper defaults to `STAGES=breakpoint`, reading existing
 REC files in `sim_large_barrel_20261026` and writing new flat tuples under
@@ -1422,7 +1420,7 @@ REC files in `sim_large_barrel_20261026` and writing new flat tuples under
 `BP_EXPERIMENTAL_DELAYED_NEUTRAL=1`, which is inert unless the separate-neutral
 stage is explicitly enabled. Default110 still collects neutrals passively for
 ElectronPhoton's resolved sum. Earlier flat tuples and REC inputs are retained.
-Run `BP_KICK_SOLVER=ThreeFamilies ./subbreakpointjobs.sh` to prepare and submit this campaign, or override
+Run `BP_KICK_SOLVER=ContinuousSimplex ./subbreakpointjobs.sh` to prepare and submit this campaign, or override
 `DRY_RUN=1` and a separate output path to prepare without submitting.
 For a new full simulation campaign explicitly set
 `STAGES=sim,trk,calodigi,rec,breakpoint` and a fresh output directory.
@@ -1444,7 +1442,7 @@ OUTPUT_TUPLEPATH. Existing outputs/cards are never overwritten.
 Prepare a new full-chain campaign without submitting:
 
 ```bash
-BP_KICK_SOLVER=ThreeFamilies DRY_RUN=1 STAGES=sim,trk,calodigi,rec,breakpoint \
+BP_KICK_SOLVER=ContinuousSimplex DRY_RUN=1 STAGES=sim,trk,calodigi,rec,breakpoint \
 OUTPUT_TUPLEPATH=breakpoint_barrel_full_20261018 \
 ./subbreakpointjobs.sh
 ```
@@ -1453,7 +1451,7 @@ For partial chains, explicitly set STAGES. For example, prepare from existing
 simulation files without submitting:
 
 ```bash
-BP_KICK_SOLVER=ThreeFamilies DRY_RUN=1 NEVT=200 SEED_FIRST=1 SEED_LAST=2 \
+BP_KICK_SOLVER=ContinuousSimplex DRY_RUN=1 NEVT=200 SEED_FIRST=1 SEED_LAST=2 \
 SAMPLE_REGION=barrel INPUT_TUPLEPATH=sim_large_barrel_20261001 \
 OUTPUT_TUPLEPATH=breakpoint_barrel STAGES=trk,calodigi,rec,breakpoint \
 ./subbreakpointjobs.sh
@@ -1544,7 +1542,7 @@ To regenerate the current barrel flat tuples with newly added passive photon
 fields, keep the existing REC files and use a **new** output directory:
 
 ```bash
-BP_KICK_SOLVER=ThreeFamilies STAGES=breakpoint INPUT_TUPLEPATH=sim_large_barrel_20261001 \
+BP_KICK_SOLVER=ContinuousSimplex STAGES=breakpoint INPUT_TUPLEPATH=sim_large_barrel_20261001 \
 OUTPUT_TUPLEPATH=breakpoint_barrel_photonlast_20261003 \
 SAMPLE_REGION=barrel NEVT=200 SEED_FIRST=1 SEED_LAST=100 \
 ./subbreakpointjobs.sh

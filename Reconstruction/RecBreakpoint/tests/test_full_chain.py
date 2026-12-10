@@ -35,7 +35,7 @@ class FullChainTest(unittest.TestCase):
         env = dict(CEPCSW_BREAKPOINT_DIR=str(self.repo), INPUT_TUPLEPATH='input',
                    OUTPUT_TUPLEPATH='output', STAGES=stages, NEVT='2', SEED_FIRST='1',
                    SEED_LAST='1', MEMORY_MB='5000', DRY_RUN='1', SAMPLE_REGION='barrel',
-                   BP_KICK_SOLVER='ThreeFamilies', PARTICLES='e-', THETAS='85', TRANSVERSE_MOMENTA='2.0')
+                   BP_KICK_SOLVER='ContinuousSimplex', PARTICLES='e-', THETAS='85', TRANSVERSE_MOMENTA='2.0')
         with patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(io.StringIO()):
             batch.prepare()
         manifest = self.repo/'output/runcards/barrel-1/job.json'

@@ -82,12 +82,10 @@ void PreEcalTuple::assign(const edm4hep::TrackCollection& tracks,
   }
 }
 
-void TrackRecoTuple::book(TTree& tree, bool truthSummaryOnly) {
-  m_truthSummaryOnly = truthSummaryOnly;
+void TrackRecoTuple::book(TTree& tree) {
   tree.Branch("truth_pt", &m_truthPt);
   tree.Branch("truth_match_status", &m_truthStatus); // 0 no match, 1 unique best, 2 tied best
   tree.Branch("truth_mc_index", &m_truthMCIndex);
-  if (truthSummaryOnly) return;
   tree.Branch("truth_pdg", &m_truthPDG);
   tree.Branch("truth_generator_status", &m_truthGeneratorStatus);
   tree.Branch("truth_simulator_status", &m_truthSimulatorStatus);
@@ -172,7 +170,6 @@ void TrackRecoTuple::assign(const edm4hep::Track& track,
       const auto momentum = best.getMomentum();
       m_truthPt = std::hypot(momentum.x, momentum.y);
       m_truthMCIndex = best.id().index;
-      if (m_truthSummaryOnly) return;
       m_truthEnergy = best.getEnergy();
       m_truthPx = momentum.x; m_truthPy = momentum.y; m_truthPz = momentum.z;
       m_truthCharge = best.getCharge();
@@ -189,7 +186,6 @@ void TrackRecoTuple::assign(const edm4hep::Track& track,
     }
   }
 
-  if (m_truthSummaryOnly) return;
   const auto ecal = ecalObjects(ecalClusters);
   for (const auto& pfo : pfos) {
     bool ownsTrack = false;

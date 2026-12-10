@@ -86,15 +86,9 @@ five-coordinate track covariance. These two modes describe archived fits.
 
 Set `BP_KICK_SOLVER` explicitly in the standalone card environment or when
 preparing breakpoint jobs with the generic batch helper. The two named Higgs
-launchers declare `ThreeFamilies` in their campaign recipes. Jobs containing
-only upstream stages can omit the solver.
-
-The maintained electron run uses `BP_KICK_SOLVER=ThreeFamilies`. One event
-loop fits each selected electron with `FixedSite` at the truth interval,
-`ContinuousSimplex`, and `Iterated7D`. The run card schedules one
-`RecBreakpoint` instance per family. Its Gaudi `KickSolver` property takes
-one of the four values below. An explicit single-solver setting runs that
-family alone using the standard output names.
+launchers default to `ContinuousSimplex`. Jobs containing only upstream stages
+can omit the solver. Each breakpoint run schedules one instance of
+`RecBreakpoint` with one of the following solvers.
 
 | Setting | Location and loss |
 | --- | --- |
@@ -116,8 +110,7 @@ when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 
 Set `BP_KICK_SOLVER=ContinuousSimplex` and `BP_CONTINUOUS_KICK_COUNT=2`
 to float two locations and two nonnegative losses. The count is configurable
-and defaults to one. `ThreeFamilies` applies it to the ContinuousSimplex
-family. Leave FixedSite interval steering unset for a standalone run.
+and defaults to one. Leave FixedSite interval steering unset.
 
 For multiple kicks, ROOT Minuit2 SIMPLEX minimizes the same normalized
 conditional likelihood. The fitter pairs each loss with its location, orders
@@ -152,8 +145,7 @@ Tracks without an eligible site retain the existing no-site handling.
 With `BP_TRUTH_OVERRIDE=1`, the separate truth-override endpoint fixes the
 loss at each selected site to its Geant4 value.
 
-Truth Multiple is available with truth FixedSite, including its primary fit in
-`ThreeFamilies`. The combined
+Truth Multiple requires truth FixedSite. The combined
 BP110 ECAL projection uses the sum of the fitted log losses in the existing
 total-energy model. Floating FSR is still profiled in that same observation.
 The separate neutral observation in BP111 requires a single kick and is
@@ -166,22 +158,20 @@ In the flat tuple, `truth_kick_mode` records the steering and
 `breakpoint_interval` vectors in hit order. The scalar `ebrem_log_loss`
 records the total. `ebrem_path_length_mm` is undefined for multiple sites.
 
-In the grouped run, `Truth` supplies a location only for FixedSite.
-The group accepts an omitted interval mode or explicit `Truth`, with an empty
-index list. For standalone DiscreteScan, ContinuousSimplex or Iterated7D,
+For DiscreteScan, ContinuousSimplex or Iterated7D,
 leave the interval mode unset and the list empty. These solvers choose their
 own sites. An explicit index requires both `FixedSite` and `Manual`.
 H₀ and Hꜰ have no material location. The ordinary track always has an empty
 site list, including in runs with a manual site for the material fit.
 
 ```bash
-export BP_KICK_SOLVER=ThreeFamilies  # normal eeHX run
+export BP_KICK_SOLVER=ContinuousSimplex  # normal eeHX run
 ```
 
 For a manual control, set `BP_KICK_SOLVER=FixedSite`,
 `BP_INTERVAL_SELECTION_MODE=Manual` and e.g. `BP_INTERVALS=5`.
 Regenerate frozen breakpoint cards that inferred a solver or passed a fixed
-interval mode to a reconstructed solver, including grouped companion fits.
+interval mode to a reconstructed solver. Regenerate former grouped cards with one solver per run.
 Regenerate cards assigning the retired Gaudi property `MeanLogLoss`.
 An explicit zero in the old environment variable `BP_MEAN_LOG_LOSS` is
 accepted. Use the fixed-site free-loss result to estimate an eBrem loss.
@@ -196,14 +186,13 @@ gives a measured zero-loss tie and a track with a distinct minimum.
 
 ## Reading the results
 
-The grouped run writes one ROOT file. Read its three track trees using the
-same `(event_index, input_track_index)` key and the
-`production_electron_track_selected == 1` when the selector is enabled.
-The primary tree saves the shared tracker-only ordinary RTS helix and
+Each run writes one track tree, `breakpoint`. Identify a row by
+`(event_index, input_track_index)` and use `production_electron_track_selected == 1`
+when the selector is enabled. The tree saves the tracker-only ordinary RTS helix and
 covariance at the interaction point as `rts_ip_parameters` and
 `rts_ip_covariance`. This is a new fit to the selected hits with no material
 site. The input Baseline KF momentum is `kf_pt`. The beam and charged-ECAL
-ordinary outputs likewise belong to the primary tree. For a successful
+ordinary outputs are in the same tree. For a successful
 BP110 observation, the charged ordinary endpoint and H₀ come from the same
 fit. Hꜰ uses the same no-kick model and profiles FSR energy.
 
@@ -216,11 +205,7 @@ available when 000 is final. In earlier 7D files, a reconstructed solver could p
 an optimized material endpoint in `rts_ip_parameters`. Use the named H₀
 prefix to compare no-kick BP110 across file versions.
 
-| Tree | Track result |
-| --- | --- |
-| `breakpoint` | Truth-interval FixedSite material results, input observables, shared ordinary fits and Hꜰ |
-| `breakpoint_ContinuousSimplex` | Continuous SIMPLEX fits and their status |
-| `breakpoint_Iterated7D` | Iterated 7D fits and their status |
+The `kick_solver` branch identifies the solver. The `neutral_pfos` tree holds event-level calorimeter and photon information.
 
 ### BP110 branches for offline hypothesis selection
 
@@ -228,12 +213,12 @@ Choose one prefix per hypothesis. Each run writes one calorimeter
 measurement selected by `BP_INCLUDE_HCAL`. Older paired files use an
 additional `ecal_only_` prefix for the ECAL-only results.
 
-| Hypothesis allowed in the fit | Prefix | Tree in a grouped run |
+| Hypothesis allowed in the fit | Prefix | Track tree |
 | --- | --- | --- |
 | Neither material eBrem nor FSR | `bp110_no_ebrem_no_fsr_` | `breakpoint` |
 | FSR only | `bp110_fsr_only_` | `breakpoint` |
-| Material eBrem only | `bp110_ebrem_only_` | Solver's own tree |
-| Both material eBrem and FSR | `bp110_ebrem_and_fsr_` | Solver's own tree |
+| Material eBrem only | `bp110_ebrem_only_` | `breakpoint` |
+| Both material eBrem and FSR | `bp110_ebrem_and_fsr_` | `breakpoint` |
 
 All four use **the same suffixes** for these quantities:
 
@@ -267,12 +252,11 @@ four-vector remain in the flat tuple.
 
 | Fit | Base EDM collection | Flat index in that event's collection |
 | --- | --- | --- |
-| Shared Hꜰ | `BreakpointTracksFsrOnlyRTS` | `bp110_fsr_only_rts_index` |
+| Hꜰ | `BreakpointTracksFsrOnlyRTS` | `bp110_fsr_only_rts_index` |
 | Hβꜰ at the charged stage, per solver | `BreakpointTracksChargedEcalFreeLossFsrRTS` | `bp110_ebrem_and_fsr_rts_index` |
 | Joint fit at the separate neutral stage, per solver | `BreakpointTracksNeutralEcalFreeLossFsrRTS` | `neutral_ecal_free_loss_fsr_rts_index` |
 
-In `ThreeFamilies`, the two material companion collections append the
-solver suffix. The shared Hꜰ collection uses the base name. Index `-1`
+All solvers use the same EDM collection names. Index `-1`
 indicates no track in that collection for the row. A joint fit that reuses
 the Hꜰ endpoint because it has no site keeps index `-1`. If the fitted
 FSR energy is zero at the bound, the track still qualifies for publication.
@@ -284,7 +268,7 @@ Earlier 7D files used `null_110_nll2[0]`, `fsr_only_110_nll2`,
 `charged_ecal_free_loss_optimizer_nll2` and
 `charged_ecal_free_loss_fsr_nll2` in the order shown above. On new
 files H₀ uses the same scalar score and mask layout as the three other
-hypotheses. The grouped trees still use the same track key.
+hypotheses.
 
 The [compatibility reader](../options/bp110_schema.py) exposes these names
 on existing flat files. Pass a complete track row so it can check the
@@ -302,8 +286,7 @@ if track[material + "score_valid"] and track[joint + "score_valid"]:
 ```
 
 This compares the two material hypotheses within one solver and calorimeter
-view with floating FSR enabled. For a grouped run, join its H₀ and Hꜰ
-references from `breakpoint` by `(event_index, input_track_index)`.
+view with floating FSR enabled. H₀ and Hꜰ are on the same track row.
 The archived 6D production recorded enough information to identify fitted
 joint scores. Its unsaved joint loss and path length remain unavailable.
 The [tuple migration check](../../../agents_record/2026-12-01-bp110-hypothesis-tuple-schema.md)

@@ -393,13 +393,11 @@ zero material loss and inactive location. `BP_FSR_LOSS` steers the floating
 FSR energy in the calorimeter observation. Hypothesis selection takes
 place in analysis using the saved per-track scores. The breakpoint card and
 generic batch helper require an explicit `BP_KICK_SOLVER`. The named eeHX
-launchers request `ThreeFamilies`, which runs the
-truth-interval FixedSite control, continuous SIMPLEX and iterated 7D on
-each selected track in one event loop. The flat file contains three track
-trees sharing one set of observations. Ordinary tracks always have no
-material site. Their tracker, beam and charged-ECAL endpoints are published
-only by the primary instance. Its BP110 ordinary track is the H₀ fit itself.
-Hꜰ is also shared. Floating-FSR fits publish the fitted electron in
+launchers default to `ContinuousSimplex`. Each job runs one of `FixedSite`,
+`DiscreteScan`, `ContinuousSimplex` or `Iterated7D`. Its `breakpoint` track tree
+contains the selected solver's material results, the ordinary no-site fits
+and the enabled floating-FSR results. The BP110 ordinary track is H₀.
+Floating-FSR fits publish the fitted electron in
 dedicated EDM collections, with a per-event track index in the flat tuple.
 See the [FSR EDM readback check](agents_record/2026-12-02-floating-fsr-edm-tracks.md).
 Kick solvers operate only on the final configured
@@ -415,8 +413,8 @@ fits the material loss at each eligible reconstructed site and publishes the win
 The normal run uses ECAL-only. `BP_CALO_CONSTRAINT_INPUT` selects the
 linked cluster snapshot and `BP_CALO_ENERGY_MODE` selects the energy model.
 `BP_INCLUDE_HCAL` selects one calorimeter measurement per run.
-The [three-solver publication check](agents_record/2026-12-01-three-breakpoint-solver-families.md)
-records the grouped-versus-single comparisons. The
+The [standalone solver record](agents_record/2026-12-10-standalone-breakpoint-solvers.md)
+documents the current output layout and its regression checks. The
 [BP110 tuple migration check](agents_record/2026-12-01-bp110-hypothesis-tuple-schema.md)
 documents the four named hypothesis scores and their per-track validity.
 The default installation selected by `setup.sh` now contains the

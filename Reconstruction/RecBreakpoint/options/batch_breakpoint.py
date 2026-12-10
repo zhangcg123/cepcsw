@@ -163,24 +163,22 @@ def validate_kick_steering(controls):
         raise ValueError('BP_INTERVAL_SELECTION_MODE accepts Truth or Manual; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites')
     solver = controls.get('BP_KICK_SOLVER', '')
     if not solver.strip():
-        raise ValueError('BP_KICK_SOLVER is required; select ThreeFamilies, FixedSite, DiscreteScan, ContinuousSimplex or Iterated7D')
-    if solver not in ('ThreeFamilies', 'FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
+        raise ValueError('BP_KICK_SOLVER is required; select FixedSite, DiscreteScan, ContinuousSimplex or Iterated7D')
+    if solver not in ('FixedSite', 'DiscreteScan', 'ContinuousSimplex', 'Iterated7D'):
         raise ValueError('Invalid BP_KICK_SOLVER: ' + solver)
     continuous_kick_count = int(controls.get('BP_CONTINUOUS_KICK_COUNT', '1'))
     if continuous_kick_count < 1 or (continuous_kick_count > 1 and (
-        solver not in ('ContinuousSimplex', 'ThreeFamilies')
+        solver != 'ContinuousSimplex'
         or controls.get('BP_NEUTRAL_ECAL_MEASUREMENT', '0') == '1'
     )):
         raise ValueError('BP_CONTINUOUS_KICK_COUNT above one requires ContinuousSimplex without a separate neutral measurement')
-    if solver == 'ThreeFamilies' and mode not in (None, 'Truth'):
-        raise ValueError('ThreeFamilies requires Truth interval selection')
-    if solver not in ('FixedSite', 'ThreeFamilies') and mode is not None:
+    if solver != 'FixedSite' and mode is not None:
         raise ValueError('BP_INTERVAL_SELECTION_MODE supplies a FixedSite location; leave it unset for ' + solver)
     truth_kick_mode = controls.get('BP_TRUTH_KICK_MODE', 'Single')
     if truth_kick_mode not in ('Single', 'Multiple'):
         raise ValueError('BP_TRUTH_KICK_MODE accepts Single or Multiple')
     if truth_kick_mode == 'Multiple' and (
-        solver not in ('FixedSite', 'ThreeFamilies') or mode == 'Manual'
+        solver != 'FixedSite' or mode == 'Manual'
         or controls.get('BP_NEUTRAL_ECAL_MEASUREMENT', '0') == '1'
     ):
         raise ValueError('BP_TRUTH_KICK_MODE=Multiple requires truth FixedSite without a separate neutral measurement')
@@ -461,57 +459,8 @@ def submit_prepared(value):
     submit_jobs(jobs,dry)
 
 
-def verify_solver_families(root_file, controls):
-    keys = ('event_index', 'input_track_index', 'production_electron_track_selected')
-    required = {'kick_solver', 'status', 'free_loss_rts_pt', 'free_loss_likelihood_nll2', *keys}
-    shared = {'rts_pt', 'rts_ip_parameters'}
-    fsr = fsr_loss_enabled(controls)
-    for field in ('result_status', 'rts_ip_parameters'):
-        required.add('charged_ecal_free_loss_' + field)
-        shared.add('charged_ecal_ordinary_' + field)
-    if fsr:
-        required.update('charged_ecal_free_loss_fsr_' + field
-                        for field in ('status', 'energy', 'electron_p4'))
-
-    primary_rows = None
-    canonical = False
-    for solver in ('FixedSite', 'ContinuousSimplex', 'Iterated7D'):
-        name = 'breakpoint' if solver == 'FixedSite' else 'breakpoint_' + solver
-        tree = root_file.Get(name)
-        if not tree:
-            raise RuntimeError('Missing solver tree: ' + name)
-        if primary_rows is None:
-            canonical = bool(tree.GetBranch(HB + 'result_status'))
-        tree_required = required | shared if solver == 'FixedSite' else required
-        if canonical:
-            tree_required = {canonical_name(branch) for branch in tree_required}
-            tree_required.update(required_hypothesis_fields('', solver == 'FixedSite', fsr))
-        for branch in sorted(tree_required):
-            if not tree.GetBranch(branch):
-                raise RuntimeError(f'Missing {name}.{branch}')
-        tree.SetBranchStatus('*', 0)
-        try:
-            for branch in (*keys, 'kick_solver'):
-                tree.SetBranchStatus(branch, 1)
-            rows = []
-            for entry in tree:
-                if str(entry.kick_solver) != solver:
-                    raise RuntimeError(f'Wrong kick_solver in {name}: {entry.kick_solver}')
-                rows.append((int(entry.event_index), int(entry.input_track_index),
-                             int(entry.production_electron_track_selected)))
-        finally:
-            tree.SetBranchStatus('*', 1)
-        if primary_rows is None:
-            if len({(event, track) for event, track, selected in rows}) != len(rows):
-                raise RuntimeError('Duplicate event/track in primary breakpoint tree')
-            primary_rows = rows
-        elif rows != primary_rows:
-            raise RuntimeError(f'Event, track or electron selection differs in {name}')
-    print(f'Three solver families verified: {len(primary_rows)} aligned track rows', flush=True)
-
-
 def verify(path, stage, ecal_constraint_input=None,
-           forbidden_collections=(), family_controls=None):
+           forbidden_collections=()):
     import ROOT
     file = ROOT.TFile.Open(str(path))
     if not file or file.IsZombie() or file.TestBit(ROOT.TFile.kRecovered):
@@ -565,7 +514,7 @@ def verify(path, stage, ecal_constraint_input=None,
                     name = canonical_name(prefix + suffix) if canonical else prefix + suffix
                     if not tree.GetBranch(name):
                         raise RuntimeError('Missing cumulative constraint branch: ' + name)
-        if canonical and family_controls is None:
+        if canonical:
             fsr = bool(tree.GetBranch('bp110_fsr_only_status') or tree.GetBranch('bp110_ebrem_and_fsr_status'))
             for name in required_hypothesis_fields('', True, fsr):
                 if not tree.GetBranch(name):
@@ -579,8 +528,6 @@ def verify(path, stage, ecal_constraint_input=None,
         good = int(tree.GetEntries('status==1'))
         invalid_truth = int(tree.GetEntries('truth_override_result_status<0'))
         print(f'Flat rows={tree.GetEntries()}, ordinary success={good}, invalid oracle={invalid_truth}', flush=True)
-        if family_controls is not None:
-            verify_solver_families(file, family_controls)
         # Job completion/output integrity, not per-track fit success, permits
         # cleanup. Failed ordinary/oracle rows remain tagged in the flat tuple.
     else: print(f'{stage} events={tree.GetEntries()}', flush=True)
@@ -622,9 +569,7 @@ def verify_job_output(job, stage):
     # REC-only jobs may still use an already frozen manifest.
     calo_input = controls.get('BP_CALO_CONSTRAINT_INPUT', controls.get('BP_ECAL_CONSTRAINT_INPUT'))
     return verify(Path(job['files'][stage]), stage, calo_input,
-                  forbidden_collections=job.get('rec_drop_collections', ()) if stage == 'rec' else (),
-                  family_controls=controls if stage == 'breakpoint' and
-                  controls.get('BP_KICK_SOLVER') == 'ThreeFamilies' else None)
+                  forbidden_collections=job.get('rec_drop_collections', ()) if stage == 'rec' else ())
 
 
 def run(manifest):

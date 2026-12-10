@@ -55,20 +55,18 @@ interval_mode = os.environ.get("BP_INTERVAL_SELECTION_MODE")
 if interval_mode is not None and interval_mode not in ("Truth", "Manual"):
     raise ValueError("BP_INTERVAL_SELECTION_MODE accepts Truth or Manual; use BP_KICK_SOLVER=DiscreteScan to fit reconstructed sites")
 if not solver_mode.strip():
-    raise ValueError("BP_KICK_SOLVER is required; select ThreeFamilies, FixedSite, DiscreteScan, ContinuousSimplex or Iterated7D")
-if solver_mode not in ("ThreeFamilies", "FixedSite", "DiscreteScan", "ContinuousSimplex", "Iterated7D"):
+    raise ValueError("BP_KICK_SOLVER is required; select FixedSite, DiscreteScan, ContinuousSimplex or Iterated7D")
+if solver_mode not in ("FixedSite", "DiscreteScan", "ContinuousSimplex", "Iterated7D"):
     raise ValueError("Invalid BP_KICK_SOLVER: " + solver_mode)
 continuous_kick_count = int(os.environ.get("BP_CONTINUOUS_KICK_COUNT", "1"))
 if continuous_kick_count < 1 or (continuous_kick_count > 1 and (
-    solver_mode not in ("ContinuousSimplex", "ThreeFamilies")
+    solver_mode != "ContinuousSimplex"
     or os.environ.get("BP_NEUTRAL_ECAL_MEASUREMENT", "0") == "1"
 )):
     raise ValueError("BP_CONTINUOUS_KICK_COUNT above one requires ContinuousSimplex without a separate neutral measurement")
-if solver_mode in ("FixedSite", "ThreeFamilies") and interval_mode is None:
+if solver_mode == "FixedSite" and interval_mode is None:
     interval_mode = "Truth"
-if solver_mode == "ThreeFamilies" and interval_mode != "Truth":
-    raise ValueError("ThreeFamilies requires Truth interval selection")
-if solver_mode not in ("FixedSite", "ThreeFamilies") and interval_mode is not None:
+if solver_mode != "FixedSite" and interval_mode is not None:
     raise ValueError("BP_INTERVAL_SELECTION_MODE supplies a FixedSite location; leave it unset for " + solver_mode)
 truth_kick_mode = os.environ.get("BP_TRUTH_KICK_MODE", "Single")
 if truth_kick_mode not in ("Single", "Multiple"):
@@ -91,7 +89,6 @@ if interval_mode == "Manual" and not breakpoint_intervals:
     raise ValueError("BP_INTERVAL_SELECTION_MODE=Manual requires one nonnegative hit index in BP_INTERVALS")
 
 from Gaudi.Configuration import INFO
-from GaudiKernel.DataHandle import DataHandle
 from Configurables import (
     ApplicationMgr, DetGeomSvc, GearSvc, PodioInput, RecBreakpoint,
     TrackSystemSvc, k4DataSvc,
@@ -181,10 +178,9 @@ if truth_kick_mode == "Multiple":
     fit.TruthKickMode = truth_kick_mode
 # FixedSite uses the Truth/Manual location. Other solvers locate the material
 # kick from reconstructed hits and fit its physical log momentum loss.
-fit.KickSolver = "FixedSite" if solver_mode == "ThreeFamilies" else solver_mode
+fit.KickSolver = solver_mode
 if solver_mode == "ContinuousSimplex" and continuous_kick_count > 1:
     fit.ContinuousKickCount = continuous_kick_count
-fit.SolverResultTree = ""
 fit.SeedScale = 1.0
 # Scale the full copied first-forward endpoint covariance for BackwardFilter
 # only. The mean and RTS are unchanged. Positive finite values; 1 preserves it.
@@ -219,9 +215,8 @@ fit.FreeLossFit = os.environ.get("BP_FREE_LOSS_FIT", "1") == "1"
 # FSR families for 110/111 plus independent no-material bp110_fsr_only_* (H_F).
 # 000/100 keep FSR undetermined; this switch controls H_F too.
 fit.ExperimentalBeamSpotFsrLoss = fsr_loss_enabled(os.environ)
-# Cumulative observations are beam -> charged -> separate neutral. The primary
-# publishes the shared ordinary KF/RTS result for each enabled stage. Each
-# material solver publishes its free-loss result for the final setup. At BP110 the ordinary
+# Ordinary KF/RTS fits use cumulative beam, charged and separate neutral observations.
+# The selected solver publishes its material fit for the final setup. At BP110 the ordinary
 # endpoint and H0 use the same fit. Tracker-only endpoints omit all three observations.
 # Unavailable or failed measurements retain the preceding available endpoint.
 # constraint_mask records applied observations: beam=1, charged=2, neutral=4.
@@ -342,8 +337,7 @@ if fit.IntervalSelectionMode == "Truth" or (fit.TruthOverride and (fit.KickSolve
         "TPCTrackerHitAss", "OTKBarrelTrackerHitAssociation", "OTKEndcapTrackerHitAssociation",
     ]
 
-# Reconstructed solvers can publish when truth provenance is unavailable; the
-# grouped FixedSite control records the same missing-truth status as usual.
+# Reconstructed solvers can publish when truth provenance is unavailable.
 if solver_mode != "FixedSite" and not globals().get("_in_memory_chain", False):
     _optional_truth = {"MCParticle", "CompleteTracksParticleAssociation", "GsfG4BremsPhotons",
                        "GsfG4BremsPhotonSteps", "GsfG4MaterialSteps", "GsfSimTrackerHitG4StepLinks",
@@ -359,22 +353,5 @@ if solver_mode != "FixedSite" and not globals().get("_in_memory_chain", False):
 # writer = PodioOutput("PodioWriter", filename="breakpoint_edm.root",
 #                      outputCommands=["keep *"])
 # Append writer to TopAlg below when wanted.
-# Each solver processes the same input rows. The primary owns the ordinary fits,
-# H0/H_F, truth controls and common observations. Companions publish material fits.
-fits = [fit]
-if solver_mode == "ThreeFamilies":
-    writers = [name for name, default in fit.getDefaultProperties().items()
-               if isinstance(default, DataHandle) and default.mode() == "W"]
-    for solver in ("ContinuousSimplex", "Iterated7D"):
-        companion = fit.clone("RecBreakpoint" + solver, KickSolver=solver, IntervalSelectionMode="",
-                              SolverResultTree="breakpoint_" + solver,
-                              OrdinaryBackwardFilter=False, TruthOverride=False, TruthOverrideBackwardFilter=False)
-        if truth_kick_mode == "Multiple":
-            companion.TruthKickMode = "Single"
-        if solver == "ContinuousSimplex" and continuous_kick_count > 1:
-            companion.ContinuousKickCount = continuous_kick_count
-        for name in writers:
-            setattr(companion, name, str(getattr(fit, name)) + "_" + solver)
-        fits.append(companion)
-ApplicationMgr(TopAlg=[reader, *fits], EvtSel="NONE", EvtMax=event_count,
+ApplicationMgr(TopAlg=[reader, fit], EvtSel="NONE", EvtMax=event_count,
                ExtSvc=[dsvc, geometry, gear, track_system], OutputLevel=INFO)

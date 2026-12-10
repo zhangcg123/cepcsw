@@ -47,11 +47,10 @@ void FitPairTuple::States::assign(const std::vector<TrackState>& states) {
   }
 }
 
-void FitPairTuple::book(TTree& tree, const std::string& prefix, bool includeBackward, bool includeIndices, bool perHit, bool bp110) {
-  m_perHit = perHit;
+void FitPairTuple::book(TTree& tree, const std::string& prefix, bool includeBackward, bool bp110) {
   tree.Branch((prefix + "result_status").c_str(), &m_status);
-  if (includeIndices) tree.Branch((prefix + "rts_index").c_str(), &m_rtsIndex);
-  if (includeIndices && includeBackward) tree.Branch((prefix + "backward_index").c_str(), &m_backwardIndex);
+  tree.Branch((prefix + "rts_index").c_str(), &m_rtsIndex);
+  if (includeBackward) tree.Branch((prefix + "backward_index").c_str(), &m_backwardIndex);
   tree.Branch((prefix + "kf_chi2").c_str(), &m_kfChi2);
   m_rts.book(tree, prefix + "rts_", prefix + (bp110 ? "electron_" : "rts_"));
   if (includeBackward) m_backward.book(tree, prefix + "backward_", prefix + "backward_");
@@ -62,7 +61,6 @@ void FitPairTuple::book(TTree& tree, const std::string& prefix, bool includeBack
   tree.Branch((prefix + "smoothed_chi2").c_str(), &m_smoothedChi2);
   tree.Branch((prefix + "smoothed_chi2_status").c_str(), &m_smoothedStatus);
   tree.Branch((prefix + "smoothed_chi2_error").c_str(), &m_smoothedError);
-  if (!perHit) return;
   tree.Branch((prefix + "forward_local_chi2").c_str(), &m_forwardLocal);
   if (includeBackward) tree.Branch((prefix + "backward_local_chi2").c_str(), &m_backwardLocal);
   tree.Branch((prefix + "smoothed_local_chi2").c_str(), &m_smoothedLocal);
@@ -81,9 +79,7 @@ void FitPairTuple::book(TTree& tree, const std::string& prefix, bool includeBack
 
 void FitPairTuple::reset() {
   // Assignment preserves member addresses registered with ROOT.
-  const bool perHit = m_perHit;
   *this = FitPairTuple{};
-  m_perHit = perHit;
   const double nan = std::numeric_limits<double>::quiet_NaN();
   m_rts.pt = m_backward.pt = m_forwardChi2 = m_backwardChi2 = m_smoothedChi2 = nan;
   m_rts.ptError = m_backward.ptError = nan;
@@ -127,7 +123,6 @@ void FitPairTuple::assign(const PairedFitResult& pair, double bz, int status,
     m_intervals.push_back(loss.index);
     m_kickPathLengths.push_back(loss.sMm);
   }
-  if (!m_perHit) return;
   m_forwardLocal = pair.rts.localChi2;
   if (pair.backward && backwardIndex >= 0) m_backwardLocal = pair.backward->backwardChi2;
   m_smoothedLocal = pair.rts.smoothedChi2;

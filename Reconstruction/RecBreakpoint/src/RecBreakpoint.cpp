@@ -280,40 +280,12 @@ StatusCode RecBreakpoint::initialize() {
   m_backwardRunFlags = {int(m_ordinaryBackwardFilter.value()), int(m_freeLossBackwardFilter.value()),
                         int(m_truthBackwardFilter.value())};
 
-  // Gaudi initializes the main writer before its companions. All instances
-  // share the open file; each writes its tree, independent of finalize order.
-  static std::map<std::filesystem::path,std::weak_ptr<TFile>> flatFiles;
   const auto path = std::filesystem::weakly_canonical(std::filesystem::absolute(m_tupleName.value()));
   TDirectory::TContext restoreDirectory;
-  const auto& treeName = m_solverResultTree.value();
-  if (!treeName.empty()) {
-    if (m_kickSolverName == "FixedSite" || treeName != "breakpoint_" + m_kickSolverName ||
-        m_enableTruthOverride) {
-      error() << "SolverResultTree requires breakpoint_<KickSolver>, a location solver,"
-              << " and TruthOverride=False" << endmsg;
-      return StatusCode::FAILURE;
-    }
-    const auto owner = flatFiles.find(path);
-    if (owner == flatFiles.end() || !(m_file = owner->second.lock())) {
-      error() << "Initialize the primary RecBreakpoint writer for " << path
-              << " before its solver companions" << endmsg;
-      return StatusCode::FAILURE;
-    }
-    if (m_file->GetList()->FindObject(treeName.c_str())) {
-      error() << "Duplicate solver result tree " << treeName << " in " << path << endmsg;
-      return StatusCode::FAILURE;
-    }
-    m_file->cd();
-    m_tree = new TTree(treeName.c_str(), "Breakpoint solver endpoints per input track");
-    bookSolverTree();
-    info() << "Writing " << treeName << " to primary flat file " << path << endmsg;
-    return StatusCode::SUCCESS;
-  }
   std::filesystem::create_directories(path.parent_path());
   // CREATE refuses overwrites, including an already open primary writer.
   m_file.reset(TFile::Open(path.c_str(), "CREATE"));
   if (!m_file || m_file->IsZombie()) return StatusCode::FAILURE;
-  flatFiles[path] = m_file;
   m_file->cd();
   m_tree = new TTree("breakpoint", "Selected-interval breakpoint KF diagnostics");
   m_neutralTree = new TTree("neutral_pfos", "Neutral CyberPFOPID and ECAL clusters, once per selected event");
@@ -539,49 +511,29 @@ StatusCode RecBreakpoint::initialize() {
   return StatusCode::SUCCESS;
 }
 
-void RecBreakpoint::bookSolverTree() {
-  m_tree->Branch("event_index", &m_event);
-  m_tree->Branch("input_track_index", &m_trackIndex);
-  m_tree->Branch("production_electron_selection_status", &m_electronSelection.status);
-  m_tree->Branch("production_electron_track_selected", &m_electronTrackSelected);
-  m_tree->Branch("status", &m_fitStatus);
-  m_tree->Branch("kf_pt", &m_kfPt);
-  m_trackRecoTuple.book(*m_tree, true);
-  m_tree->Branch("kick_solver", &m_kickSolverName);
-  m_tree->Branch("continuous_kick_count", &m_recordContinuousKickCount);
-  m_tree->Branch("loss_state_mode", &m_lossStateModeName);
-  m_tree->Branch("interval_selection_status", &m_intervalSelectionStatus);
-  m_tree->Branch("interval_selection_error", &m_intervalSelectionError);
-  m_freeLikelihood.book(*m_tree, "free_loss_likelihood_");
-  m_freeLossTuple.book(*m_tree, "free_loss_", false);
-  m_freeLossTracks.book(*m_tree, "free_loss_", true, true, false);
-  m_calo.book(*m_tree, m_beamFsrLoss, false);
-}
-
 StatusCode RecBreakpoint::execute() {
-  const bool primary = m_solverResultTree.value().empty();
   ++m_event;
-  auto* output = primary ? m_output.createAndPut() : nullptr;
-  auto* backwardOutput = primary ? m_backwardOutput.createAndPut() : nullptr;
+  auto* output = m_output.createAndPut();
+  auto* backwardOutput = m_backwardOutput.createAndPut();
   auto* freeRTSOutput = m_freeRTSOutput.createAndPut();
   auto* freeBackwardOutput = m_freeBackwardOutput.createAndPut();
-  auto* fsrOnlyOutput = primary ? m_fsrOnlyOutput.createAndPut() : nullptr;
+  auto* fsrOnlyOutput = m_fsrOnlyOutput.createAndPut();
   auto* chargedEcalFsrOutput = m_chargedEcalFsrOutput.createAndPut();
   auto* neutralEcalFsrOutput = m_neutralEcalFsrOutput.createAndPut();
   std::array<edm4hep::TrackCollection*, 6> constraintOutputs{};
   for (std::size_t i=0; i<constraintOutputs.size(); ++i)
-    if (primary || i%2) constraintOutputs[i] = m_constraintOutputs[i].createAndPut();
+    constraintOutputs[i] = m_constraintOutputs[i].createAndPut();
   auto* freeResultStatuses = m_freeResultStatus.createAndPut();
   auto* freeRTSIndices = m_freeRTSIndex.createAndPut();
   auto* freeBackwardIndices = m_freeBackwardIndex.createAndPut();
-  auto* truthRTSOutput = primary ? m_truthRTSOutput.createAndPut() : nullptr;
-  auto* truthBackwardOutput = primary ? m_truthBackwardOutput.createAndPut() : nullptr;
-  auto* truthResultStatuses = primary ? m_truthResultStatus.createAndPut() : nullptr;
-  auto* truthRTSIndices = primary ? m_truthRTSIndex.createAndPut() : nullptr;
-  auto* truthBackwardIndices = primary ? m_truthBackwardIndex.createAndPut() : nullptr;
+  auto* truthRTSOutput = m_truthRTSOutput.createAndPut();
+  auto* truthBackwardOutput = m_truthBackwardOutput.createAndPut();
+  auto* truthResultStatuses = m_truthResultStatus.createAndPut();
+  auto* truthRTSIndices = m_truthRTSIndex.createAndPut();
+  auto* truthBackwardIndices = m_truthBackwardIndex.createAndPut();
   auto* statuses = m_status.createAndPut();
-  auto* outputIndices = primary ? m_outputIndex.createAndPut() : nullptr;
-  auto* backwardOutputIndices = primary ? m_backwardOutputIndex.createAndPut() : nullptr;
+  auto* outputIndices = m_outputIndex.createAndPut();
+  auto* backwardOutputIndices = m_backwardOutputIndex.createAndPut();
   const auto* tracks = m_input.get();
   const bool selected = m_selected.value().empty() ||
       std::find(m_selected.value().begin(), m_selected.value().end(), m_event) != m_selected.value().end();
@@ -628,7 +580,7 @@ StatusCode RecBreakpoint::execute() {
     try { prePfos = m_prePfos.get(); } catch (const std::exception&) {}
     try { preClusters = m_preEcalClusters.get(); } catch (const std::exception&) {}
     try {
-      if (primary) m_preEcalTuple.assign(*tracks, prePfos, preClusters);
+      m_preEcalTuple.assign(*tracks, prePfos, preClusters);
     } catch (const std::exception& exception) {
       error() << exception.what() << endmsg;
       return StatusCode::FAILURE;
@@ -643,7 +595,7 @@ StatusCode RecBreakpoint::execute() {
       return StatusCode::FAILURE;
     }
   }
-  if (selected && primary) {
+  if (selected) {
     const gsftruth::G4BremsPhotonCollection* brems=nullptr;
     const gsftruth::G4BremsPhotonStepCollection* bremsSteps=nullptr;
     try { brems=m_bremsPhotons.get(); bremsSteps=m_bremsPhotonSteps.get(); } catch (const std::exception&) {}
@@ -681,14 +633,14 @@ StatusCode RecBreakpoint::execute() {
   const int finalMaterialStage = constraintEnabled[2] ? 2 :
       constraintEnabled[1] ? 1 : constraintEnabled[0] ? 0 : -1;
   const bool solveTrackerOnly = m_freeLossFit && finalMaterialStage == -1;
-  const bool needTruthData = selected && primary && (m_intervalSelectionName == "Truth" ||
+  const bool needTruthData = selected && (m_intervalSelectionName == "Truth" ||
       (m_enableTruthOverride && (searchLocation || !settings.intervals.empty())));
   TruthBHLossEventData truthReader; // event-local maps, released after this event
   bool truthPrepared = false;
   std::string truthEventError;
   const gsftruth::G4MaterialStepCollection* truthSteps = nullptr;
   const gsftruth::SimTrackerHitG4StepLinkCollection* truthLinks = nullptr;
-  if (selected && primary) {
+  if (selected) {
     try { truthSteps = m_truthSteps.get(); truthLinks = m_truthLinks.get(); }
     catch (const std::exception& error) { truthEventError = error.what(); }
   }
@@ -714,10 +666,8 @@ StatusCode RecBreakpoint::execute() {
     ++m_trackIndex;
     if (!selected) {
       statuses->push_back(0);
-      if (primary) {
-        outputIndices->push_back(-1); backwardOutputIndices->push_back(-1);
-        truthResultStatuses->push_back(0); truthRTSIndices->push_back(-1); truthBackwardIndices->push_back(-1);
-      }
+      outputIndices->push_back(-1); backwardOutputIndices->push_back(-1);
+      truthResultStatuses->push_back(0); truthRTSIndices->push_back(-1); truthBackwardIndices->push_back(-1);
       freeResultStatuses->push_back(0); freeRTSIndices->push_back(-1); freeBackwardIndices->push_back(-1);
       continue;
     }
@@ -869,13 +819,11 @@ StatusCode RecBreakpoint::execute() {
       }
     auto finishRow = [&]() {
       statuses->push_back(m_fitStatus);
-      if (primary) {
-        outputIndices->push_back(m_ordinaryIndex);
-        backwardOutputIndices->push_back(ordinaryBackwardIndex);
-        truthResultStatuses->push_back(m_truthResultCode);
-        truthRTSIndices->push_back(truthRTSIndex);
-        truthBackwardIndices->push_back(truthBackwardIndex);
-      }
+      outputIndices->push_back(m_ordinaryIndex);
+      backwardOutputIndices->push_back(ordinaryBackwardIndex);
+      truthResultStatuses->push_back(m_truthResultCode);
+      truthRTSIndices->push_back(truthRTSIndex);
+      truthBackwardIndices->push_back(truthBackwardIndex);
       freeResultStatuses->push_back(m_freeLossTracks.status());
       freeRTSIndices->push_back(m_freeLossTracks.rtsIndex());
       freeBackwardIndices->push_back(m_freeLossTracks.backwardIndex());
@@ -1021,8 +969,7 @@ StatusCode RecBreakpoint::execute() {
       }
       return ordinary110;
       };
-      OptionalPair ordinary110;
-      if (primary) ordinary110=runCaloReferences();
+      auto ordinary110 = runCaloReferences();
       if (searchLocation) {
         m_intervalSelectionStatus = 7; // material location reconstructed by the selected solver
       } else if (m_intervalSelectionName == "Truth") {
@@ -1073,13 +1020,11 @@ StatusCode RecBreakpoint::execute() {
       noKick.intervals.clear();
       noKick.intervalMeanLogLoss.clear();
       OptionalPair ordinary;
-      if (primary) {
-        try {
-          ordinary = fitter.fit(hits, noKick, m_ordinaryBackwardFilter);
-        } catch (const std::exception& error) {
-          m_ordinaryLikelihood.invalidate(error.what());
-          warning() << "Ordinary tracker-only fit failed: " << error.what() << endmsg;
-        }
+      try {
+        ordinary = fitter.fit(hits, noKick, m_ordinaryBackwardFilter);
+      } catch (const std::exception& error) {
+        m_ordinaryLikelihood.invalidate(error.what());
+        warning() << "Ordinary tracker-only fit failed: " << error.what() << endmsg;
       }
       const bool material = searchLocation || !settings.intervals.empty();
       std::optional<breakpoint::PairedFitResult> freePair;
@@ -1114,7 +1059,6 @@ StatusCode RecBreakpoint::execute() {
         for (const auto& kick : fit.breakpoints) m_selectedIntervals.push_back(kick.index);
       };
       if (freePair) recordSearchedSites(freePair->rts);
-      if (!primary) m_fitStatus = freePair ? 1 : (freeKFFallback ? -1 : 0);
       if (ordinary) {
         const auto& fit = ordinary->rts;
         const auto* inward=ordinary->backward ? &*ordinary->backward : nullptr;
@@ -1254,7 +1198,7 @@ StatusCode RecBreakpoint::execute() {
                                            m_caloStates[FreeBackward]);
         }
         m_freeLossTracks.assign(*freeResult, m_bz, freePair ? 2 : 1, freeRTSIndex, freeBackwardIndex);
-        if (primary) m_photonCalo[1].assign(freeResult->rts,adapter);
+        m_photonCalo[1].assign(freeResult->rts,adapter);
       }
       std::array<OptionalPair,6> constrained;
       const double chargedEnergy=m_chargedCaloEnergy;
@@ -1273,7 +1217,7 @@ StatusCode RecBreakpoint::execute() {
         if (!constraintEnabled[kind]) continue;
         requestedMask |= 1 << kind;
         const auto* upstreamOrdinary=previousOrdinary;
-        for (std::size_t method=primary ? 0 : 1; method<2; ++method) {
+        for (std::size_t method=0; method<2; ++method) {
           if (method==1 && (!m_freeLossFit || int(kind)!=finalMaterialStage)) continue;
           const std::size_t i = 2*kind+method;
           auto variant = method==0 ? ordinarySettings : settings;
@@ -1350,7 +1294,6 @@ StatusCode RecBreakpoint::execute() {
             warning() << constraintPrefixes[i] << error.what() << "; retain previous constraint stage" << endmsg;
           }
           // Missing/failed new measurements preserve earlier accepted constraints.
-          if (!primary) m_fitStatus=optimized ? 1 : calo.status[i]<0 ? -1 : 0;
           if (!previous) {
             const int index = constraintOutputs[i]->size();
             calo.tracks[i].assignKF(track, m_bz, index, -1);
@@ -1548,12 +1491,6 @@ StatusCode RecBreakpoint::execute() {
         }
       }
 
-      if (!primary) {
-        // Oracle/reference controls belong to the primary tree. The companion
-        // has already completed and published its own material hypotheses.
-        if (!finishRow()) return StatusCode::FAILURE;
-        continue;
-      }
       // A truth-oracle failure leaves the reconstructed material solution intact.
       try {
         auto oracleSettings = settings;
@@ -1728,7 +1665,7 @@ StatusCode RecBreakpoint::finalize() {
       delete tree; // Unregister from TFile while the branch addresses are alive.
     }
     m_tree = m_neutralTree = nullptr;
-    if (m_file.use_count() == 1) m_file->Close();
+    m_file->Close();
     if (m_file->TestBit(TFile::kWriteError)) written = false;
     m_file.reset();
   }

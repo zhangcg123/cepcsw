@@ -53,8 +53,8 @@ struct CalorimeterFitTuple {
     materialFsrScoreValid = valid(both.nll2,both.mask,both.status==2 && materialFsrOptimized);
   }
 
-  void book(TTree& tree, bool fsrEnabled, bool fullDiagnostics = true) {
-    if (fullDiagnostics) {
+  void book(TTree& tree, bool fsrEnabled) {
+    {
       const std::string name = "bp110_no_ebrem_no_fsr_";
       null110.book(tree,name);
       tree.Branch((name+"minus2_log_likelihood").c_str(),&nullScore);
@@ -67,7 +67,7 @@ struct CalorimeterFitTuple {
       tree.Branch((std::string(ebremAndFsr110Prefix)+"rts_index").c_str(),&fsr.families[2].rtsIndex);
       tree.Branch("neutral_ecal_free_loss_fsr_rts_index",&fsr.families[3].rtsIndex);
     }
-    if (fsrEnabled && fullDiagnostics) {
+    if (fsrEnabled) {
       const std::string name = "bp110_fsr_only_";
       fsrOnly110.book(tree,name,FsrTupleLayout::FsrOnly110);
       tree.Branch((name+"rts_index").c_str(),&fsrOnly110.rtsIndex);
@@ -78,17 +78,16 @@ struct CalorimeterFitTuple {
       tree.Branch((name+"measurement_dimensions").c_str(),&fsrOnlyDimensions);
     }
     for (std::size_t i=0;i<tracks.size();++i) {
-      if (!fullDiagnostics && i%2==0) continue; // Ordinary tracks are shared by all material solvers.
       const bool material110 = i==3;
       const std::string name=material110 ? "bp110_ebrem_only_" : prefixes[i];
-      tracks[i].book(tree,name,false,true,fullDiagnostics,material110);
+      tracks[i].book(tree,name,false,material110);
       calo[i].book(tree,name+"rts_");
       if (i%2==0) likelihood[i/2].book(tree,name+"likelihood_");
       tree.Branch((name+"constraint_status").c_str(),&status[i]);
       tree.Branch((name+"constraint_mask").c_str(),&mask[i]);
       tree.Branch((name+"constraint_requested_mask").c_str(),&requestedMask[i]);
       tree.Branch((name+"constraint_error").c_str(),&error[i]);
-      if (i%2) optimization[i/2].book(tree,material110 ? name : name+"optimizer_",fullDiagnostics,material110);
+      if (i%2) optimization[i/2].book(tree,material110 ? name : name+"optimizer_",material110);
       if (material110) tree.Branch((name+"score_valid").c_str(),&materialScoreValid);
     }
   }

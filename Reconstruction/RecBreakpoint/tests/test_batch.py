@@ -74,7 +74,7 @@ class BatchTest(unittest.TestCase):
             job = json.loads((carddir/'job.json').read_text())
             self.assertEqual(job['stages'], ['sim', 'trk', 'calodigi', 'rec', 'breakpoint'])
             self.assertEqual(job['nevt'], 200)
-            self.assertEqual(job['controls']['BP_KICK_SOLVER'], 'ThreeFamilies')
+            self.assertEqual(job['controls']['BP_KICK_SOLVER'], 'ContinuousSimplex')
             self.assertEqual(job['controls']['BP_SELECT_TRUTH_PRODUCTION_ELECTRONS'], '1')
             self.assertNotIn('BP_LOCATION_SCAN_SETUPS', job['controls'])
             self.assertEqual(job['controls']['BP_NEUTRAL_THETA_MRAD'], '25')
@@ -211,7 +211,7 @@ class BatchTest(unittest.TestCase):
         self.prepare(BP_LOCATION_SCAN_SETUPS='')
         job = self.manifest()
         self.assertNotIn('BP_LOCATION_SCAN_SETUPS', job['controls'])
-        self.assertEqual(job['controls']['BP_KICK_SOLVER'], 'ThreeFamilies')
+        self.assertEqual(job['controls']['BP_KICK_SOLVER'], 'ContinuousSimplex')
         self.assertNotIn('fit.LocationScanSetups', Path(job['cards']['breakpoint']).read_text())
         retired = {'BP_LOCATION_SCAN_SETUPS': '110'}
         with self.assertRaisesRegex(ValueError, 'BP_LOCATION_SCAN_SETUPS was removed'):
@@ -287,8 +287,8 @@ class BatchTest(unittest.TestCase):
         for job in jobs:
             self.assertEqual(job['nevt'],200)
             self.assertEqual(job['stages'],['breakpoint'])
-            self.assertEqual(job['controls'].get('BP_INTERVAL_SELECTION_MODE', 'Truth'), 'Truth')
-            self.assertEqual(job['controls']['BP_KICK_SOLVER'],'ThreeFamilies')
+            self.assertNotIn('BP_INTERVAL_SELECTION_MODE', job['controls'])
+            self.assertEqual(job['controls']['BP_KICK_SOLVER'],'ContinuousSimplex')
             self.assertNotIn('BP_LOCATION_SCAN_SETUPS', job['controls'])
             self.assertEqual(job['controls']['BP_TRUTH_OVERRIDE'],'0')
             self.assertEqual(job['controls']['BP_NEUTRAL_ECAL_MEASUREMENT'],'0')
@@ -350,7 +350,7 @@ class BatchTest(unittest.TestCase):
         truth = {'BP_INTERVAL_SELECTION_MODE': 'Truth'}
         reco = ('DiscreteScan', 'ContinuousSimplex', 'Iterated7D')
         invalid = [{}, manual, {'BP_KICK_SOLVER': ''}, {'BP_KICK_SOLVER': 'unknown'},
-                   dict(manual, BP_KICK_SOLVER='ThreeFamilies'),
+                   {'BP_KICK_SOLVER': 'ThreeFamilies'},
                    dict(manual, BP_KICK_SOLVER='FixedSite'),
                    dict(truth, BP_KICK_SOLVER='FixedSite', BP_INTERVALS='0'),
                    {'BP_KICK_SOLVER': 'FixedSite', 'BP_LOSS_STATE_MODE': 'Persistent6D'},
@@ -369,9 +369,8 @@ class BatchTest(unittest.TestCase):
         self.assertFalse((self.repo/'outputs').exists())
 
         # A prepared card contains the same pre-Gaudi validation as a direct run.
-        valid = [{'BP_KICK_SOLVER': solver} for solver in (*reco, 'ThreeFamilies', 'FixedSite')]
+        valid = [{'BP_KICK_SOLVER': solver} for solver in (*reco, 'FixedSite')]
         valid.extend([{'BP_KICK_SOLVER': 'FixedSite', 'BP_MEAN_LOG_LOSS': '0.0'},
-                      dict(truth, BP_KICK_SOLVER='ThreeFamilies'),
                       dict(truth, BP_KICK_SOLVER='FixedSite'),
                       dict(manual, BP_KICK_SOLVER='FixedSite', BP_INTERVALS='0'),
                       dict(manual, BP_KICK_SOLVER='FixedSite', BP_INTERVALS='+5,')])
@@ -396,41 +395,6 @@ class BatchTest(unittest.TestCase):
         self.assertIn('BP_KICK_SOLVER', result.stdout + result.stderr)
         self.prepare(STAGES='trk')
         self.assertEqual(self.manifest()['stages'], ['trk'])
-
-    def test_three_solver_output_checks_row_identity_and_selection(self):
-        solvers = ('FixedSite', 'ContinuousSimplex', 'Iterated7D')
-        for failure in ('none', 'missing_tree', 'missing_endpoint', 'missing_ordinary',
-                        'solver', 'row', 'order', 'selection'):
-            file = MagicMock()
-            trees = {}
-            for solver in solvers:
-                name = 'breakpoint' if solver == 'FixedSite' else 'breakpoint_' + solver
-                tree = MagicMock()
-                rows = [types.SimpleNamespace(event_index=0, input_track_index=i, kick_solver=solver,
-                                              production_electron_track_selected=(i == 1)) for i in range(2)]
-                if solver == 'FixedSite' and failure == 'missing_ordinary':
-                    tree.GetBranch.side_effect = lambda name: name != 'charged_ecal_ordinary_rts_ip_parameters'
-                if solver != 'FixedSite':
-                    missing = {'rts_pt', 'rts_ip_parameters'}
-                    if failure == 'missing_endpoint' and solver == 'Iterated7D':
-                        missing.add('bp110_ebrem_and_fsr_fsr_photon_energy_gev')
-                    tree.GetBranch.side_effect = lambda name, absent=missing: 'ordinary_' not in name and name not in absent
-                if solver == 'Iterated7D':
-                    if failure == 'missing_tree': continue
-                    if failure == 'solver': rows[0].kick_solver = 'FixedSite'
-                    if failure == 'row': rows.pop()
-                    if failure == 'order': rows.reverse()
-                    if failure == 'selection': rows[0].production_electron_track_selected = True
-                tree.__iter__.return_value = rows
-                trees[name] = tree
-            file.Get.side_effect = trees.get
-            with self.subTest(failure=failure):
-                if failure == 'none': batch.verify_solver_families(file, {})
-                else:
-                    with self.assertRaises(RuntimeError): batch.verify_solver_families(file, {})
-                if failure == 'missing_endpoint':
-                    for switch in ('BP_FSR_LOSS', 'BP_BEAM_SPOT_FSR_LOSS'):
-                        batch.verify_solver_families(file, {switch: '0'})
 
     def test_retired_ecal_controls_are_rejected_before_outputs(self):
         import runpy
@@ -519,7 +483,7 @@ class BatchTest(unittest.TestCase):
             (self.repo/'inputs'/f'{stage}-barrel-12.root').write_bytes(b'planning fixture')
         self.env = dict(CEPCSW_BREAKPOINT_DIR=str(self.repo), INPUT_TUPLEPATH='inputs', OUTPUT_TUPLEPATH='outputs',
                         STAGES='trk,breakpoint', NEVT='2', SEED_FIRST='12', SEED_LAST='12', MEMORY_MB='5000',
-                        BP_KICK_SOLVER='ThreeFamilies', DRY_RUN='1', PARTICLES='e-', THETAS='85', TRANSVERSE_MOMENTA='2.0')
+                        BP_KICK_SOLVER='ContinuousSimplex', DRY_RUN='1', PARTICLES='e-', THETAS='85', TRANSVERSE_MOMENTA='2.0')
 
     def prepare(self, **overrides):
         with patch.dict(os.environ, dict(self.env, **overrides), clear=True), contextlib.redirect_stdout(io.StringIO()):

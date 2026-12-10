@@ -4,9 +4,8 @@
 #include <limits>
 
 namespace breakpoint {
-void FreeLossTuple::book(TTree& tree, const std::string& base, bool trials, bool bp110) {
+void FreeLossTuple::book(TTree& tree, const std::string& base, bool bp110) {
   const std::string prefix = bp110 ? base + "optimizer_" : base;
-  m_recordTrials = trials;
   auto branch = [&](const char* suffix, auto* address) {
     tree.Branch((prefix + suffix).c_str(), address);
   };
@@ -68,7 +67,6 @@ void FreeLossTuple::book(TTree& tree, const std::string& base, bool trials, bool
   branch("upper_bound", &m_upper);
   branch("covariance_conditional", &m_covarianceConditional);
   branch("error", &m_error);
-  if (!trials) return;
   branch("trial_s_mm", &m_trialSMm);
   branch("trial_b", &m_trialB);
   branch("trial_nll2", &m_trialNll2); // includes all enabled KF measurements
@@ -138,7 +136,6 @@ void FreeLossTuple::assign(const FreeLossDiagnostics& diagnostic) {
     m_chargedEcalVariance = diagnostic.chargedEcalInnovationVariance;
     m_chargedEcalChi2 = diagnostic.chargedEcalChi2;
   }
-  if (!m_recordTrials) return;
   for (const auto& trial : diagnostic.trials) {
     m_trialSMm.push_back(trial.sMm);
     m_trialB.push_back(trial.b); m_trialNll2.push_back(trial.likelihood.nll2);
