@@ -110,27 +110,6 @@ the interval where the jump is applied. The production-electron truth selector,
 when enabled, chooses **which tracks** to fit. Reconstructed solvers pick
 **where to fit the loss** using the reconstructed measurements.
 
-### Multiple reconstructed kicks
-
-Set `BP_KICK_SOLVER=ContinuousSimplex` and `BP_CONTINUOUS_KICK_COUNT=2`
-to float two locations and two nonnegative losses. The count is configurable
-and defaults to one. Leave FixedSite interval steering unset.
-
-For multiple kicks, ROOT Minuit2 SIMPLEX minimizes the same normalized
-conditional likelihood. The fitter pairs each loss with its location, orders
-the kicks along the measured hit path, and applies them before the next hit
-update. More than one kick may fall in the same hit interval. The result can
-keep the one-kick solution with unused losses set to zero when the additional
-search finds no better converged candidate. The ordinary one-kick solver
-supplies that boundary solution. No truth assignment is used by this search.
-
-BP110 uses one combined ECAL observation for the sum of the losses, optionally
-with floating FSR. Multiple reconstructed kicks require
-`BP_NEUTRAL_ECAL_MEASUREMENT=0`. The tuple records `continuous_kick_count`
-and, for each hypothesis, aligned `breakpoint_interval`,
-`breakpoint_path_length_mm`, and fitted log-loss vectors. A single scalar path
-length remains undefined for a multi-kick result.
-
 ### FixedSite interval selection
 
 | `BP_INTERVAL_SELECTION_MODE` | What happens for each track |
@@ -138,16 +117,12 @@ length remains undefined for a multi-kick result.
 | `Truth` (default) | Choose the eligible interval with the largest assigned Geant4 eBrem loss for the FixedSite control. The free-loss fit estimates the amount. |
 | `Manual` | Requires exactly one zero-based hit index in `BP_INTERVALS`. For example, `5` places the kick just after hit 5 on the way to hit 6. Missing or empty input fails configuration. |
 
-Set `BP_TRUTH_KICK_MODE=Multiple` to fit one loss per eligible hit interval
-with positive Geant4 eBrem loss. Emissions mapped to the same interval share
-one kick. The default is `Single`, which uses the largest group as above.
-This selection has no 1 GeV photon cut. Multiple selects sites from truth and jointly fits the loss
-magnitudes with bounded Minuit2 SIMPLEX using the existing normalized
-conditional likelihood. Each loss is between zero and `BP_FREE_LOSS_MAX_LOG_LOSS`.
-The fit uses the single-site solver when just one eligible site is available.
-Tracks without an eligible site retain the existing no-site handling.
-With `BP_TRUTH_OVERRIDE=1`, the separate truth-override endpoint fixes the
-loss at each selected site to its Geant4 value.
+All four material solvers fit at most one kick per track. Truth FixedSite
+selects the eligible interval with the largest assigned loss, including when
+several photons were emitted. Its site selection has no 1 GeV photon cut.
+The emission-level truth records retain all tagged photons for analysis.
+With `BP_TRUTH_OVERRIDE=1`, the separate diagnostic fixes the loss at the
+selected site to its Geant4 value.
 With `BP_TRUTH_OVERRIDE=0`, the diagnostic produces no track. The flat
 schema stays readable across runs. Its result status is 0, its fit vectors
 are empty, its momentum and score are NaN, and its EDM track index is −1.
@@ -155,18 +130,9 @@ With override enabled, status 2 identifies a truth fit and status 1 identifies
 an ordinary copy when FixedSite found no applicable interval. Negative status
 identifies a failed diagnostic.
 
-Truth Multiple requires truth FixedSite. The combined
-BP110 ECAL projection uses the sum of the fitted log losses in the existing
-total-energy model. Floating FSR is still profiled in that same observation.
-The separate neutral observation in BP111 requires a single kick and is
-incompatible with Multiple.
-
-In the flat tuple, `truth_kick_mode` records the steering and
-`selected_breakpoint_interval` records the selected site list. For BP110,
-`bp110_ebrem_only_rts_fitted_log_loss` and
-`bp110_ebrem_and_fsr_fitted_log_loss` align with their respective
-`breakpoint_interval` vectors in hit order. The scalar `ebrem_log_loss`
-records the total. `ebrem_path_length_mm` is undefined for multiple sites.
+The material location and fitted log-loss vectors contain one entry for a
+successful kick fit. Old flat files can retain the historical
+`continuous_kick_count` and `truth_kick_mode` branches.
 
 For DiscreteScan, ContinuousSimplex or Iterated7D,
 leave the interval mode unset and the list empty. These solvers choose their

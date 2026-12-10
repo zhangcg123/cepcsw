@@ -394,7 +394,9 @@ FSR energy in the calorimeter observation. Hypothesis selection takes
 place in analysis using the saved per-track scores. The breakpoint card and
 generic batch helper require an explicit `BP_KICK_SOLVER`. The named eeHX
 launchers default to `ContinuousSimplex`. Each job runs one of `FixedSite`,
-`DiscreteScan`, `ContinuousSimplex` or `Iterated7D`. Its `breakpoint` track tree
+`DiscreteScan`, `ContinuousSimplex` or `Iterated7D`. Each material fit allows one
+tracker eBrem kick. The [single-kick regression](agents_record/2026-12-11-retire-multiple-material-kicks.md)
+records the comparison with the previous single-kick output. Its `breakpoint` track tree
 contains the selected solver's material results, the ordinary no-site fits
 and the enabled floating-FSR results. The BP110 ordinary track is H₀.
 The breakpoint track fits use outward filtering and RTS smoothing. The three

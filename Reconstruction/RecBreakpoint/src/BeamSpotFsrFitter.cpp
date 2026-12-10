@@ -190,19 +190,15 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
     auto& state=result.smoothed.at(nodes[i]);for(int j=0;j<5;++j)state.mean(j,0)=means[i](j,0);
     for(int a=0;a<5;++a)for(int b=0;b<5;++b)state.covariance(a,b)=covs[i](a,b);
   }
-  int previousInterval=-1;
-  TrackState incoming;
-  for (const auto& material : result.breakpoints) {
-    if (material.index!=previousInterval) incoming=result.smoothed.at(material.index);
+  if (result.breakpoint) {
+    const auto& material=*result.breakpoint;
+    const auto& incoming=result.smoothed.at(material.index);
     TMatrixD f(5,5);
     const auto after=m_adapter.displacedKick(incoming,material.b,material.offsetMm,f);
     const auto momentum=[](const TrackState& state) {
       return std::hypot(1.,state.mean(4,0))/std::abs(state.mean(2,0));
     };
-    diagnostic->materialClosure=std::max(diagnostic->materialClosure,
-        std::abs(momentum(incoming)-momentum(after)*std::exp(material.b)));
-    incoming=after;
-    previousInterval=material.index;
+    diagnostic->materialClosure=std::abs(momentum(incoming)-momentum(after)*std::exp(material.b));
   }
   result.ip=diagnostic->post;
   beam.smoothed=post;beam.smoothedDrho=post.mean(0,0);

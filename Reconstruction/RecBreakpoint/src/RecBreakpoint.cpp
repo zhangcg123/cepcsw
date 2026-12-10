@@ -63,11 +63,12 @@ void assignFsrMaterial(breakpoint::FsrFamilyTuple& family, const breakpoint::Fit
   family.materialIntervals.clear();
   family.materialLosses.clear();
   family.materialPathLengths.clear();
-  for (const auto& kick : fit.breakpoints) {
+  if (fit.breakpoint) {
+    const auto& kick = *fit.breakpoint;
     family.materialIntervals.push_back(kick.index);
     family.materialLosses.push_back(kick.b);
     family.materialPathLengths.push_back(kick.sMm);
-    family.materialB += kick.b;
+    family.materialB = kick.b;
   }
 }
 std::optional<edm4hep::TrackState> recordCalorimeterState(const breakpoint::FitResult& fit,
@@ -158,7 +159,6 @@ StatusCode RecBreakpoint::initialize() {
   m_lossStateModeName = m_lossStateMode.value();
   m_kickSolverName = m_kickSolver.value();
   m_intervalSelectionName = m_intervalSelection.value();
-  m_truthKickModeName = m_truthKickMode.value();
   if (m_kickSolverName == "FixedSite") {
     if (m_intervalSelectionName.empty()) m_intervalSelectionName = "Truth";
     if (m_intervalSelectionName != "Truth" && m_intervalSelectionName != "Manual") {
@@ -171,21 +171,6 @@ StatusCode RecBreakpoint::initialize() {
     }
   } else if (!m_intervalSelectionName.empty() || !m_intervals.value().empty()) {
     error() << "IntervalSelectionMode and BreakpointIntervals require KickSolver=FixedSite" << endmsg;
-    return StatusCode::FAILURE;
-  }
-  if (m_truthKickModeName != "Single" && m_truthKickModeName != "Multiple") {
-    error() << "TruthKickMode must be Single or Multiple" << endmsg;
-    return StatusCode::FAILURE;
-  }
-  if (m_truthKickModeName == "Multiple" &&
-      (m_kickSolverName != "FixedSite" || m_intervalSelectionName != "Truth" || m_neutralEcalMeasurement)) {
-    error() << "TruthKickMode=Multiple requires truth FixedSite without a separate neutral measurement" << endmsg;
-    return StatusCode::FAILURE;
-  }
-  m_recordContinuousKickCount=m_continuousKickCount.value();
-  if (m_recordContinuousKickCount<1 || (m_recordContinuousKickCount>1 &&
-      (m_kickSolverName!="ContinuousSimplex" || m_neutralEcalMeasurement))) {
-    error() << "ContinuousKickCount above one requires ContinuousSimplex without a separate neutral measurement" << endmsg;
     return StatusCode::FAILURE;
   }
   m_recordEcalConstraintInput = m_caloConstraintInput.value();
@@ -422,11 +407,9 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("smoothed_native_measurement_chi2", &m_smoothedNativeChi2);
   m_tree->Branch("smoothed_seed_chi2", &m_smoothedSeedChi2);
   m_tree->Branch("kick_solver", &m_kickSolverName);
-  m_tree->Branch("continuous_kick_count", &m_recordContinuousKickCount);
   m_tree->Branch("truth_override_rts_kick_s_mm", &m_truthKickSMm);
   m_tree->Branch("loss_state_mode", &m_lossStateModeName);
   m_tree->Branch("interval_selection_mode", &m_intervalSelectionName);
-  m_tree->Branch("truth_kick_mode", &m_truthKickModeName);
   m_truthOwnership.book(*m_tree);
   m_tree->Branch("interval_selection_status", &m_intervalSelectionStatus);
   m_tree->Branch("interval_selection_error", &m_intervalSelectionError);
@@ -589,7 +572,7 @@ StatusCode RecBreakpoint::execute() {
   settings.chargedEcalEnergyMode = breakpoint::parseChargedEnergyMode(m_recordChargedEcalEnergyMode);
   const breakpoint::FreeLossSettings freeLossControls{m_freeLossMax.value(),
       static_cast<unsigned>(m_freeLossMaxCalls.value()), m_freeLossTolerance.value(),
-      m_kickSolverName, static_cast<unsigned>(m_recordContinuousKickCount)};
+      m_kickSolverName};
   const bool searchLocation = m_kickSolverName != "FixedSite";
   const std::array<bool,3> constraintEnabled{{m_beamSpotConstraint.value(),
       m_chargedEcalMeasurement.value(), m_neutralEcalMeasurement.value()}};
@@ -741,7 +724,6 @@ StatusCode RecBreakpoint::execute() {
     m_intervalSelectionStatus = 0; m_intervalSelectionError.clear();
     m_selectedIntervals.clear(); m_intervalTruthLoss.clear(); m_intervalTruthZ.clear();
     m_intervalTruthTrack = -1; m_intervalTruthDistance = nan;
-    settings.intervalMeanLogLoss.clear();
     m_truthOwnership.reset();
     m_truthOverrideStatus = 0; m_truthG4Track = -1; m_truthMaxDistance = nan;
     m_truthOverrideError.clear(); m_truthIntervals.clear(); m_truthZ.clear(); m_truthB.clear();
@@ -873,7 +855,7 @@ StatusCode RecBreakpoint::execute() {
           auto variant=referenceObservations();
           if (!variant.beamSpot || !variant.chargedEcalEnergy)
             throw std::runtime_error("FSR-only110 requires beam and charged ECAL observations");
-          variant.intervals.clear();variant.intervalMeanLogLoss.clear();
+          variant.intervals.clear();
           variant.beamSpotFsrLoss=true;variant.delayedNeutral=false;
           variant.resolvedEcalSum=variant.chargedEcalEnergyMode==breakpoint::ChargedEnergyMode::ElectronPhoton
               && variant.neutralEcalEnergy.has_value();
@@ -883,7 +865,7 @@ StatusCode RecBreakpoint::execute() {
           calo.fsrOnlyEnergy=variant.chargedEcalEnergy->first;
           calo.fsrOnlyError=variant.chargedEcalEnergy->second;
           auto fit=fitter.fit(variant);
-          if (!fit.beamFsr || !fit.breakpoints.empty())
+          if (!fit.beamFsr || fit.breakpoint)
             throw std::runtime_error("FSR-only110 requires a 5D fit without material breakpoints");
           calo.fsrOnly110.assign(*fit.beamFsr,3);
           assignFsrMaterial(calo.fsrOnly110, fit);
@@ -920,16 +902,10 @@ StatusCode RecBreakpoint::execute() {
         } else {
           m_intervalTruthTrack = match.g4TrackID;
           m_intervalTruthDistance = match.maxEndpointDistance;
-          auto select=[&](const TruthBreakpointLoss& loss) {
-            settings.intervals.push_back(loss.hitIndex);
-            m_intervalTruthLoss.push_back(loss.ebremLoss);
-            m_intervalTruthZ.push_back(loss.retainedFraction);
-          };
-          if (m_truthKickModeName == "Multiple") {
-            for (const auto& loss : ownedMatch.breakpoints)
-              if (loss.ebremLoss > 0.) select(loss);
-          } else if (const auto* largest = largestOwnedBreakpoint()) {
-            select(*largest);
+          if (const auto* largest = largestOwnedBreakpoint()) {
+            settings.intervals = {largest->hitIndex};
+            m_intervalTruthLoss.push_back(largest->ebremLoss);
+            m_intervalTruthZ.push_back(largest->retainedFraction);
           }
           m_intervalSelectionStatus = !settings.intervals.empty() ? 2 : ownedMatch.emissions.empty() ? 3 : 4;
         }
@@ -955,7 +931,6 @@ StatusCode RecBreakpoint::execute() {
       };
       auto noKick = settings;
       noKick.intervals.clear();
-      noKick.intervalMeanLogLoss.clear();
       OptionalFit ordinary;
       try {
         ordinary = fitter.fit(noKick);
@@ -991,9 +966,7 @@ StatusCode RecBreakpoint::execute() {
             << " minuit_status=" << freeFit.diagnostics.minuitStatus << endmsg;
       }
       auto recordSearchedSites=[&](const auto& fit) {
-        if (!searchLocation || fit.breakpoints.empty()) return;
-        m_selectedIntervals.clear();
-        for (const auto& kick : fit.breakpoints) m_selectedIntervals.push_back(kick.index);
+        if (searchLocation && fit.breakpoint) m_selectedIntervals = {fit.breakpoint->index};
       };
       if (materialFit) recordSearchedSites(*materialFit);
       if (ordinary) {
@@ -1372,7 +1345,7 @@ StatusCode RecBreakpoint::execute() {
               const double before = found == ownedMatch.breakpoints.end() ?
                   std::numeric_limits<double>::quiet_NaN() : found->momentumBefore;
               const double b = -std::log(retained);
-              oracleSettings.intervalMeanLogLoss.emplace(interval, b);
+              oracleSettings.meanLogLoss = b;
               m_truthIntervals.push_back(interval); m_truthZ.push_back(retained);
               m_truthB.push_back(b); m_truthMomentumBefore.push_back(before);
               m_truthEbremLoss.push_back(loss); m_truthTX0.push_back(truth.truthTX0);
@@ -1411,7 +1384,8 @@ StatusCode RecBreakpoint::execute() {
           m_truthSmoothedProcess = truthRTS.smoothedProcessChi2;
           m_truthSmoothedNative = truthRTS.smoothedNativeMeasurementChi2;
           m_truthSmoothedSeed = truthRTS.smoothedSeedChi2;
-          for (const auto& loss : truthRTS.breakpoints) {
+          if (truthRTS.breakpoint) {
+            const auto& loss = *truthRTS.breakpoint;
             m_truthRTSLoss.push_back(loss.b);
             m_truthRTSLossVariance.push_back(0.); // Truth loss is fixed.
           }

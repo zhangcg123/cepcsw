@@ -1,118 +1,14 @@
 #include "FreeLossFitter.h"
 #include "SevenDimensionalFit.h"
-#include "Math/Functor.h"
-#include "Minuit2/Minuit2Minimizer.h"
-#include <algorithm>
-#include <numeric>
 
 namespace breakpoint {
-namespace {
-KickFitResult fitMultipleKicks(const BreakpointFitter& fitter,
-    FitSettings settings,
-    const FreeLossSettings& controls, bool moving) {
-  KickFitResult result;
-  const auto sites=settings.intervals;
-  const auto size=moving ? controls.continuousKickCount : sites.size();
-  const auto range=moving ? fitter.materialPath().searchRange() : MaterialSearchRange{};
-  const auto dimensions=moving ? 2*size : size;
-  for (int site : sites) settings.intervalMeanLogLoss.emplace(site,0.);
-  auto evaluate=[&](const double* values, FreeLossTrialPhase phase) {
-    const double totalLoss = std::accumulate(values, values + size, 0.);
-    // Multiple sites have no single path coordinate.
-    return result.evaluateTrial(totalLoss, std::numeric_limits<double>::quiet_NaN(), phase, [&] {
-      if (moving) {
-        settings.conditionalKicks.clear();
-        for (std::size_t i=0;i<size;++i)
-          settings.conditionalKicks.push_back({range.at(values[size+i]),values[i]});
-        std::stable_sort(settings.conditionalKicks.begin(),settings.conditionalKicks.end(),
-                         [](const auto& a,const auto& b) {return a.sMm<b.sMm;});
-      } else {
-        for (std::size_t i=0;i<size;++i) settings.intervalMeanLogLoss.at(sites[i])=values[i];
-      }
-      return fitter.fit(settings);
-    });
-  };
-  std::vector<double> best;
-  double bestScore=std::numeric_limits<double>::infinity();
-  // The same native conditional trajectory scores every loss vector. Use a
-  // simplex because a profiled FSR energy can move onto or off its zero bound.
-  ROOT::Math::Functor objective([&](const double* values) {
-    try {
-      evaluate(values,FreeLossTrialPhase::Minimize);
-      return result.trials.back().likelihood.nll2;
-    } catch (const std::exception&) {
-      return 1.e30;
-    }
-  },dimensions);
-  auto minimize=[&](const std::vector<double>& start) {
-    ++result.attempts;
-    ROOT::Minuit2::Minuit2Minimizer optimizer(ROOT::Minuit2::kSimplex);
-    optimizer.SetFunction(objective);
-    optimizer.SetMaxFunctionCalls(controls.maxCallsPerStart);
-    optimizer.SetTolerance(controls.tolerance);
-    optimizer.SetPrintLevel(-1);
-    for (std::size_t i=0;i<size;++i)
-      optimizer.SetLimitedVariable(i,"b"+std::to_string(i),start[i],.05*controls.maxLogLoss,0.,controls.maxLogLoss);
-    if (moving)
-      for (std::size_t i=0;i<size;++i)
-        optimizer.SetLimitedVariable(size+i,"u"+std::to_string(i),start[size+i],.04,0.,1.);
-    if (!optimizer.Minimize() || !std::isfinite(optimizer.MinValue()) || optimizer.MinValue()>=1.e30)
-      return;
-    ++result.converged;
-    if (optimizer.MinValue()<bestScore) {
-      bestScore=optimizer.MinValue();
-      best.assign(optimizer.X(),optimizer.X()+dimensions);
-      result.minuitStatus=optimizer.Status();
-    }
-  };
-  if (moving) {
-    // The one-kick solution is a feasible boundary of the larger model.
-    auto single=fitMaterialKick(fitter,settings,controls,KickSolver::ContinuousSimplex,std::nullopt);
-    result.calls=single.calls;
-    result.trials=std::move(single.trials);
-    if (single.fitted) {
-      std::vector<double> start(dimensions,0.);
-      const double anchor=(single.sMm-range.lower)/(range.upper-range.lower);
-      start[0]=single.b;
-      start[size]=std::clamp(anchor,0.,1.);
-      for (std::size_t i=1;i<size;++i) start[size+i]=double(i)/size;
-      const double score=objective(start.data());
-      if (score<1.e30) {best=start;bestScore=score;}
-      for (std::size_t i=1;i<size;++i) start[i]=.025*controls.maxLogLoss;
-      minimize(start);
-    }
-  }
-  for (double totalStart : {.01,.15,.6}) {
-    std::vector<double> start(dimensions,controls.maxLogLoss*totalStart/size);
-    if (moving)
-      for (std::size_t i=0;i<size;++i)
-        start[size+i]=totalStart*.45+(.95-totalStart)*double(i+1)/(size+1);
-    minimize(start);
-  }
-  if (best.empty()) {
-    result.error="No accepted multiple-kick material fit";
-    return result;
-  }
-  result.fitted=evaluate(best.data(),FreeLossTrialPhase::Repeat);
-  result.likelihood=result.trials.back().likelihood;
-  if (std::abs(result.likelihood.nll2-bestScore)>1.e-7)
-    throw std::runtime_error("Multiple-kick minimum did not reproduce");
-  result.b=result.trials.back().b;
-  result.locationActive=result.b>0.;
-  result.status=2;
-  return result;
-}
-} // namespace
-
 FreeLossFitResult FreeLossFitter::fit(const FitSettings& ordinary, const FreeLossSettings& controls) const {
   FreeLossFitResult result;
   auto& diagnostic = result.diagnostics;
   diagnostic.solver = controls.kickSolver;
   try {
     const auto solver = parseKickSolver(controls.kickSolver);
-    const bool moving=solver==KickSolver::ContinuousSimplex && controls.continuousKickCount>1;
-    const bool multiple=moving || ordinary.intervals.size()>1;
-    if (ordinary.intervals.size()>1 && solver!=KickSolver::FixedSite) {
+    if (ordinary.intervals.size()>1) {
       diagnostic.status = FreeLossStatus::Unsupported;
       diagnostic.error = "The material hypothesis has one kick";
       return result;
@@ -123,12 +19,9 @@ FreeLossFitResult FreeLossFitter::fit(const FitSettings& ordinary, const FreeLos
         diagnostic.status = FreeLossStatus::NoInterval;
         return result;
       }
-      if (!multiple) fixedS = m_fitter.materialPath().atHit(ordinary.intervals.front());
+      fixedS = m_fitter.materialPath().atHit(ordinary.intervals.front());
     }
-    auto settings = ordinary;
-    settings.intervalMeanLogLoss.clear();
-    auto best = multiple ? fitMultipleKicks(m_fitter,settings,controls,moving)
-                         : fitMaterialKick(m_fitter,settings,controls,solver,fixedS);
+    auto best = fitMaterialKick(m_fitter,ordinary,controls,solver,fixedS);
     diagnostic.attempts = best.attempts;
     diagnostic.converged = best.converged;
     diagnostic.calls = best.calls;
@@ -144,16 +37,15 @@ FreeLossFitResult FreeLossFitter::fit(const FitSettings& ordinary, const FreeLos
     if (!std::isfinite(best.b) || !std::isfinite(best.likelihood.nll2) ||
         !std::isfinite(endpoint.ip.omega) || endpoint.ip.omega == 0)
       throw std::runtime_error("Invalid accepted material solution");
-    if (!multiple) diagnostic.interval = m_fitter.materialPath().owner(best.sMm);
+    diagnostic.interval = m_fitter.materialPath().owner(best.sMm);
     diagnostic.b = best.b;
     diagnostic.sMm = best.sMm;
     diagnostic.locationActive = best.locationActive;
     diagnostic.lowerBound = best.b == 0.;
-    diagnostic.upperBound = std::any_of(endpoint.breakpoints.begin(),endpoint.breakpoints.end(),
-        [&](const auto& kick) {return kick.b==controls.maxLogLoss;});
+    diagnostic.upperBound = best.b == controls.maxLogLoss;
     diagnostic.likelihood = best.likelihood;
     diagnostic.neutralEcal = endpoint.neutralEcal;
-    if (settings.chargedEcalEnergy) {
+    if (ordinary.chargedEcalEnergy) {
       diagnostic.chargedEcalPredictedEnergy = endpoint.chargedEcalPredictedEnergy;
       diagnostic.chargedEcalResidual = endpoint.chargedEcalResidual;
       diagnostic.chargedEcalInnovationVariance = endpoint.chargedEcalInnovationVariance;

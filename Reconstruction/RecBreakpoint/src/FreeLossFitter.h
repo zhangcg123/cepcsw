@@ -13,7 +13,6 @@ struct FreeLossSettings {
   unsigned maxCallsPerStart = 180;
   double tolerance = .001;
   std::string kickSolver = "FixedSite";
-  unsigned continuousKickCount = 1;
 };
 
 enum class FreeLossStatus { NotAttempted = 0, NoInterval = 1, Applied = 2,

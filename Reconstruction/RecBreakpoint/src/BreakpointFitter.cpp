@@ -89,7 +89,7 @@ TrackLikelihoodResult evaluateFitLikelihood(const FitResult& result) {
     throw std::runtime_error("Complete RTS score unavailable: " + result.smoothedChi2Error);
   if (!result.gaussianModel)
     throw std::runtime_error("Gaussian model unavailable: " + result.gaussianModelError);
-  if (std::isfinite(result.kickSMm) || result.breakpoints.size()>1)
+  if (std::isfinite(result.kickSMm))
     return conditionalLikelihood(*result.gaussianModel);
   auto score = result.chargedEcalStep
       ? evaluateTrackLikelihood(*result.gaussianModel)
@@ -124,56 +124,9 @@ const MaterialKickPath& BreakpointFitter::materialPath() const {
 FitResult BreakpointFitter::fit(const FitSettings& input) const {
   const auto& hits = m_hits;
   auto settings=input;
-  if (!settings.conditionalKicks.empty() || settings.intervals.size()>1) {
-    const auto& path = materialPath();
-    std::vector<IntervalResult> kicks;
-    double totalB=0.;
-    auto append=[&](int site,double b,double s,double offset) {
-      if (!std::isfinite(b) || b<0.) throw std::invalid_argument("Invalid multiple-kick material loss");
-      kicks.push_back({site,b,s,offset});
-      totalB+=b;
-    };
-    if (settings.conditionalKicks.empty()) {
-      if (std::adjacent_find(settings.intervals.begin(),settings.intervals.end(),
-                             std::greater_equal<int>())!=settings.intervals.end() ||
-          settings.intervalMeanLogLoss.size()!=settings.intervals.size())
-        throw std::invalid_argument("Multiple fixed kicks require ordered distinct sites and a loss per site");
-      for (int site : settings.intervals) append(site,settings.intervalMeanLogLoss.at(site),path.atHit(site),0.);
-    } else {
-      if (settings.conditionalKicks.size()<2)
-        throw std::invalid_argument("Multiple moving kicks require at least two sites");
-      settings.intervals.clear();
-      for (const auto& kick : settings.conditionalKicks) {
-        if (!kicks.empty() && kick.sMm<kicks.back().sMm)
-          throw std::invalid_argument("Moving kicks must be in path order");
-        const int site=path.owner(kick.sMm);
-        append(site,kick.b,kick.sMm,kick.sMm-path.atHit(site));
-        settings.intervals.push_back(site);
-      }
-    }
-    if (!std::isfinite(std::exp(totalB)))
-      throw std::invalid_argument("Invalid total material loss");
-    settings.captureGaussianModel=true;
-    const bool resolved=combineResolvedEcalMeasurements(settings);
-    if (settings.neutralEcalEnergy || settings.delayedNeutral)
-      throw std::invalid_argument("Multiple kicks require a single combined ECAL observation");
-    if (settings.beamSpotFsrLoss) {
-      auto result=fitBeamSpotFsr(hits,settings,std::numeric_limits<double>::quiet_NaN(),totalB);
-      result.resolvedEcalSum=resolved;
-      return result;
-    }
-    auto first=fitMaterialRTS(hits,settings,totalB,std::move(kicks));
-    first.resolvedEcalSum=resolved;
-    return first;
-  }
-  if (!settings.intervals.empty()) {
-    const int site=settings.intervals.front();
-    for (const auto& entry:settings.intervalMeanLogLoss)
-      if (entry.first!=site) throw std::invalid_argument("Loss value outside selected site");
-    const auto fixed=settings.intervalMeanLogLoss.find(site);
-    const double b=fixed==settings.intervalMeanLogLoss.end() ? settings.meanLogLoss : fixed->second;
-    return fitConditional(settings,materialPath().atHit(site),b);
-  }
+  if (settings.intervals.size()>1) throw std::invalid_argument("At most one material kick is supported");
+  if (!settings.intervals.empty())
+    return fitConditional(settings,materialPath().atHit(settings.intervals.front()),settings.meanLogLoss);
   if (settings.beamSpotFsrLoss) {
     return fitBeamSpotFsr(hits, settings);
   }
@@ -184,7 +137,6 @@ FitResult BreakpointFitter::fit(const FitSettings& input) const {
       settings.chargedEcalEnergyMode==ChargedEnergyMode::ElectronPhoton))
     throw std::invalid_argument("No-breakpoint fit only supports electron-only charged energy");
   if (hits.size()<3) throw std::runtime_error("Insufficient hits");
-  if (!settings.intervalMeanLogLoss.empty()) throw std::invalid_argument("Loss value without a selected site");
 
   auto first=fitNoBreakpointRTS(hits, settings);
   first.resolvedEcalSum=resolvedSum;
@@ -200,7 +152,6 @@ FitResult BreakpointFitter::fitConditional(const FitSettings& input, double sMm,
   auto settings=input;
   settings.intervals={site};
   settings.meanLogLoss=b;
-  settings.intervalMeanLogLoss.clear();
   settings.captureGaussianModel=true;
   const bool resolved=combineResolvedEcalMeasurements(settings);
   if (settings.beamSpotFsrLoss) {
@@ -214,7 +165,7 @@ FitResult BreakpointFitter::fitConditional(const FitSettings& input, double sMm,
       settings.chargedEcalEnergyMode==ChargedEnergyMode::ElectronPhoton)
     throw std::invalid_argument("Separate photon observation requires electron-only charged energy");
   const double offset=sMm-path.atHit(site);
-  auto first=fitMaterialRTS(hits,settings,b,{{site,b,sMm,offset}});
+  auto first=fitMaterialRTS(hits,settings,{site,b,sMm,offset});
   first.kickSMm=sMm;
   first.resolvedEcalSum=resolved;
   return first;
@@ -313,10 +264,11 @@ FitResult BreakpointFitter::fitNoBreakpointRTS(const std::vector<edm4hep::Tracke
 }
 
 FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit>& hits,
-    const FitSettings& settings,double b,std::vector<IntervalResult> kicks) const {
-  const int interval=kicks.front().index;
+    const FitSettings& settings,const IntervalResult& material) const {
+  const int interval=material.index;
+  const double b=material.b;
   FitResult result;
-  result.breakpoints=std::move(kicks);
+  result.breakpoint=material;
   const auto seed = m_adapter.seed(hits, settings.seedScale, settings.beamSpot);
   result.beamSpot = seed.beamSpot;
   result.predicted.push_back(seed.predicted);
@@ -368,15 +320,11 @@ FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit
     result.neutralEcal=std::move(neutral);
     return filtered;
   };
-  auto material=result.breakpoints.begin();
   for (int i=0;i+1<static_cast<int>(hits.size());++i) {
     auto live=result.filtered.back();
     TMatrixD kick(5,5); kick.UnitMatrix();
-    while (material!=result.breakpoints.end() && material->index==i) {
-      TMatrixD jacobian(5,5);
-      live=m_adapter.displacedKick(live,material->b,material->offsetMm,jacobian);
-      kick=jacobian*kick;
-      ++material;
+    if (i==interval) {
+      live=m_adapter.displacedKick(live,b,material.offsetMm,kick);
       if (settings.neutralEcalEnergy) {
         neutralReference=live;
         if (!settings.delayedNeutral) live=observeNeutral(live);
@@ -589,7 +537,7 @@ void BreakpointFitter::scoreSmoothed(const std::vector<edm4hep::TrackerHit>& hit
           throw std::runtime_error("Invalid smoothed process penalty");
         process+=std::max(0.,penalty);
       }
-      const double neutral = result.neutralEcal && i == static_cast<std::size_t>(result.breakpoints.front().index+1)
+      const double neutral = result.neutralEcal && i == static_cast<std::size_t>(result.breakpoint->index+1)
           ? result.neutralEcal->smoothedChi2 : 0.;
       result.smoothedMeasurementChi2[i]=measurement.affine+neutral;
       result.smoothedNativeMeasurementChi2[i]=measurement.native;

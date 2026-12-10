@@ -53,7 +53,7 @@ int main() {
   null.chargedEcalEnergy=std::make_pair(10.,.2);
   null.neutralEcalEnergy=std::make_pair(3.,.1);
   if (!combineResolvedEcalMeasurements(null,true) || !null.intervals.empty() ||
-      !null.intervalMeanLogLoss.empty() || null.meanLogLoss!=0)
+      null.meanLogLoss!=0)
     throw std::runtime_error("Resolved scan null introduced a loss parameter");
   close(null.chargedEcalEnergy->first,13.);
   close(null.chargedEcalEnergy->second,std::hypot(.2,.1));

@@ -19,6 +19,21 @@ spec.loader.exec_module(batch)
 
 
 class BatchTest(unittest.TestCase):
+    def test_material_fit_accepts_only_one_kick(self):
+        import runpy
+        card = REPO/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'
+        for solver, key, legacy_default, multiple in (
+            ('ContinuousSimplex', 'BP_CONTINUOUS_KICK_COUNT', '1', '2'),
+            ('FixedSite', 'BP_TRUTH_KICK_MODE', 'Single', 'Multiple'),
+        ):
+            with self.subTest(solver=solver):
+                batch.validate_kick_steering({'BP_KICK_SOLVER': solver, key: legacy_default})
+                steering = {'BP_KICK_SOLVER': solver, key: multiple}
+                with self.assertRaisesRegex(ValueError, 'one material kick'):
+                    batch.validate_kick_steering(steering)
+                with patch.dict(os.environ, steering, clear=True), self.assertRaisesRegex(ValueError, 'one material kick'):
+                    runpy.run_path(str(card))
+
     def test_retired_calorimeter_controls_are_rejected(self):
         import runpy
         card = self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'

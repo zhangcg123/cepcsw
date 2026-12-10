@@ -29,7 +29,7 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             # Reuse the exact maintained relation-driven reader, without
             # linking the GSF algorithm plugin or changing its implementation.
             ../RecGsfTracking/src/TruthBHLossEventData.cpp
-    LINK RecBreakpointHelpers RecBreakpointLikelihood ROOT::Minuit2 TrackSystemSvcLib Gaudi::GaudiKernel
+    LINK RecBreakpointHelpers RecBreakpointLikelihood TrackSystemSvcLib Gaudi::GaudiKernel
          k4FWCore::k4FWCore EDM4HEP::edm4hep EDM4HEP::edm4hepDict
          GsfTruthEventData GsfTruthEventDataDict
          ${ROOT_LIBRARIES} ${LCIO_LIBRARIES})

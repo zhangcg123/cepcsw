@@ -44,8 +44,8 @@ void RtsTrackTuple::Endpoint::assign(const FitResult& fit, double bz) {
   kickSMm = fit.kickSMm;
   parameters = {ip.D0, ip.phi, ip.omega, ip.Z0, ip.tanLambda};
   covariance.assign(ip.covMatrix.begin(), ip.covMatrix.end());
-  for (const auto& item : fit.breakpoints) {
-    loss.push_back(item.b);
+  if (fit.breakpoint) {
+    loss.push_back(fit.breakpoint->b);
     lossVariance.push_back(0.); // Conditional on the supplied kick.
   }
 }
@@ -125,9 +125,9 @@ void RtsTrackTuple::assign(const FitResult& fit, double bz, int status,
   m_smoothedChi2 = fit.smoothedTotalChi2;
   m_smoothedStatus = fit.smoothedChi2Status;
   m_smoothedError = fit.smoothedChi2Error;
-  for (const auto& loss : fit.breakpoints) {
-    m_intervals.push_back(loss.index);
-    m_kickPathLengths.push_back(loss.sMm);
+  if (fit.breakpoint) {
+    m_intervals.push_back(fit.breakpoint->index);
+    m_kickPathLengths.push_back(fit.breakpoint->sMm);
   }
   m_forwardLocal = fit.localChi2;
   m_smoothedLocal = fit.smoothedChi2;
@@ -212,10 +212,9 @@ void PhotonCaloTuple::reset() {
 
 void PhotonCaloTuple::assign(const FitResult& fit, const KalmanAdapter& adapter) {
   reset();
-  if (fit.breakpoints.empty() || fit.breakpoints.front().b == 0.) return;
+  if (!fit.breakpoint || fit.breakpoint->b == 0.) return;
   try {
-    if (fit.breakpoints.size()!=1) throw std::runtime_error("Photon projection requires one breakpoint");
-    const auto& kick=fit.breakpoints.front();
+    const auto& kick=*fit.breakpoint;
     m_hit=kick.index;
     if (m_hit<0 || m_hit>=static_cast<int>(fit.smoothed.size()))
       throw std::runtime_error("Photon source has no smoothed upstream state");

@@ -7,21 +7,14 @@
 #include "ChargedEnergyMeasurement.h"
 #include "TrackLikelihood.h"
 #include <vector>
-#include <map>
 #include <optional>
 
 namespace breakpoint {
 struct BeamSpotFsrResult;
-struct ConditionalKick {
-  double sMm, b;
-};
 struct FitSettings {
   std::vector<int> intervals; // i selects the outward transition hit[i] -> hit[i+1]
   double meanLogLoss = 0;
   double seedScale = 1;
-  // Overrides of the fixed physical loss on selected intervals.
-  std::map<int, double> intervalMeanLogLoss;
-  std::vector<ConditionalKick> conditionalKicks; // ordered moving sites for this trial
   std::optional<std::pair<double, double>> chargedEcalEnergy; // measured E, sigma [GeV]; terminal RTS measurement
   ChargedEnergyMode chargedEcalEnergyMode = ChargedEnergyMode::ElectronPhoton;
   bool resolvedEcalSum = false; // internal110 routing; never a configurable option
@@ -91,7 +84,7 @@ struct FitResult {
   double smoothedSeedChi2 = 0, smoothedTotalChi2 = 0;
   int smoothedChi2Status = 0;
   std::string smoothedChi2Error;
-  std::vector<IntervalResult> breakpoints;
+  std::optional<IntervalResult> breakpoint;
   double chargedEcalPredictedEnergy = 0, chargedEcalResidual = 0;
   double chargedEcalInnovationVariance = 0, chargedEcalChi2 = 0;
   double chargedEcalPostfitChi2 = 0;
@@ -122,8 +115,7 @@ private:
   FitResult fitNoBreakpointRTS(const std::vector<edm4hep::TrackerHit>& hits,
                        const FitSettings& settings) const;
   FitResult fitMaterialRTS(const std::vector<edm4hep::TrackerHit>& hits,
-                          const FitSettings& settings, double b,
-                          std::vector<IntervalResult> kicks) const;
+                          const FitSettings& settings, const IntervalResult& material) const;
   void scoreSmoothed(const std::vector<edm4hep::TrackerHit>& hits, FitResult& result,
       const std::vector<TMatrixD>& predictedMeans, const std::vector<TMatrixD>& predictedCovs,
       const std::vector<TMatrixD>& smoothedMeans, const std::vector<TMatrixD>& noises,

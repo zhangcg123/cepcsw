@@ -21,7 +21,6 @@ std::optional<FitResult> Null110Reference::run(const BreakpointFitter& fitter,
   try {
     auto settings=observations;
     settings.intervals.clear();
-    settings.intervalMeanLogLoss.clear();
     settings.captureGaussianModel=true;
     settings.beamSpotFsrLoss=false;
     settings.delayedNeutral=false;
