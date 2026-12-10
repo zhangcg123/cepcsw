@@ -1195,34 +1195,35 @@ StatusCode RecBreakpoint::execute() {
         }
         if (constrained[1]) {calo.fsr.assignElectron(1,constrained[1]->ip);assignFsrMaterial(calo.fsr.families[1], *constrained[1]);calo.fsr.families[1].mask=1;}
         calo.fsr.families[0].error=calo.fsr.families[1].error="FSR undetermined without ECAL; tracker-only endpoint retained";
-        if (finalMaterialStage>=1) {
-          const int stage=finalMaterialStage+1;
+        if (m_chargedEcalMeasurement || m_neutralEcalMeasurement) {
+          const bool separateNeutral = m_neutralEcalMeasurement;
+          const int setup = separateNeutral ? 111 : 110;
+          const int familyIndex = finalMaterialStage + 1;
+          auto& family = calo.fsr.families[familyIndex];
+          auto* fsrOutput = separateNeutral ? neutralEcalFsrOutput : chargedEcalFsrOutput;
           try {
             if(!m_chargedEcalMeasurement || m_chargedEcalMeasurementStatus!=2 || !m_beamSpotConstraint)
               throw std::runtime_error("Beam/charged ECAL observation unavailable");
-            if(stage==3 && m_collectedNeutralStatus!=2)
+            if(separateNeutral && m_collectedNeutralStatus!=2)
               throw std::runtime_error("Separate neutral ECAL observation unavailable");
             auto variant=settings;variant.beamSpot=m_recordBeamSpotSettings;
             variant.beamSpotFsrLoss=true;variant.resolvedEcalSum=false;variant.delayedNeutral=false;
             variant.chargedEcalEnergy=std::make_pair(chargedEnergy,chargedError);
             variant.neutralEcalEnergy.reset();
-            variant.chargedEcalEnergyMode=stage==2 && material
+            variant.chargedEcalEnergyMode=!separateNeutral && material
                 ? breakpoint::ChargedEnergyMode::ElectronPhoton : breakpoint::ChargedEnergyMode::ElectronOnly;
             if(m_collectedNeutralStatus==2) {
-              if(stage==2) {
+              if (!separateNeutral) {
                 variant.chargedEcalEnergy = breakpoint::sumEcalMeasurements(
                     *variant.chargedEcalEnergy, {neutralEnergy, neutralError});
               } else variant.neutralEcalEnergy=std::make_pair(neutralEnergy,neutralError);
             }
             if (!material) {
               if (m_intervalSelectionStatus<0) throw std::runtime_error(m_intervalSelectionError);
-              if (stage==2) {
-                // With no site the joint view can only repeat the shared FSR-only endpoint.
-                calo.fsr.families[stage]=calo.fsrOnly110;
-                calo.fsr.families[stage].rtsIndex=-1;
-              } else {
-                throw std::runtime_error("Separate neutral stage requires a material site");
-              }
+              if (separateNeutral) throw std::runtime_error("Separate neutral stage requires a material site");
+              // With no site the joint view repeats the shared FSR-only endpoint.
+              family = calo.fsrOnly110;
+              family.rtsIndex = -1;
             } else {
               auto fitted=optimize(variant);
               if(!fitted.fitted) {
@@ -1233,28 +1234,27 @@ StatusCode RecBreakpoint::execute() {
                 throw std::runtime_error(detail.str());
               }
               const auto& experiment=*fitted.fitted;
-              const auto& previousFsr=experiment.beamFsr;
-              if(!previousFsr)throw std::runtime_error("Missing FSR diagnostics");
-              calo.fsr.assign(stage,*previousFsr,stage==2 ? 3 : 7);
-              assignFsrMaterial(calo.fsr.families[stage], experiment);
+              const auto& fittedFsr=experiment.beamFsr;
+              if(!fittedFsr)throw std::runtime_error("Missing FSR diagnostics");
+              calo.fsr.assign(familyIndex, *fittedFsr, separateNeutral ? 7 : 3);
+              assignFsrMaterial(family, experiment);
               breakpoint::CaloStateTuple caloState;
-              auto* fsrOutput = stage==2 ? chargedEcalFsrOutput : neutralEcalFsrOutput;
-              calo.fsr.families[stage].rtsIndex=publishTrack(*fsrOutput,experiment,hits,m_bz,adapter,caloState);
+              family.rtsIndex=publishTrack(*fsrOutput,experiment,hits,m_bz,adapter,caloState);
               if(m_verbose) {
                 info()<<std::setprecision(17)<<"BeamSpotFSR mode=primary event="<<m_event<<" track="<<m_trackIndex
-                      <<" setup="<<(stage==2 ? 110 : 111)<<" energy="<<previousFsr->energy
-                      <<" variance="<<previousFsr->variance<<" primaryEcal="<<previousFsr->firstEcalPart
-                      <<" neutral="<<previousFsr->neutralPart<<" boundary="<<previousFsr->activeMask
-                      <<" materialClosure="<<previousFsr->materialClosure<<" closure="<<previousFsr->nonlinearClosure<<" nll2="<<previousFsr->likelihood.nll2<<endmsg;
+                      <<" setup="<<setup<<" energy="<<fittedFsr->energy
+                      <<" variance="<<fittedFsr->variance<<" primaryEcal="<<fittedFsr->firstEcalPart
+                      <<" neutral="<<fittedFsr->neutralPart<<" boundary="<<fittedFsr->activeMask
+                      <<" materialClosure="<<fittedFsr->materialClosure<<" closure="<<fittedFsr->nonlinearClosure<<" nll2="<<fittedFsr->likelihood.nll2<<endmsg;
                 for(std::size_t node=0;node<experiment.smoothed.size();++node) {
                   info() << "BeamSpotFSRState hit=" << node << formatState(experiment.smoothed[node]) << endmsg;
                 }
               }
-              if (stage==2) calo.materialFsrOptimized=true;
+              if (!separateNeutral) calo.materialFsrOptimized=true;
             }
           } catch(const std::exception& failure) {
-            calo.fsr.families[stage].status=-2;calo.fsr.families[stage].error=failure.what();
-            warning()<<"BeamSpotFSR setup="<<(stage==2 ? 110 : 111)<<" failed: "<<failure.what()<<endmsg;
+            family.status=-2;family.error=failure.what();
+            warning()<<"BeamSpotFSR setup="<<setup<<" failed: "<<failure.what()<<endmsg;
           }
         }
       }
