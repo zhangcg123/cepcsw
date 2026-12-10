@@ -25,7 +25,6 @@
 #include <numeric>
 #include <optional>
 #include <utility>
-#include <type_traits>
 
 namespace {
 enum CaloFamily {
@@ -60,11 +59,7 @@ std::optional<edm4hep::TrackState> recordCalorimeterState(const breakpoint::FitR
   // extrapolation, whose failure must not alter the fitted IP and hit states.
   try {
     const auto calo = fit.chargedEcalStep
-        ? std::visit([bz](const auto& step) {
-            if constexpr (std::is_same_v<std::decay_t<decltype(step)>, breakpoint::MeasurementStep>)
-              return breakpoint::toEDM(step.filtered, bz, edm4hep::TrackState::AtCalorimeter);
-            else return breakpoint::toEDM(step.filtered.track(), bz, edm4hep::TrackState::AtCalorimeter);
-          }, *fit.chargedEcalStep)
+        ? breakpoint::toEDM(fit.chargedEcalStep->filtered, bz, edm4hep::TrackState::AtCalorimeter)
         : adapter.propagateToCalorimeter(fit.smoothed.back(), hits.back());
     caloTuple.assign(calo, bz, 1);
     return calo;
@@ -1316,23 +1311,22 @@ StatusCode RecBreakpoint::execute() {
           }
         }
         if (m_verbose && neutral.chargedEcalStep) {
-          std::visit([&](const auto& step) {
-            info() << std::setprecision(17) << "ChargedEnergyKF event=" << m_event
-                   << " track=" << m_trackIndex << " family=" << named.first << " pivot=[" << step.predicted.pivot.x << ' '
-                   << step.predicted.pivot.y << ' ' << step.predicted.pivot.z << ']' << endmsg;
-            for (const auto& item : std::vector<std::pair<const char*, const TMatrixD*>>{
-                {"source_mean", &neutral.filtered.back().mean},
-                {"source_covariance", &neutral.filtered.back().covariance},
-                {"predicted_mean", &step.predicted.mean}, {"predicted_covariance", &step.predicted.covariance},
-                {"filtered_mean", &step.filtered.mean}, {"filtered_covariance", &step.filtered.covariance},
-                {"transport", &step.transport}, {"noise", &step.noise}}) {
-              std::ostringstream dump;
-              dump << std::setprecision(17) << "ChargedEnergyKF " << item.first << "=[";
-              for (int i=0;i<item.second->GetNrows();++i)
-                for (int j=0;j<item.second->GetNcols();++j) dump << (*item.second)(i,j) << ' ';
-              info() << dump.str() << ']' << endmsg;
-            }
-          }, *neutral.chargedEcalStep);
+          const auto& step = *neutral.chargedEcalStep;
+          info() << std::setprecision(17) << "ChargedEnergyKF event=" << m_event
+                 << " track=" << m_trackIndex << " family=" << named.first << " pivot=[" << step.predicted.pivot.x << ' '
+                 << step.predicted.pivot.y << ' ' << step.predicted.pivot.z << ']' << endmsg;
+          for (const auto& item : std::vector<std::pair<const char*, const TMatrixD*>>{
+              {"source_mean", &neutral.filtered.back().mean},
+              {"source_covariance", &neutral.filtered.back().covariance},
+              {"predicted_mean", &step.predicted.mean}, {"predicted_covariance", &step.predicted.covariance},
+              {"filtered_mean", &step.filtered.mean}, {"filtered_covariance", &step.filtered.covariance},
+              {"transport", &step.transport}, {"noise", &step.noise}}) {
+            std::ostringstream dump;
+            dump << std::setprecision(17) << "ChargedEnergyKF " << item.first << "=[";
+            for (int i=0;i<item.second->GetNrows();++i)
+              for (int j=0;j<item.second->GetNcols();++j) dump << (*item.second)(i,j) << ' ';
+            info() << dump.str() << ']' << endmsg;
+          }
         }
         if (m_verbose && neutral.neutralEcal) {
           const auto& observation = *neutral.neutralEcal;

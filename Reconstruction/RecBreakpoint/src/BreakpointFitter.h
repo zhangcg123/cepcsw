@@ -8,7 +8,6 @@
 #include <vector>
 #include <map>
 #include <optional>
-#include <variant>
 
 namespace breakpoint {
 struct BeamSpotFsrResult;
@@ -96,7 +95,7 @@ struct FitResult {
   double chargedEcalPredictedEnergy = 0, chargedEcalResidual = 0;
   double chargedEcalInnovationVariance = 0, chargedEcalChi2 = 0;
   double chargedEcalPostfitChi2 = 0;
-  std::optional<std::variant<MeasurementStep, LossMeasurementStep>> chargedEcalStep;
+  std::optional<MeasurementStep> chargedEcalStep;
   std::optional<NeutralEnergyMeasurement> neutralEcal;
   double chi2 = 0;
   int measurementDimensions = 0;

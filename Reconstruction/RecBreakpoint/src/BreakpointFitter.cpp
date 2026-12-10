@@ -392,7 +392,7 @@ FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit
   if (settings.chargedEcalEnergy) {
     const auto& live=result.filtered.back();
     constrainChargedEnergy(result,live,m_adapter.predictCalorimeter(live,hits.back()),settings,b);
-    const auto& step=std::get<MeasurementStep>(*result.chargedEcalStep);
+    const auto& step = *result.chargedEcalStep;
     const auto p=fixedEnergyProjection(step.predicted,b,false,settings.chargedEcalEnergyMode);
     chargedObservation={p.derivative,TMatrixD(1,1),TMatrixD(1,1)};
     chargedObservation.noise(0,0)=std::pow(settings.chargedEcalEnergy->second,2);
@@ -432,7 +432,7 @@ FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit
     result.localChi2.at(interval+1) += result.neutralEcal->chi2;
     ++result.measurementDimensions;
     if (result.chargedEcalStep) {
-      auto& step = std::get<MeasurementStep>(*result.chargedEcalStep);
+      auto& step = *result.chargedEcalStep;
       step.filtered.mean = smoothedMean.back(); step.filtered.covariance = smoothedCov.back();
     }
   }

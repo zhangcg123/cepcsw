@@ -36,14 +36,6 @@ struct LossTrackState {
   }
 };
 
-struct LossMeasurementStep {
-  LossTrackState predicted, filtered;
-  TMatrixD transport{6, 6};
-  TMatrixD noise{6, 6};
-  double chi2 = 0;
-  int dimension = 0;
-};
-
 /// Outward loss at the owning surface, before geometric propagation.
 inline LossTrackState applyBreakpointLoss(const LossTrackState& source, TMatrixD& jacobian) {
   const double kappa = source.mean(2, 0);
