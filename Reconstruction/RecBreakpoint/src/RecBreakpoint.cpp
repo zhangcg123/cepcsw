@@ -90,7 +90,15 @@ void publishKFFallback(edm4hep::TrackCollection& output, const edm4hep::Track& t
                        double bz, breakpoint::RtsTrackTuple& trackTuple,
                        breakpoint::CaloStateTuple& caloTuple) {
   trackTuple.assignKF(track, bz, output.size());
-  output.push_back(track.clone());
+  // A track read from PODIO shares event-wide buffers. Copy only its own ranges.
+  edm4hep::MutableTrack copy(track.getType(), track.getChi2(), track.getNdf(),
+                             track.getDEdx(), track.getDEdxError(), track.getRadiusOfInnermostHit());
+  for (const auto& state : track.getTrackStates()) copy.addToTrackStates(state);
+  for (const auto& hit : track.getTrackerHits()) copy.addToTrackerHits(hit);
+  for (const auto& related : track.getTracks()) copy.addToTracks(related);
+  for (const auto count : track.getSubdetectorHitNumbers()) copy.addToSubdetectorHitNumbers(count);
+  for (const auto& quantity : track.getDxQuantities()) copy.addToDxQuantities(quantity);
+  output.push_back(copy);
   caloTuple.assignFromTrack(track, bz, 2);
 }
 }
