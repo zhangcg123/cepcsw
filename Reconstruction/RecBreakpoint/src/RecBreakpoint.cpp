@@ -1210,8 +1210,8 @@ StatusCode RecBreakpoint::execute() {
                 ? breakpoint::ChargedEnergyMode::ElectronPhoton : breakpoint::ChargedEnergyMode::ElectronOnly;
             if(m_collectedNeutralStatus==2) {
               if(stage==2) {
-                variant.chargedEcalEnergy->first+=neutralEnergy;
-                variant.chargedEcalEnergy->second=std::hypot(variant.chargedEcalEnergy->second,neutralError);
+                variant.chargedEcalEnergy = breakpoint::sumEcalMeasurements(
+                    *variant.chargedEcalEnergy, {neutralEnergy, neutralError});
               } else variant.neutralEcalEnergy=std::make_pair(neutralEnergy,neutralError);
             }
             if (!material) {

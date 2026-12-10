@@ -34,6 +34,12 @@ struct FitSettings {
   bool delayedNeutral = false; // branch experiment; preserves the original path when off
 };
 
+// Each pair contains the measured energy and its standard deviation in GeV.
+inline std::pair<double, double> sumEcalMeasurements(const std::pair<double, double>& charged,
+                                                    const std::pair<double, double>& neutral) {
+  return {charged.first + neutral.first, std::hypot(charged.second, neutral.second)};
+}
+
 // One terminal total-energy observation replaces, never supplements, the two parts.
 // The shared ordinary and FSR-only hypotheses can use the sum without a material site.
 inline bool combineResolvedEcalMeasurements(FitSettings& settings, bool allowNoBreakpoint=false) {
@@ -47,11 +53,10 @@ inline bool combineResolvedEcalMeasurements(FitSettings& settings, bool allowNoB
   for (const auto& value : {charged,neutral})
     if (!std::isfinite(value.first) || value.first<=0 || !std::isfinite(value.second) || value.second<=0)
       throw std::invalid_argument("Invalid resolved ECAL energy or uncertainty");
-  const double energy=charged.first+neutral.first;
-  const double sigma=std::hypot(charged.second,neutral.second);
-  if (!std::isfinite(energy) || !std::isfinite(sigma))
+  const auto sum = sumEcalMeasurements(charged, neutral);
+  if (!std::isfinite(sum.first) || !std::isfinite(sum.second))
     throw std::invalid_argument("Nonfinite resolved ECAL sum");
-  settings.chargedEcalEnergy=std::make_pair(energy,sigma);
+  settings.chargedEcalEnergy = sum;
   settings.neutralEcalEnergy.reset();
   settings.delayedNeutral=false;
   return true;
