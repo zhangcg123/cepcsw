@@ -9,7 +9,7 @@ enum class KickSolver { FixedSite, DiscreteScan, ContinuousSimplex, Iterated7D }
 KickSolver parseKickSolver(const std::string& value);
 
 struct KickFitResult {
-  std::optional<PairedFitResult> fitted;
+  std::optional<FitResult> fitted;
   TrackLikelihoodResult likelihood;
   double sMm = std::numeric_limits<double>::quiet_NaN(), b = sMm;
   int status = -2, calls = 0, iterations = 0, attempts = 0, converged = 0;
@@ -18,8 +18,8 @@ struct KickFitResult {
   bool locationActive = false;
   std::string error;
 
-  PairedFitResult evaluateTrial(double b, double sMm, FreeLossTrialPhase phase,
-      bool backward, const std::function<PairedFitResult()>& fit);
+  FitResult evaluateTrial(double b, double sMm, FreeLossTrialPhase phase,
+      const std::function<FitResult()>& fit);
 };
 
 // A supplied s fixes the physical location in any method, including truth controls.
@@ -27,14 +27,13 @@ struct KickFitResult {
 KickFitResult fitMaterialKick(const BreakpointFitter& fitter,
     const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& observations,
     const FreeLossSettings& controls, KickSolver solver,
-    std::optional<double> fixedSMm = std::nullopt, bool runBackward = false);
+    std::optional<double> fixedSMm = std::nullopt);
 
 // The solver accepts a conditional fit provider so geometry-free regressions can
 // exercise exactly the same filtering, optimization and failure paths.
 class MaterialKickPath;
-using ConditionalKickFit = std::function<PairedFitResult(double, double, bool)>;
+using ConditionalKickFit = std::function<FitResult(double, double)>;
 KickFitResult solveMaterialKick(const MaterialKickPath& path, const ConditionalKickFit& fit,
-    const FreeLossSettings& controls, KickSolver solver, std::optional<double> fixedSMm,
-    bool runBackward);
+    const FreeLossSettings& controls, KickSolver solver, std::optional<double> fixedSMm);
 }
 #endif

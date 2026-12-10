@@ -397,6 +397,8 @@ launchers default to `ContinuousSimplex`. Each job runs one of `FixedSite`,
 `DiscreteScan`, `ContinuousSimplex` or `Iterated7D`. Its `breakpoint` track tree
 contains the selected solver's material results, the ordinary no-site fits
 and the enabled floating-FSR results. The BP110 ordinary track is H₀.
+The breakpoint track fits use outward filtering and RTS smoothing. The three
+independent backward refilters were retired in December 2026.
 Floating-FSR fits publish the fitted electron in
 dedicated EDM collections, with a per-event track index in the flat tuple.
 See the [FSR EDM readback check](agents_record/2026-12-02-floating-fsr-edm-tracks.md).

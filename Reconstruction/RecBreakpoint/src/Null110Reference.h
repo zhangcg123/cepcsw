@@ -10,7 +10,7 @@ namespace edm4hep { class TrackerHit; class TrackState; }
 namespace breakpoint {
 class BreakpointFitter;
 struct FitSettings;
-struct PairedFitResult;
+struct FitResult;
 // The no-material, no-FSR BP110 hypothesis. Keep the published vector schema:
 // one entry for each attempted track and empty vectors for unprocessed tracks.
 struct Null110Reference {
@@ -30,7 +30,7 @@ struct Null110Reference {
   void reset() { *this=Null110Reference{}; }
   void book(TTree& tree, const std::string& prefix);
   void appendIP(const edm4hep::TrackState* state);
-  std::optional<PairedFitResult> run(const BreakpointFitter& fitter,
+  std::optional<FitResult> run(const BreakpointFitter& fitter,
       const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& observations, double bz);
 };
 } // namespace breakpoint

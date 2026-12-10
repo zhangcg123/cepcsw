@@ -5,7 +5,7 @@
 
 namespace breakpoint {
 
-std::optional<PairedFitResult> Null110Reference::run(const BreakpointFitter& fitter,
+std::optional<FitResult> Null110Reference::run(const BreakpointFitter& fitter,
     const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& observations, double bz) {
   reset();
   // Keep the original singleton metadata for readers of the no-kick reference.
@@ -36,8 +36,7 @@ std::optional<PairedFitResult> Null110Reference::run(const BreakpointFitter& fit
     settings.resolvedEcalSum=false;
     settings.chargedEcalEnergyMode=ChargedEnergyMode::ElectronOnly;
 
-    auto pair=fitter.fit(hits,settings,false);
-    auto& fit=pair.rts;
+    auto fit=fitter.fit(hits,settings);
     fit.resolvedEcalSum=sum;
     const auto score=evaluateFitLikelihood(fit);
     fittedLoss={0.}; fittedVariance={0.};
@@ -51,7 +50,7 @@ std::optional<PairedFitResult> Null110Reference::run(const BreakpointFitter& fit
     resolvedEcalSum={sum};
     actualMask={(fit.beamSpot ? 1 : 0) | (fit.chargedEcalStep ? 2 : 0) | (fit.neutralEcal ? 4 : 0)};
     fitStatus={2}; attemptStatus={2}; sourceSetup={110};
-    return pair;
+    return fit;
   } catch (const std::exception& failure) {
     error.front()=failure.what();
     attemptStatus={-2};

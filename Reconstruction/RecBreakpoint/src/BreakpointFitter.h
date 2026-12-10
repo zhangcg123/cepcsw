@@ -19,7 +19,6 @@ struct FitSettings {
   std::vector<int> intervals; // i selects the outward transition hit[i] -> hit[i+1]
   double meanLogLoss = 0;
   double seedScale = 1;
-  double backwardSeedScale = 100; // scales the full first-forward endpoint covariance
   // Overrides of the fixed physical loss on selected intervals.
   std::map<int, double> intervalMeanLogLoss;
   std::vector<ConditionalKick> conditionalKicks; // ordered moving sites for this trial
@@ -85,8 +84,6 @@ struct FitResult {
   std::optional<BeamSpotMeasurement> beamSpot;
   edm4hep::TrackState ip{};
   std::vector<TrackState> predicted, filtered, smoothed;
-  std::vector<TrackState> backwardPredicted, backwardFiltered, endpoint;
-  std::vector<double> backwardChi2;
   std::vector<double> localChi2;
   // Complete final-pass quadratic objective, indexed by receiving hit.
   // Conditional material trials carry only native transport noise.
@@ -110,11 +107,6 @@ struct FitResult {
   std::string gaussianModelError;
 };
 
-struct PairedFitResult {
-  FitResult rts;
-  std::optional<FitResult> backward;
-};
-
 // Score the shared fit, including each enabled ECAL observation exactly once.
 TrackLikelihoodResult evaluateFitLikelihood(const FitResult& result);
 
@@ -122,12 +114,12 @@ TrackLikelihoodResult evaluateFitLikelihood(const FitResult& result);
 class BreakpointFitter {
 public:
   explicit BreakpointFitter(const KalmanAdapter& adapter) : m_adapter(adapter) {}
-  PairedFitResult fit(const std::vector<edm4hep::TrackerHit>& hits,
-                const FitSettings& settings, bool runBackward = true) const;
+  FitResult fit(const std::vector<edm4hep::TrackerHit>& hits,
+                const FitSettings& settings) const;
   // Condition the native helix trajectory on one deterministic material kick.
   // Its covariance is conditional on the supplied b and s.
-  PairedFitResult fitConditional(const std::vector<edm4hep::TrackerHit>& hits,
-      const FitSettings& settings, double sMm, double b, bool runBackward=false) const;
+  FitResult fitConditional(const std::vector<edm4hep::TrackerHit>& hits,
+      const FitSettings& settings, double sMm, double b) const;
 private:
   FitResult fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& settings,
       double sMm=std::numeric_limits<double>::quiet_NaN(), double b=0.) const;
@@ -142,8 +134,6 @@ private:
       const std::vector<TrackState>& measurementReferences,
       const std::vector<int>& hitNodes = {}) const;
   void finishBeamSpot(FitResult& result) const;
-  FitResult finishBackward(const std::vector<edm4hep::TrackerHit>& hits,
-      const FitSettings& settings, FitResult result) const;
   const KalmanAdapter& m_adapter;
 };
 } // namespace breakpoint

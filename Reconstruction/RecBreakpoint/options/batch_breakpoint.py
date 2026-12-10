@@ -61,9 +61,6 @@ BP_CONTROLS = ('BP_INTERVALS', 'BP_INTERVAL_SELECTION_MODE', 'BP_TRUTH_KICK_MODE
                'BP_NEUTRAL_THETA_MRAD', 'BP_NEUTRAL_PHI_MRAD',
                'BP_NEUTRAL_STOCHASTIC', 'BP_NEUTRAL_CONSTANT',
                'BP_INCLUDE_HCAL', 'BP_HCAL_SCALE', 'BP_HCAL_STOCHASTIC', 'BP_HCAL_CONSTANT',
-               'BP_BACKWARD_SEED_SCALE',
-               'BP_ORDINARY_BACKWARD_FILTER', 'BP_FREE_LOSS_BACKWARD_FILTER',
-               'BP_TRUTH_BACKWARD_FILTER',
                'BP_FREE_LOSS_FIT', 'BP_FSR_LOSS', 'BP_CHARGED_ECAL_MEASUREMENT',
                'BP_CALO_CONSTRAINT_INPUT', 'BP_CALO_ENERGY_MODE',
                'BP_NEUTRAL_ECAL_MEASUREMENT', 'BP_EXPERIMENTAL_DELAYED_NEUTRAL',
@@ -145,6 +142,10 @@ def create(path, text):
 
 
 def validate_kick_steering(controls):
+    for retired in ("BP_BACKWARD_MODE", "BP_BACKWARD_SEED_SCALE", "BP_ORDINARY_BACKWARD_FILTER",
+                    "BP_FREE_LOSS_BACKWARD_FILTER", "BP_TRUTH_BACKWARD_FILTER"):
+        if retired in controls:
+            raise ValueError(retired + " was removed with the backward refilters")
     for old, replacement in (
             ('BP_ECAL_CONSTRAINT_INPUT', 'BP_CALO_CONSTRAINT_INPUT'),
             ('BP_CHARGED_ECAL_ENERGY_MODE', 'BP_CALO_ENERGY_MODE'),
@@ -268,9 +269,7 @@ def prepare():
                 'BP_INCLUDE_HCAL',
                 'BP_CHARGED_ECAL_MEASUREMENT',
                 'BP_NEUTRAL_ECAL_MEASUREMENT', 'BP_EXPERIMENTAL_DELAYED_NEUTRAL',
-                'BP_BEAM_SPOT_CONSTRAINT', 'BP_ORDINARY_BACKWARD_FILTER',
-                'BP_FREE_LOSS_BACKWARD_FILTER',
-                'BP_TRUTH_BACKWARD_FILTER'):
+                'BP_BEAM_SPOT_CONSTRAINT'):
         if key in controls: controls[key] = str(int(boolean(controls[key])))
     if controls.get('BP_CALO_CONSTRAINT_INPUT', 'PreReclustering') not in ('PreReclustering', 'FinalPFO'):
         raise ValueError('BP_CALO_CONSTRAINT_INPUT must be PreReclustering or FinalPFO')
@@ -492,7 +491,7 @@ def verify(path, stage, ecal_constraint_input=None,
                                        '; install the PFA snapshot exporter and rerun rec')
         print(f'rec events={tree.GetEntries()}', flush=True)
     elif stage == 'breakpoint':
-        for name in ('rts_pt','backward_pt','truth_override_rts_pt','truth_override_backward_pt',
+        for name in ('rts_pt','truth_override_rts_pt',
                      'truth_override_result_status', 'beam_spot_constraint_enabled',
                      'ordinary_beam_spot_applied', 'free_loss_beam_spot_applied',
                      'free_loss_neutral_ecal_measurement_status', 'free_loss_likelihood_nll2'):

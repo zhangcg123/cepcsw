@@ -125,38 +125,20 @@ TMatrixD displacedJacobian(const TrackState& source, double b, double offset, do
 }
 
 TrackState mapKick(const TrackState& input, double b, double offset, double bz,
-                   bool inverse, TMatrixD& f) {
+                   TMatrixD& f) {
   if (!std::isfinite(b) || b<0. || !std::isfinite(offset) || offset<0. ||
       !std::isfinite(input.mean(2,0)) || input.mean(2,0)==0.)
     throw std::invalid_argument("Invalid displaced breakpoint");
   TrackState result=input;
-  if (!inverse || b==0. || offset==0.) {
-    const double exponent=inverse ? -b : b;
-    result.mean=displacedMean(input,exponent,offset,bz);
-    f=displacedJacobian(input,exponent,offset,bz);
-  } else {
-    // The path offset is defined on the incoming helix. Invert that same
-    // outward map at the upstream pivot before updating the inward hit.
-    result.mean=displacedMean(input,-b,offset,bz);
-    for (int i=0;;++i) {
-      auto residual=stateDifference(displacedMean(result,b,offset,bz),input.mean);
-      f=displacedJacobian(result,b,offset,bz);
-      double determinant=0.; f.Invert(&determinant);
-      if (!std::isfinite(determinant) || determinant==0.)
-        throw std::runtime_error("Singular inverse displaced breakpoint");
-      if (residual.NormInf()<1.e-8) break;
-      if (i==8) throw std::runtime_error("Inverse displaced breakpoint did not close");
-      result.mean-=f*residual;
-    }
-  }
+  result.mean=displacedMean(input,b,offset,bz);
+  f=displacedJacobian(input,b,offset,bz);
   result.covariance=f*input.covariance*transpose(f);
   validateCovariance(result.covariance);
   return result;
 }
 
 MeasurementStep nativeStep(BreakpointTrackSystem& system, double bz, double maximum,
-    const TrackState& input, edm4hep::TrackerHit sourceHit, edm4hep::TrackerHit targetHit,
-    const std::vector<DisplacedMaterialKick>& inverseKicks = {}) {
+    const TrackState& input, edm4hep::TrackerHit sourceHit, edm4hep::TrackerHit targetHit) {
   TKalTrack track;
   track.SetOwner();
   TMatrixD pivotJacobian;
@@ -168,37 +150,14 @@ MeasurementStep nativeStep(BreakpointTrackSystem& system, double bz, double maxi
   HitAcceptance acceptance(maximum);
   target->SetFilterCond(&acceptance);
   MeasurementStep result;
-  TMatrixD lossMap(5, 5);
-  lossMap.UnitMatrix();
-  if (!inverseKicks.empty()) {
-    // Same physical owner as outward: propagation reaches hit i with the
-    // post-loss curvature, then exp(-b) restores the pre-loss state at i.
-    // Native KalTest still performs the entire measurement update.
-    // The local track constructor registers this sole live fit. Native
-    // material routines use its mass; never silently inherit another fit.
-    if (TVKalSystem::GetCurInstancePtr() != &track)
-      throw std::runtime_error("Inverse breakpoint requires its own active native track");
-    sourcePointer->GetState(TVKalSite::kFiltered).Propagate(*target);
-    auto& prediction = target->GetState(TVKalSite::kPredicted);
-    auto restored=readNative(*target,TVKalSite::kPredicted);
-    for (const auto& kick : inverseKicks) {
-      TMatrixD jacobian(5,5);
-      restored=mapKick(restored,kick.logLoss,kick.offsetMm,bz,true,jacobian);
-      lossMap=jacobian*lossMap;
-    }
-    prediction.SetStateVec(TKalMatrix(restored.mean));
-    prediction.SetCovMat(TKalMatrix(restored.covariance));
-    if (!target->Filter()) throw std::runtime_error("KalTest rejected inverse-breakpoint hit update");
-    track.Add(target.get());
-  } else if (!track.AddAndFilter(*target)) {
+  if (!track.AddAndFilter(*target)) {
     throw std::runtime_error("KalTest rejected propagation/hit update");
   }
   auto* targetPointer = target.release(); // track now owns the accepted site
   result.predicted = readNative(*targetPointer, TVKalSite::kPredicted);
   result.filtered = readNative(*targetPointer, TVKalSite::kFiltered);
-  result.transport = lossMap * sourcePointer->GetState(TVKalSite::kFiltered).GetPropMat() * pivotJacobian;
-  result.noise = lossMap * sourcePointer->GetState(TVKalSite::kFiltered).GetProcNoiseMat()
-      * transpose(lossMap);
+  result.transport = sourcePointer->GetState(TVKalSite::kFiltered).GetPropMat() * pivotJacobian;
+  result.noise = sourcePointer->GetState(TVKalSite::kFiltered).GetProcNoiseMat();
   result.chi2 = targetPointer->GetDeltaChi2();
   result.dimension = targetPointer->GetDimension();
   return result;
@@ -298,7 +257,7 @@ MeasurementStep KalmanAdapter::seed(const std::vector<edm4hep::TrackerHit>& hits
 }
 
 edm4hep::TrackState KalmanAdapter::referenceKF(
-    const std::vector<edm4hep::TrackerHit>& hits, double scale, bool backwardFilter) const {
+    const std::vector<edm4hep::TrackerHit>& hits, double scale) const {
   auto track = initialized(prefit(hits, scale), hits.front(), false);
   for (auto hit : hits) {
     double chi2 = 0;
@@ -308,21 +267,6 @@ edm4hep::TrackState KalmanAdapter::referenceKF(
   auto first = hits.front();
   double chi2 = 0;
   int ndf = 0;
-  if (backwardFilter) {
-    auto last = hits.back();
-    requireSuccess(track->smooth(last), "Reference KF last-hit smooth");
-    edm4hep::TrackState seed;
-    requireSuccess(track->getTrackState(last, seed, chi2, ndf), "Reference KF last state");
-    // Match the standard finalizer: register the last hit as dummy only.
-    auto inward = initialized(seed, last, false);
-    for (int i = static_cast<int>(hits.size()) - 2; i >= 0; --i) {
-      auto hit = hits[i];
-      requireSuccess(inward->addAndFit(hit, chi2, m_maxChi2), "Reference inward KF update");
-    }
-    requireSuccess(inward->propagate(edm4hep::Vector3d{0, 0, 0}, first, ip, chi2, ndf),
-                   "Reference inward KF IP propagation");
-    return ip;
-  }
   requireSuccess(track->smooth(), "Reference KF smooth");
   requireSuccess(track->extrapolate(edm4hep::Vector3d{0, 0, 0}, first, ip, chi2, ndf),
                  "Reference KF IP extrapolation");
@@ -381,15 +325,10 @@ MeasurementScore KalmanAdapter::measurementScore(edm4hep::TrackerHit hit,
 }
 
 TrackState KalmanAdapter::displacedKick(const TrackState& source, double b, double offsetMm,
-    TMatrixD& jacobian, bool inverse) const {
-  return mapKick(source,b,offsetMm,m_bz,inverse,jacobian);
+    TMatrixD& jacobian) const {
+  return mapKick(source,b,offsetMm,m_bz,jacobian);
 }
 
-MeasurementStep KalmanAdapter::advanceBackward(const TrackState& source,
-    edm4hep::TrackerHit sourceHit, edm4hep::TrackerHit targetHit,
-    const std::vector<DisplacedMaterialKick>& inverseKicks) const {
-  return nativeStep(*m_system, m_bz, m_maxChi2, source, sourceHit, targetHit,inverseKicks);
-}
 
 edm4hep::TrackState KalmanAdapter::propagateToIP(const TrackState& state,
                                                edm4hep::TrackerHit hit) const {

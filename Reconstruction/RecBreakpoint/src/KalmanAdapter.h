@@ -15,9 +15,6 @@
 class TVSurface;
 
 namespace breakpoint {
-struct DisplacedMaterialKick {
-  double logLoss, offsetMm;
-};
 class BreakpointTrackSystem;
 struct MeasurementStep {
   std::optional<BeamSpotMeasurement> beamSpot;
@@ -55,10 +52,7 @@ public:
   // Move along the incoming helix, change curvature at the emission point,
   // then express the result again at the original pivot.
   TrackState displacedKick(const TrackState& source, double b, double offsetMm,
-                           TMatrixD& jacobian, bool inverse=false) const;
-  /// Propagate inward first, then undo the kicks in inward order before the hit.
-  MeasurementStep advanceBackward(const TrackState& source, edm4hep::TrackerHit sourceHit,
-      edm4hep::TrackerHit targetHit, const std::vector<DisplacedMaterialKick>& inverseKicks) const;
+                           TMatrixD& jacobian) const;
   // One native, material-aware IP operation for every endpoint family.
   edm4hep::TrackState propagateToIP(const TrackState& state, edm4hep::TrackerHit hit) const;
   // The same native ECAL-face extrapolation used by CompleteTracks. It starts
@@ -72,8 +66,7 @@ public:
                                     edm4hep::TrackerHit lastHit) const;
   /// Independent, unbroken MarlinTrk fit and its native smoother. Diagnostic
   /// reference for the empty-breakpoint limit, with exactly the same seed/hits.
-  edm4hep::TrackState referenceKF(const std::vector<edm4hep::TrackerHit>& hits, double scale,
-                                bool backwardFilter = false) const;
+  edm4hep::TrackState referenceKF(const std::vector<edm4hep::TrackerHit>& hits, double scale) const;
 private:
   edm4hep::TrackState prefit(const std::vector<edm4hep::TrackerHit>& hits, double scale) const;
   std::unique_ptr<MarlinTrk::IMarlinTrack> initialized(

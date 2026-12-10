@@ -14,32 +14,29 @@ KickSolver parseKickSolver(const std::string& value) {
   throw std::invalid_argument("KickSolver must be FixedSite, DiscreteScan, ContinuousSimplex or Iterated7D");
 }
 
-PairedFitResult KickFitResult::evaluateTrial(double loss, double pathMm, FreeLossTrialPhase phase,
-    bool backward, const std::function<PairedFitResult()>& fit) {
+FitResult KickFitResult::evaluateTrial(double loss, double pathMm, FreeLossTrialPhase phase,
+    const std::function<FitResult()>& fit) {
   ++calls;
   auto& trial = trials.emplace_back();
   trial.b = loss;
   trial.sMm = pathMm;
   trial.phase = phase;
   try {
-    auto pair = fit();
-    const auto validEndpoint = [](const FitResult& endpoint) {
-      return std::isfinite(endpoint.ip.omega) && endpoint.ip.omega != 0.;
-    };
-    if (!validEndpoint(pair.rts) || (backward && (!pair.backward || !validEndpoint(*pair.backward))))
+    auto trajectory = fit();
+    if (!std::isfinite(trajectory.ip.omega) || trajectory.ip.omega == 0.)
       throw std::runtime_error("Invalid conditional kick endpoint");
-    trial.likelihood = evaluateFitLikelihood(pair.rts);
+    trial.likelihood = evaluateFitLikelihood(trajectory);
     trial.objectiveNll2 = trial.likelihood.nll2;
     if (!std::isfinite(trial.objectiveNll2))
       throw std::runtime_error("Nonfinite conditional kick score");
-    if (pair.rts.chargedEcalStep) {
-      trial.chargedEcalPredictedEnergy = pair.rts.chargedEcalPredictedEnergy;
-      trial.chargedEcalResidual = pair.rts.chargedEcalResidual;
-      trial.chargedEcalInnovationVariance = pair.rts.chargedEcalInnovationVariance;
-      trial.chargedEcalChi2 = pair.rts.chargedEcalChi2;
+    if (trajectory.chargedEcalStep) {
+      trial.chargedEcalPredictedEnergy = trajectory.chargedEcalPredictedEnergy;
+      trial.chargedEcalResidual = trajectory.chargedEcalResidual;
+      trial.chargedEcalInnovationVariance = trajectory.chargedEcalInnovationVariance;
+      trial.chargedEcalChi2 = trajectory.chargedEcalChi2;
     }
     trial.valid = true;
-    return pair;
+    return trajectory;
   } catch (const std::exception& e) {
     trial.error = e.what();
     trial.likelihood.nll2 = trial.objectiveNll2 = std::numeric_limits<double>::quiet_NaN();
@@ -63,16 +60,16 @@ struct Objective {
   std::map<std::pair<double,double>,double> scores;
   long long callLimit=std::numeric_limits<long long>::max();
 
-  PairedFitResult evaluate(Point p, FreeLossTrialPhase phase, bool backward = false) {
+  FitResult evaluate(Point p, FreeLossTrialPhase phase) {
     if (result.calls>=callLimit) throw std::runtime_error("Material-kick call limit");
-    auto pair = result.evaluateTrial(p.b, p.s, phase, backward, [&] { return fit(p.s, p.b, backward); });
+    auto trajectory = result.evaluateTrial(p.b, p.s, phase, [&] { return fit(p.s, p.b); });
     scores[{p.b,p.s}] = result.trials.back().objectiveNll2;
-    return pair;
+    return trajectory;
   }
   Evaluation model(Point p) {
-    auto pair=evaluate(p,FreeLossTrialPhase::Minimize);
-    if (!pair.rts.gaussianModel) throw std::runtime_error("Missing conditional Gaussian chain");
-    return {p,result.trials.back().likelihood,pair.rts.gaussianModel,bool(pair.rts.beamFsr)};
+    auto trajectory=evaluate(p,FreeLossTrialPhase::Minimize);
+    if (!trajectory.gaussianModel) throw std::runtime_error("Missing conditional Gaussian chain");
+    return {p,result.trials.back().likelihood,trajectory.gaussianModel,bool(trajectory.beamFsr)};
   }
   double value(Point p, FreeLossTrialPhase phase=FreeLossTrialPhase::Minimize) {
     auto it=scores.find({p.b,p.s});
@@ -364,7 +361,7 @@ Candidate iterate(Objective& f,const MaterialKickPath& path,const FreeLossSettin
 } // namespace
 
 KickFitResult solveMaterialKick(const MaterialKickPath& path,const ConditionalKickFit& fit,
-    const FreeLossSettings& controls,KickSolver solver,std::optional<double> fixedSMm,bool runBackward) {
+    const FreeLossSettings& controls,KickSolver solver,std::optional<double> fixedSMm) {
   KickFitResult result;
   try {
     if (!std::isfinite(controls.maxLogLoss) || controls.maxLogLoss<=0. || controls.maxLogLoss>5. ||
@@ -410,11 +407,11 @@ KickFitResult solveMaterialKick(const MaterialKickPath& path,const ConditionalKi
       }
       throw std::runtime_error("No converged material-kick minimum: "+lastError);
     }
-    auto pair=objective.evaluate(best->p,FreeLossTrialPhase::Repeat,runBackward);
+    auto trajectory=objective.evaluate(best->p,FreeLossTrialPhase::Repeat);
     const auto score=result.trials.back().likelihood;
     if (std::abs(score.nll2-best->value)>1.e-7)
       throw std::runtime_error("Conditional material-kick minimum did not reproduce");
-    result.status=2; result.fitted=std::move(pair); result.likelihood=score;
+    result.status=2; result.fitted=std::move(trajectory); result.likelihood=score;
     result.b=best->p.b; result.sMm=best->p.s; result.locationActive=result.b>0.;
   } catch (const std::exception& e) {result.error=e.what();}
   return result;
@@ -422,12 +419,12 @@ KickFitResult solveMaterialKick(const MaterialKickPath& path,const ConditionalKi
 
 KickFitResult fitMaterialKick(const BreakpointFitter& fitter,const std::vector<edm4hep::TrackerHit>& hits,
     const FitSettings& observations,const FreeLossSettings& controls,KickSolver solver,
-    std::optional<double> fixedSMm,bool runBackward) {
+    std::optional<double> fixedSMm) {
   try {
     MaterialKickPath path(hits);
-    return solveMaterialKick(path,[&](double s,double b,bool back) {
-      return fitter.fitConditional(hits,observations,s,b,back);
-    },controls,solver,fixedSMm,runBackward);
+    return solveMaterialKick(path,[&](double s,double b) {
+      return fitter.fitConditional(hits,observations,s,b);
+    },controls,solver,fixedSMm);
   } catch (const std::exception& e) {KickFitResult failed;failed.error=e.what();return failed;}
 }
 } // namespace breakpoint

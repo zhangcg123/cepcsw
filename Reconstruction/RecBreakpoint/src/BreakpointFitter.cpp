@@ -117,8 +117,8 @@ TrackLikelihoodResult evaluateFitLikelihood(const FitResult& result) {
   return score;
 }
 
-PairedFitResult BreakpointFitter::fit(const std::vector<edm4hep::TrackerHit>& hits,
-                                     const FitSettings& input, bool runBackward) const {
+FitResult BreakpointFitter::fit(const std::vector<edm4hep::TrackerHit>& hits,
+                                     const FitSettings& input) const {
   auto settings=input;
   if (!settings.conditionalKicks.empty() || settings.intervals.size()>1) {
     const MaterialKickPath path(hits);
@@ -147,24 +147,20 @@ PairedFitResult BreakpointFitter::fit(const std::vector<edm4hep::TrackerHit>& hi
         settings.intervals.push_back(site);
       }
     }
-    if (!std::isfinite(std::exp(totalB)) || !(settings.backwardSeedScale>0.) ||
-        !std::isfinite(settings.backwardSeedScale))
-      throw std::invalid_argument("Invalid total material loss or inward seed covariance scale");
+    if (!std::isfinite(std::exp(totalB)))
+      throw std::invalid_argument("Invalid total material loss");
     settings.captureGaussianModel=true;
     const bool resolved=combineResolvedEcalMeasurements(settings);
     if (settings.neutralEcalEnergy || settings.delayedNeutral)
       throw std::invalid_argument("Multiple kicks require a single combined ECAL observation");
     if (settings.beamSpotFsrLoss) {
-      if (runBackward) throw std::invalid_argument("Beam FSR is RTS only");
       auto result=fitBeamSpotFsr(hits,settings,std::numeric_limits<double>::quiet_NaN(),totalB);
       result.resolvedEcalSum=resolved;
-      return {std::move(result),std::nullopt};
+      return result;
     }
     auto first=fitMaterialRTS(hits,settings,totalB,std::move(kicks));
     first.resolvedEcalSum=resolved;
-    if (!runBackward) return {std::move(first),std::nullopt};
-    auto inward=finishBackward(hits,settings,first);
-    return {std::move(first),std::move(inward)};
+    return first;
   }
   if (!settings.intervals.empty()) {
     const int site=settings.intervals.front();
@@ -172,37 +168,29 @@ PairedFitResult BreakpointFitter::fit(const std::vector<edm4hep::TrackerHit>& hi
       if (entry.first!=site) throw std::invalid_argument("Loss value outside selected site");
     const auto fixed=settings.intervalMeanLogLoss.find(site);
     const double b=fixed==settings.intervalMeanLogLoss.end() ? settings.meanLogLoss : fixed->second;
-    return fitConditional(hits,settings,MaterialKickPath(hits).atHit(site),b,runBackward);
+    return fitConditional(hits,settings,MaterialKickPath(hits).atHit(site),b);
   }
   if (settings.beamSpotFsrLoss) {
-    if (runBackward) throw std::invalid_argument("Beam FSR experiment is RTS only");
-    return {fitBeamSpotFsr(hits, settings), std::nullopt};
+    return fitBeamSpotFsr(hits, settings);
   }
   const bool resolvedSum=combineResolvedEcalMeasurements(settings);
   if (settings.delayedNeutral)
     throw std::invalid_argument("Delayed neutral requires a material breakpoint");
-  if (!(settings.backwardSeedScale>0.) || !std::isfinite(settings.backwardSeedScale))
-    throw std::invalid_argument("BackwardSeedScale must be finite and positive");
   if (settings.neutralEcalEnergy || (settings.chargedEcalEnergy &&
       settings.chargedEcalEnergyMode==ChargedEnergyMode::ElectronPhoton))
     throw std::invalid_argument("No-breakpoint fit only supports electron-only charged energy");
   if (hits.size()<3) throw std::runtime_error("Insufficient hits");
   if (!settings.intervalMeanLogLoss.empty()) throw std::invalid_argument("Loss value without a selected site");
 
-  // Share the first forward population. Neither continuation feeds the other.
   auto first=fitNoBreakpointRTS(hits, settings);
   first.resolvedEcalSum=resolvedSum;
-  if (!runBackward) return {std::move(first), std::nullopt};
-  auto inward = finishBackward(hits,settings,first);
-  return {std::move(first), std::move(inward)};
+  return first;
 }
 
-PairedFitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::TrackerHit>& hits,
-    const FitSettings& input, double sMm, double b, bool runBackward) const {
+FitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::TrackerHit>& hits,
+    const FitSettings& input, double sMm, double b) const {
   if (hits.size()<3 || !std::isfinite(b) || b<0. || !std::isfinite(std::exp(b)))
     throw std::invalid_argument("Invalid fixed material loss or insufficient hits");
-  if (!(input.backwardSeedScale>0.) || !std::isfinite(input.backwardSeedScale))
-    throw std::invalid_argument("Invalid inward seed covariance scale");
   const MaterialKickPath path(hits);
   const int site=path.owner(sMm);
   auto settings=input;
@@ -212,13 +200,12 @@ PairedFitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::Trac
   settings.captureGaussianModel=true;
   const bool resolved=combineResolvedEcalMeasurements(settings);
   if (settings.beamSpotFsrLoss) {
-    if (runBackward) throw std::invalid_argument("Beam FSR is RTS only");
     auto fit=fitBeamSpotFsr(hits,settings,sMm,b);
     fit.resolvedEcalSum=resolved;
-    return {std::move(fit),std::nullopt};
+    return fit;
   }
-  if (settings.delayedNeutral && (!settings.neutralEcalEnergy || runBackward))
-    throw std::invalid_argument("Delayed neutral requires one neutral measurement and RTS only");
+  if (settings.delayedNeutral && !settings.neutralEcalEnergy)
+    throw std::invalid_argument("Delayed neutral requires one neutral measurement");
   if (settings.chargedEcalEnergy && settings.neutralEcalEnergy &&
       settings.chargedEcalEnergyMode==ChargedEnergyMode::ElectronPhoton)
     throw std::invalid_argument("Separate photon observation requires electron-only charged energy");
@@ -227,9 +214,7 @@ PairedFitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::Trac
   first.kickSMm=sMm;
   first.kickOffsetMm=offset;
   first.resolvedEcalSum=resolved;
-  if (!runBackward) return {std::move(first),std::nullopt};
-  auto inward=finishBackward(hits,settings,first);
-  return {std::move(first),std::move(inward)};
+  return first;
 }
 
 FitResult BreakpointFitter::fitNoBreakpointRTS(const std::vector<edm4hep::TrackerHit>& hits,
@@ -285,7 +270,6 @@ FitResult BreakpointFitter::fitNoBreakpointRTS(const std::vector<edm4hep::Tracke
     }
   }
   if (!settings.beamSpot) result.ip = m_adapter.propagateToIP(result.smoothed.front(), hits.front());
-  result.endpoint = result.smoothed;
   if (settings.captureFsrTrajectory) {
     for (std::size_t i=0;i<hits.size();++i) {
       result.fsrMeans.push_back(result.smoothed[i].mean);
@@ -323,46 +307,6 @@ FitResult BreakpointFitter::fitNoBreakpointRTS(const std::vector<edm4hep::Tracke
     }
   }
   return result;
-}
-
-FitResult BreakpointFitter::finishBackward(const std::vector<edm4hep::TrackerHit>& hits,
-    const FitSettings& settings, FitResult result) const {
-    result.gaussianModel.reset(); // the marginal likelihood uses the forward model
-    result.smoothed.clear();
-    result.smoothedChi2.clear(); result.smoothedMeasurementChi2.clear();
-    result.smoothedProcessChi2.clear(); result.smoothedNativeMeasurementChi2.clear();
-    result.smoothedChi2Status=0;
-    result.persistentHits.clear();result.persistentPredicted.clear();result.persistentFiltered.clear();
-    result.persistentSmoothed.clear();result.persistentTransport.clear();result.persistentNoise.clear();
-    result.chargedEcalStep.reset();
-    // Scale a COPY of the original first-pass forward endpoint covariance.
-    // Preserve its mean and every correlation; apply the scale once.
-    // This still reuses hit information; it is not an independent smoother.
-    result.backwardFiltered.resize(hits.size());
-    result.backwardPredicted.resize(hits.size());
-    result.backwardChi2.assign(hits.size(), 0);
-    auto backwardSeed = result.filtered.back();
-    if (settings.backwardSeedScale != 1.0) {
-      backwardSeed.covariance *= settings.backwardSeedScale;
-      validateCovariance(backwardSeed.covariance);
-    }
-    result.backwardFiltered.back() = backwardSeed;
-    result.backwardPredicted.back() = backwardSeed; // seed, no hit update
-
-    auto kick=result.breakpoints.rbegin();
-    std::vector<DisplacedMaterialKick> inverseKicks;
-    for (int i=static_cast<int>(hits.size())-2;i>=0;--i) {
-      inverseKicks.clear();
-      for (;kick!=result.breakpoints.rend() && kick->index==i;++kick)
-        if (kick->fittedLogLoss!=0.) inverseKicks.push_back({kick->fittedLogLoss,kick->offsetMm});
-      const auto step=m_adapter.advanceBackward(result.backwardFiltered[i+1],hits[i+1],hits[i],inverseKicks);
-      result.backwardPredicted[i]=step.predicted;
-      result.backwardFiltered[i]=step.filtered;
-      result.backwardChi2[i]=step.chi2;
-    }
-    result.endpoint = result.backwardFiltered;
-    result.ip = m_adapter.propagateToIP(result.endpoint.front(), hits.front());
-    return result;
 }
 
 FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit>& hits,
@@ -512,8 +456,7 @@ FitResult BreakpointFitter::fitMaterialRTS(const std::vector<edm4hep::TrackerHit
     }
     result.smoothed.push_back(track);
   }
-  result.endpoint = result.smoothed;
-  if (!settings.beamSpot) result.ip = m_adapter.propagateToIP(result.endpoint.front(), hits.front());
+  if (!settings.beamSpot) result.ip = m_adapter.propagateToIP(result.smoothed.front(), hits.front());
   if (result.neutralEcal) {
     auto track=neutralReference;
     track.mean=smoothedMean[neutralNode]; track.covariance=smoothedCov[neutralNode];

@@ -200,8 +200,7 @@ All four kick solvers apply to the final free-loss setup. Read
 `free_loss_rts_ip_parameters` for a tracker-only run, and the Hβ and Hβꜰ
 prefixes below for the default BP110 run. The earlier material EDM
 collections are empty and the matching flat fields carry their inactive
-status and index `-1`. The tracker-only backward free-loss output is
-available when 000 is final. In earlier 7D files, a reconstructed solver could put
+status and index `-1`. In earlier 7D files, a reconstructed solver could put
 an optimized material endpoint in `rts_ip_parameters`. Use the named H₀
 prefix to compare no-kick BP110 across file versions.
 
@@ -317,8 +316,8 @@ records the fallback and zero-loss controls.
   distinguish a converged material solution from an inherited endpoint.
   H₀/Hꜰ have no material location.
 
-The optional independent backward refilter uses the inverse displaced jump.
-The forward/RTS observation sequence supplies the material likelihood.
+The outward filter supplies the predictions and transitions for RTS smoothing.
+The package publishes the smoothed electron endpoint for each successful fit.
 
 See the [single-kick model check](../../../agents_record/2026-12-01-single-kick-7d.md)
 and the [three-solver publication check](../../../agents_record/2026-12-01-three-breakpoint-solver-families.md)

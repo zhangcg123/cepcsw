@@ -22,6 +22,10 @@ def fsr_loss_enabled(controls):
     return enabled
 
 # Reject retired steering before loading Gaudi or opening any input/output.
+for retired in ("BP_BACKWARD_MODE", "BP_BACKWARD_SEED_SCALE", "BP_ORDINARY_BACKWARD_FILTER",
+                "BP_FREE_LOSS_BACKWARD_FILTER", "BP_TRUTH_BACKWARD_FILTER"):
+    if retired in os.environ:
+        raise ValueError(retired + " was removed with the backward refilters")
 for _old, _replacement in (
     ("BP_ECAL_CONSTRAINT_INPUT", "BP_CALO_CONSTRAINT_INPUT"),
     ("BP_CHARGED_ECAL_ENERGY_MODE", "BP_CALO_ENERGY_MODE"),
@@ -138,11 +142,8 @@ fit.InputTracks = "CompleteTracks"
 # Unselected tracks retain baseline/truth rows and original input_track_index.
 fit.SelectTruthProductionElectrons = os.environ.get("BP_SELECT_TRUTH_PRODUCTION_ELECTRONS", "1") == "1"
 fit.OutputTracks = "BreakpointTracksRTS"
-fit.OutputTracksBackwardFilter = "BreakpointTracksBackwardFilter"
 fit.OutputTracksFreeLossRTS = "BreakpointTracksFreeLossRTS"
-fit.OutputTracksFreeLossBackwardFilter = "BreakpointTracksFreeLossBackwardFilter"
 fit.OutputTracksTruthOverrideRTS = "BreakpointTracksTruthOverrideRTS"
-fit.OutputTracksTruthOverrideBackwardFilter = "BreakpointTracksTruthOverrideBackwardFilter"
 fit.OutputTracksBeamSpotRTS = "BreakpointTracksBeamSpotRTS"
 fit.OutputTracksBeamSpotFreeLossRTS = "BreakpointTracksBeamSpotFreeLossRTS"
 fit.OutputTracksChargedEcalRTS = "BreakpointTracksChargedEcalRTS"
@@ -154,13 +155,10 @@ fit.OutputTracksChargedEcalFreeLossFsrRTS = "BreakpointTracksChargedEcalFreeLoss
 fit.OutputTracksNeutralEcalFreeLossFsrRTS = "BreakpointTracksNeutralEcalFreeLossFsrRTS"
 fit.OutputStatus = "BreakpointStatus"
 fit.OutputIndex = "BreakpointOutputIndex"
-fit.OutputBackwardIndex = "BreakpointBackwardOutputIndex"
 fit.OutputFreeLossStatus = "BreakpointFreeLossStatus"
 fit.OutputFreeLossRTSIndex = "BreakpointFreeLossRTSIndex"
-fit.OutputFreeLossBackwardIndex = "BreakpointFreeLossBackwardIndex"
 fit.OutputTruthOverrideStatus = "BreakpointTruthOverrideStatus"
 fit.OutputTruthOverrideRTSIndex = "BreakpointTruthOverrideRTSIndex"
-fit.OutputTruthOverrideBackwardIndex = "BreakpointTruthOverrideBackwardIndex"
 fit.BreakpointIntervals = breakpoint_intervals
 # FixedSite interval selection. DiscreteScan, ContinuousSimplex and Iterated7D locate the kick themselves.
 # Truth (default): Single selects the eligible layer-owned breakpoint with the
@@ -182,23 +180,9 @@ fit.KickSolver = solver_mode
 if solver_mode == "ContinuousSimplex" and continuous_kick_count > 1:
     fit.ContinuousKickCount = continuous_kick_count
 fit.SeedScale = 1.0
-# Scale the full copied first-forward endpoint covariance for BackwardFilter
-# only. The mean and RTS are unchanged. Positive finite values; 1 preserves it.
-# Default 100 inflates all covariance entries by 100 (standard deviations by 10).
-fit.BackwardSeedScale = float(os.environ.get("BP_BACKWARD_SEED_SCALE", "100.0"))
-# These switches skip the corresponding inward KF computation, not just output
-# serialization. Disabled backward collections are empty and tuple indices are -1.
-# Their flat endpoint values are NaN; RTS results remain available.
-fit.OrdinaryBackwardFilter = os.environ.get("BP_ORDINARY_BACKWARD_FILTER", "0") == "1"
-fit.FreeLossBackwardFilter = os.environ.get("BP_FREE_LOSS_BACKWARD_FILTER", "0") == "1"
-fit.TruthOverrideBackwardFilter = os.environ.get("BP_TRUTH_BACKWARD_FILTER", "0") == "1"
 # Three usable 2D hits in radius order; N//2 is the middle (upper for even N).
 # FirstThree restores the original short-lever-arm prefit for comparisons.
 fit.SeedHitSelection = os.environ.get("BP_SEED_HIT_SELECTION", "FirstMiddleLast")
-# RTS is always produced; the three backward continuations are independently optional.
-# Reject the retired environment control rather than silently ignoring it.
-if "BP_BACKWARD_MODE" in os.environ:
-    raise ValueError("BP_BACKWARD_MODE/BackwardMode was removed; use the three backward-filter switches")
 # All solvers use this model. H0 and FSR-only evaluate its b=0 submodel with s inactive.
 fit.LossStateMode = "SingleKick7D"
 # Angular half-windows: theta +/-25 mrad (50 mrad total), phi +/-200 mrad.

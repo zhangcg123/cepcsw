@@ -4,7 +4,7 @@ import math
 from check_shared_ecal_outputs import rows, equal, canonical_name
 
 KINDS = ("beam_spot", "charged_ecal", "neutral_ecal")
-BASE_PREFIXES = ("rts_", "ordinary_likelihood_", "truth_override_", "backward_")
+BASE_PREFIXES = ("rts_", "ordinary_likelihood_", "truth_override_")
 
 
 def index(path):

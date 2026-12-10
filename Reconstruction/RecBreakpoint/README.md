@@ -1,20 +1,18 @@
 # RecBreakpoint
 
-The `breakpoint-7d` development branch fits a single material emission with
-five electron helix coordinates, physical log loss `b`, and location `s` in mm.
-The three reconstruction solvers share the normalized likelihood conditional
-on the same physical pair. The maintained run publishes truth-interval
-FixedSite, continuous SIMPLEX, and iterated 7D results for each selected
-electron in one file. The ordinary track is the shared **no-material-kick**
-KF/RTS refit. At BP110 its endpoint is H₀. Hꜰ also runs once and floats
-FSR energy. Each material solver publishes Hβ and Hβꜰ in its own tree when
-their fits are enabled. See
-[the single-kick model, solver steering and tuple fields](docs/single-kick-7d.md)
-for solver steering. Set `BP_KICK_SOLVER` explicitly for a standalone run or generic batch preparation. The Gaussian material-loss width and the diffuse
-fit were removed from this branch. Descriptions of Persistent6D, prior-center
-optimization and diffuse outputs below apply to archived software and files.
-Regenerate frozen run cards that assign the removed Gaudi properties,
-including `MeanLogLoss`, before using them with this version.
+RecBreakpoint fits each selected electron with an outward Kalman filter and
+a Rauch–Tung–Striebel (RTS) smoother. Set `BP_KICK_SOLVER` to `FixedSite`,
+`DiscreteScan`, `ContinuousSimplex` or `Iterated7D`. Each job runs one solver.
+At BP110 the ordinary no-kick fit supplies H₀. The material solver fits Hβ,
+and enabling floating FSR also provides Hꜰ and Hβꜰ when the measurements are
+available. The [7D model and output reference](docs/single-kick-7d.md)
+describes the current steering and flat branches.
+
+The December 10 schema retires the independent ordinary, material free-loss
+and truth-override backward hit refilters. Regenerate frozen breakpoint cards
+that assign their properties. Existing ROOT files retain their original schema.
+References below to historical backward, Persistent6D and diffuse outputs
+describe older files.
 
 For the separate baseline-KF dataset producer (no breakpoint or ECAL fit), see
 [interval-identification tuple](docs/interval-identification-tuple.md) and
@@ -165,46 +163,17 @@ No arguments (or `prepare`) prepares frozen cards without submitting;
 `SUBMIT_GROUP` and `BP_*` can be overridden before preparation; later overrides
 do not change frozen fit cards.
 
-## RTS and optional backward endpoints
+## Forward filter and RTS endpoints
 
-```text
-Shared first-pass forward filter
-  +--> RTS smoothing           --> BreakpointTracksRTS
-  +--> optional backward hit refilter --> BreakpointTracksBackwardFilter
-```
-
-These are separate results, not CPU threads. Backward starts from the full
-first-pass forward endpoint mean and its full covariance multiplied by
-BackwardSeedScale (default100), revisits hits N-2 through 0, and uses
-material-aware native IP propagation. RTS never consumes the backward-refiltered
-states. Unconstrained RTS and backward endpoints use
-`KalmanAdapter::propagateToIP`: native MarlinTrk propagation from the innermost
-endpoint to (0,0,0), honoring MSOn/ElossOn. Independently executed truth/diffuse
-fits and optional backward refilters retain this operation.
-In any cumulative ordinary/free-loss stage containing the beam, RTS smooths back
-through the stored native beam-to-first-hit transition and publishes that beam
-state at IP. It does not traverse the boundary material a second time. The
-optional backward refilter does not perform an additional beam update.
-Backward still reuses forward hit evidence; it is NOT an independent Bayesian
-smoother. Neither branch adds a beam-to-first-hit breakpoint.
-
-The existing `OutputTracks` property now names the RTS collection (default
-`BreakpointTracksRTS`); `OutputTracksBackwardFilter` names the other collection.
-Two additional collections are declared:
-`BreakpointTracksTruthOverrideRTS` and `BreakpointTracksTruthOverrideBackwardFilter`,
-named by `OutputTracksTruthOverrideRTS` and `OutputTracksTruthOverrideBackwardFilter`.
-The free-loss collections are also declared: `BreakpointTracksFreeLossRTS` and
-`BreakpointTracksFreeLossBackwardFilter`, controlled by `OutputTracksFreeLossRTS`
-and `OutputTracksFreeLossBackwardFilter`. It contains independently optimized
-results when applied, ordinary copies otherwise where the corresponding
-backward fit is enabled. The former separate beam-guided free-loss family is removed.
-`BeamSpotConstraint` adds two independent beam-only RTS families.
-`BreakpointTracksDiffuseAugmentedRTS` is an independent
-exact-diffuse study controlled by `DiffuseAugmentedRTS`. The old neutral
-penalty-only and absolute-prior refitters remain retired. The new optional
-`NeutralEcalMeasurement` uses an actual scalar KF update in two cumulative neutral-stage
-RTS families. Original `BreakpointTracksRTS` / `BreakpointTracksFreeLossRTS`
-always remain unconstrained.
+The outward pass updates each tracker hit and saves its prediction, filtered
+state and transition. RTS uses those stored quantities to carry information
+from later measurements back toward the IP. The ordinary, material free-loss
+and truth-override fits publish their smoothed endpoints through
+`BreakpointTracksRTS`, `BreakpointTracksFreeLossRTS` and
+`BreakpointTracksTruthOverrideRTS` respectively. Beam and calorimeter stages
+have their own named RTS outputs. For a beam-constrained fit the smoother
+reaches the stored beam node. Otherwise the innermost smoothed state is
+propagated to the IP.
 
 ### Six cumulative constraint-stage families
 
@@ -286,34 +255,18 @@ states and the original ordered hits. The ECAL-face state starts from that
 result's own outermost fitted endpoint; it is not copied from `CompleteTracks`
 and the last hit is not updated a second time. The same native barrel/endcap
 layer propagation and nearest-face choice used by the baseline are applied.
-Failure of this extra extrapolation leaves the IP/hit fit intact. Fixed
-input-row mappings are
-`BreakpointOutputIndex` (RTS) and `BreakpointBackwardOutputIndex`.
-`BreakpointStatus` is 1 for a successful ordinary RTS fit, -1 for failed fit and 0 for
-excluded input; absent outputs map to -1. Current fit failures fail the pair,
-rather than publishing one branch under the other's name.
-
-The flat tuple retains both branch names. With a backward switch off, that
-filter is not run: its collection is empty, its index is -1, and its flat
-endpoint/chi2 fields are NaN with per-hit vectors empty. Three
-`*_backward_filter_enabled` flat fields record the effective switches.
-`breakpoint_pt` remains an RTS alias. Every IP momentum endpoint has a
-matching `*_pt_error` one-sigma field in GeV: `kf`, `breakpoint`/`rts`,
-`backward`, `free_loss_rts`, `free_loss_backward`,
-`truth_override_rts`, `truth_override_backward`, and `diffuse_augmented`.
-The optional `reference_kf` and `reference_backward_kf` checks have the same
-field. These are fit-covariance errors, not empirical resolution estimates.
+Failure of this extra extrapolation leaves the IP/hit fit intact. The ordinary per-input index is
+`BreakpointOutputIndex`. Its status is 1 for a successful fit, −1 for a failed
+fit and 0 for an excluded input. A missing track has index −1.
+`breakpoint_pt` remains an alias of `rts_pt`. The matching `*_pt_error` fields
+report the momentum uncertainty propagated from the fitted covariance.
 For an EDM endpoint with curvature `omega` and packed covariance element
 `covMatrix[5]=Var(omega)`, the stored value is
 `sigma(pT) = pT*sqrt(Var(omega))/abs(omega)`. Missing or invalid endpoint
-covariance yields NaN. The removed `backward_mode` branch no
-longer misleadingly labels a row that now contains both results.
+covariance yields NaN.
 
-The calorimeter state is saved for the input KF, the original seven
-endpoint families, and the six cumulative constraint-stage families listed above.
-The original prefixes are `kf_`, `rts_`, `backward_`,
-`free_loss_rts_`, `free_loss_backward_`, `truth_override_rts_`,
-`truth_override_backward_`, and `diffuse_augmented_rts_`. Each prefix has
+The calorimeter-state prefixes for the input KF and these three RTS families
+are `kf_`, `rts_`, `free_loss_rts_` and `truth_override_rts_`. Each prefix has
 `calo_status`, `calo_error`, `calo_pt`, `calo_pt_error`, `calo_p`, `calo_parameters`,
 `calo_covariance`, and `calo_reference_point_mm`. Parameters are the EDM
 `(D0, phi, omega, Z0, tanLambda)` at the ECAL face; covariance is the packed
@@ -354,8 +307,6 @@ variables are rejected, not silently ignored. Regenerate prepared batch cards.
 Enabling both charged and neutral produces a charged stage and a later
 charged+neutral stage; both also contain beam when that switch is enabled.
 The independently executed diffuse and truth-centered fits are unchanged.
-`FreeLossBackwardFilter` remains default OFF and affects only the original,
-unconstrained result. The six constraint variants have no backward outputs.
 Native MarlinTrk tracker-hit updates remain unchanged; this new scalar helper
 is needed because its observation depends on the package's sixth loss coordinate.
 
@@ -720,7 +671,7 @@ truth_override_ prefix; scalar error, G4 track ID and max endpoint distance are
 also saved. Truth t/X0 is passive. Manual with an empty list needs no loss truth;
 Truth selection needs it to determine whether the effective list is empty.
 
-## One-pass fits and seeds
+## Historical one-pass fits and seeds (prior tuple schema)
 
 Each pair runs one forward filter, one RTS smoother and one
 optional backward refilter. There is no repeated relinearization loop.
@@ -757,7 +708,7 @@ scales its pT is saved as a comparison, without imposing an equality gate.
 Stored CompleteTracks can differ because pattern recognition, merging,
 retries and steering are not rerun here.
 
-## Three default-on chi2 lists
+## Historical forward, backward and smoothed chi-square lists
 
 All vectors are indexed in outward hit order, length hit_count:
 
@@ -1062,14 +1013,8 @@ the native source/predicted/filtered states, `F` and `Q`.
 |---|---|---|
 | InputTracks | CompleteTracks | Input hit-list tracks |
 | OutputTracks | BreakpointTracksRTS | RTS collection |
-| OutputTracksBackwardFilter | BreakpointTracksBackwardFilter | Optional inward-filter collection; empty when disabled |
 | OutputTracksFreeLossRTS | BreakpointTracksFreeLossRTS | Optimized RTS, or exact ordinary RTS copy |
-| OutputTracksFreeLossBackwardFilter | BreakpointTracksFreeLossBackwardFilter | Optional optimized backward filter; empty when disabled |
 | OutputTracksTruthOverrideRTS | BreakpointTracksTruthOverrideRTS | Oracle RTS or ordinary RTS copy |
-| OutputTracksTruthOverrideBackwardFilter | BreakpointTracksTruthOverrideBackwardFilter | Optional oracle backward; empty when disabled |
-| OrdinaryBackwardFilter | false | Run the ordinary inward refilter; otherwise leave its output absent |
-| FreeLossBackwardFilter | false | Run the accepted free-loss backward refit; optimization trials never run backward |
-| TruthOverrideBackwardFilter | false | Run the truth-prior backward refit when TruthOverride applies |
 | OutputTracksDiffuseAugmentedRTS | BreakpointTracksDiffuseAugmentedRTS | Exact-diffuse augmented RTS or ordinary copy; input KF fallback on failure |
 | TruthOverride | true | Extra pair uses truth b prior centers with SAME SigmaLogLoss/mode; otherwise copy ordinary pair |
 | IntervalSelectionMode | Truth | Truth or Manual for FixedSite. Auto is reserved and rejected. |
@@ -1097,7 +1042,6 @@ the native source/predicted/filtered states, `F` and `Q`.
 | FreeLossMaxCallsPerStart | 180 | Positive maximum Minuit function calls per start; does not include the coarse/local scans |
 | FreeLossTolerance | 0.001 | Positive finite MIGRAD tolerance |
 | SeedScale | 1 | Positive finite scale of five loose seed variances |
-| BackwardSeedScale | 100 | Positive finite scale of the full copied first-forward endpoint covariance; mean and RTS unchanged |
 | SeedHitSelection | FirstMiddleLast | FirstMiddleLast or FirstThree |
 | MaxChi2PerHit | 1e100 | Positive finite native update acceptance limit |
 | MSOn | true | Native multiple-scattering noise |
@@ -1110,10 +1054,10 @@ the native source/predicted/filtered states, `F` and `Q`.
 
 All existing EDM writer names remain configurable. The track
 properties retain their existing names. Status/index properties are
-`OutputStatus`, `OutputIndex`, `OutputBackwardIndex`, `OutputFreeLossStatus`,
-`OutputFreeLossRTSIndex`, `OutputFreeLossBackwardIndex`,
+`OutputStatus`, `OutputIndex`, `OutputFreeLossStatus`,
+`OutputFreeLossRTSIndex`,
 `OutputTruthOverrideStatus`, `OutputTruthOverrideRTSIndex`,
-`OutputTruthOverrideBackwardIndex`, `OutputDiffuseAugmentedStatus`, and
+`OutputDiffuseAugmentedStatus`, and
 `OutputDiffuseAugmentedIndex`. Their defaults are the corresponding existing
 `Breakpoint*` collection names, explicitly assigned in the maintained card.
 The same-file ECAL-only comparison uses flat result branches and adds no EDM
@@ -1252,13 +1196,6 @@ reproduces the existing photon tuple fields without retaining the intermediate
 trajectory. New compact files must retain their span collection throughout
 reconstruction; `CompactTruthRecords=false` enables full simulation truth for
 direct regression/debugging. These additions never steer the fit.
-
-The dedicated card exposes `fit.BackwardSeedScale` and optional environment
-variable `BP_BACKWARD_SEED_SCALE` (default100). All 25 covariance entries are
-scaled, preserving correlation coefficients; standard deviations scale by
-sqrt(BackwardSeedScale). The effective value is saved in every flat row as
-`backward_seed_scale`. This control does not create a fresh backward seed,
-scale the independent breakpoint loss prior, or change the forward fit/RTS.
 
 ## Other automatic tuple information
 

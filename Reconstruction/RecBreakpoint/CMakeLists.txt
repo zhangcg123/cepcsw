@@ -22,7 +22,7 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     SOURCES src/RecBreakpoint.cpp src/TrackState.cpp src/KalmanAdapter.cpp
             src/RecBreakpointIdentification.cpp src/BaselineKFDiagnostics.cpp
             src/BreakpointFitter.cpp src/BeamSpotFsrFitter.cpp
-            src/SevenDimensionalFit.cpp src/FreeLossFitter.cpp src/FreeLossTuple.cpp src/FitPairTuple.cpp src/Null110Reference.cpp
+            src/SevenDimensionalFit.cpp src/FreeLossFitter.cpp src/FreeLossTuple.cpp src/RtsTrackTuple.cpp src/Null110Reference.cpp
             src/Null110Tuple.cpp
             src/CaloStateTuple.cpp src/RecoAssociationTuple.cpp src/TruthElectronSelector.cpp
             src/PhotonCaloProjection.cpp src/PhotonCaloTuple.cpp

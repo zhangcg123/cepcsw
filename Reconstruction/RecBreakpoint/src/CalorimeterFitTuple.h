@@ -3,7 +3,7 @@
 
 #include "BeamSpotFsrTuple.h"
 #include "CaloStateTuple.h"
-#include "FitPairTuple.h"
+#include "RtsTrackTuple.h"
 #include "FreeLossTuple.h"
 #include "LikelihoodTuple.h"
 #include "Null110Reference.h"
@@ -24,7 +24,7 @@ struct CalorimeterFitTuple {
   double fsrOnlyEnergy=FsrFamilyTuple::missing, fsrOnlyError=FsrFamilyTuple::missing;
   int fsrOnlyResolvedSum=0, fsrOnlyDimensions=0;
   BeamSpotFsrTuple fsr;
-  std::array<FitPairTuple,6> tracks;
+  std::array<RtsTrackTuple,6> tracks;
   std::array<CaloStateTuple,6> calo;
   std::array<LikelihoodTuple,3> likelihood;
   std::array<FreeLossTuple,3> optimization;
@@ -80,7 +80,7 @@ struct CalorimeterFitTuple {
     for (std::size_t i=0;i<tracks.size();++i) {
       const bool material110 = i==3;
       const std::string name=material110 ? "bp110_ebrem_only_" : prefixes[i];
-      tracks[i].book(tree,name,false,material110);
+      tracks[i].book(tree,name,material110);
       calo[i].book(tree,name+"rts_");
       if (i%2==0) likelihood[i/2].book(tree,name+"likelihood_");
       tree.Branch((name+"constraint_status").c_str(),&status[i]);

@@ -17,7 +17,6 @@ export BP_CALO_ENERGY_MODE=${BP_CALO_ENERGY_MODE:-ElectronPhoton}
 export BP_EXPERIMENTAL_DELAYED_NEUTRAL=1
 export BP_CALO_CONSTRAINT_INPUT=PreReclustering
 export BP_VERBOSE=0 BP_SELECTED=
-export BP_ORDINARY_BACKWARD_FILTER=0 BP_FREE_LOSS_BACKWARD_FILTER=0 BP_TRUTH_BACKWARD_FILTER=0
 export BP_FREE_LOSS_MAX_LOG_LOSS=1 BP_FREE_LOSS_MAX_CALLS=180 BP_FREE_LOSS_TOLERANCE=0.001
 # Preparing is dry by default; submit-prepared is an explicit submission request.
 if [ "${1:-}" = submit-prepared ]; then

@@ -6,7 +6,7 @@
 
 using namespace breakpoint;
 namespace {
-PairedFitResult fixture(double s,double b,bool backward,bool zero=false,double targetS=65.) {
+FitResult fixture(double s,double b,bool zero=false,double targetS=65.) {
   auto m=std::make_shared<GaussianTrackModel>();
   m->seedCovariance.ResizeTo(5,5);m->seedCovariance.UnitMatrix();m->seedCovariance*=.002;
   for (int i=0;i<3;++i) {
@@ -25,9 +25,8 @@ PairedFitResult fixture(double s,double b,bool backward,bool zero=false,double t
     edge.sourceShift(0,0)=i==1 ? b : b*s/100.;
     m->transitions.push_back(edge);
   }
-  PairedFitResult out;out.rts.kickSMm=s;out.rts.gaussianModel=m;
-  out.rts.smoothedChi2Status=1;out.rts.ip.omega=.003;
-  if (backward) out.backward=out.rts;
+  FitResult out;out.kickSMm=s;out.gaussianModel=m;
+  out.smoothedChi2Status=1;out.ip.omega=.003;
   return out;
 }
 bool close(double x,double y,double tol) {return std::abs(x-y)<tol;}
@@ -40,16 +39,16 @@ int main() {
   }
   MaterialKickPath path(hits);
   FreeLossSettings controls;controls.maxCallsPerStart=400;controls.tolerance=1.e-6;
-  ConditionalKickFit model=[](double s,double b,bool back){return fixture(s,b,back);};
+  ConditionalKickFit model=[](double s,double b){return fixture(s,b);};
   auto fit=[&](KickSolver solver,std::optional<double> fixedS) {
-    auto r=solveMaterialKick(path,model,controls,solver,fixedS,true);
+    auto r=solveMaterialKick(path,model,controls,solver,fixedS);
     if (!r.fitted) {
       for (const auto& t : r.trials) if (!t.valid) {std::cerr<<t.error<<"\n";break;}
       throw std::runtime_error(r.error);
     }
-    assert(r.status==2 && r.fitted->backward && r.locationActive);
+    assert(r.status==2 && r.locationActive);
     assert(r.calls==int(r.trials.size()) && r.trials.back().phase==FreeLossTrialPhase::Repeat);
-    assert(r.likelihood.nll2==evaluateFitLikelihood(r.fitted->rts).nll2);
+    assert(r.likelihood.nll2==evaluateFitLikelihood(*r.fitted).nll2);
     return r;
   };
   const auto simplex=fit(KickSolver::ContinuousSimplex,{}), joint=fit(KickSolver::Iterated7D,{});
@@ -61,9 +60,9 @@ int main() {
   const auto scan=fit(KickSolver::DiscreteScan,{});
   assert(scan.sMm==50. && scan.likelihood.nll2>joint.likelihood.nll2);
   const auto range=path.searchRange();
-  const ConditionalKickFit outer=[](double s,double b,bool back){return fixture(s,b,back,false,165.);};
+  const ConditionalKickFit outer=[](double s,double b){return fixture(s,b,false,165.);};
   for (auto solver : {KickSolver::DiscreteScan,KickSolver::ContinuousSimplex,KickSolver::Iterated7D}) {
-    const auto result=solveMaterialKick(path,outer,controls,solver,std::nullopt,false);
+    const auto result=solveMaterialKick(path,outer,controls,solver,std::nullopt);
     if (!result.fitted) throw std::runtime_error(result.error);
     assert(result.sMm>path.atHit(2));
     if (solver!=KickSolver::DiscreteScan) assert(close(result.sMm,165.,.2));
@@ -73,24 +72,24 @@ int main() {
     const auto fixed=fit(solver,50.);
     assert(fixed.sMm==50. && close(fixed.b,scan.b,.001) && close(fixed.likelihood.nll2,scan.likelihood.nll2,1.e-5));
   }
-  assert(evaluateFitLikelihood(model(0.,0.,false).rts).nll2==evaluateFitLikelihood(model(73.,0.,false).rts).nll2);
-  const auto noLoss=solveMaterialKick(path,[](double s,double b,bool back){return fixture(s,b,back,true);},
-                                       controls,KickSolver::Iterated7D,{},false);
+  assert(evaluateFitLikelihood(model(0.,0.)).nll2==evaluateFitLikelihood(model(73.,0.)).nll2);
+  const auto noLoss=solveMaterialKick(path,[](double s,double b){return fixture(s,b,true);},
+                                       controls,KickSolver::Iterated7D,{});
   assert(noLoss.status==2 && noLoss.b==0. && !noLoss.locationActive);
   // Pure covariance signal: the normalized optimum is V=1 for residual one.
   // Omitting log det V would instead drive b to its upper bound.
-  ConditionalKickFit covariance=[](double s,double b,bool back) {
-    auto pair=fixture(s,b,back); auto m=std::make_shared<GaussianTrackModel>(*pair.rts.gaussianModel);
+  ConditionalKickFit covariance=[](double s,double b) {
+    auto pair=fixture(s,b); auto m=std::make_shared<GaussianTrackModel>(*pair.gaussianModel);
     m->hits.resize(1);m->transitions.clear();auto& h=m->hits.front();
-    h.derivative.Zero();h.noise(0,0)=.3+2.*b;h.residual(0,0)=1.;pair.rts.gaussianModel=m;return pair;
+    h.derivative.Zero();h.noise(0,0)=.3+2.*b;h.residual(0,0)=1.;pair.gaussianModel=m;return pair;
   };
-  const auto normalized=solveMaterialKick(path,covariance,controls,KickSolver::Iterated7D,20.,false);
+  const auto normalized=solveMaterialKick(path,covariance,controls,KickSolver::Iterated7D,20.);
   assert(normalized.status==2 && close(normalized.b,.35,.001));
-  const auto rejected=solveMaterialKick(path,[](double,double,bool)->PairedFitResult {throw std::runtime_error("invalid fixture");},
-                                         controls,KickSolver::Iterated7D,{},false);
+  const auto rejected=solveMaterialKick(path,[](double,double)->FitResult {throw std::runtime_error("invalid fixture");},
+                                         controls,KickSolver::Iterated7D,{});
   assert(rejected.status<0 && !rejected.fitted && rejected.converged==0 && !rejected.trials.empty() && !rejected.trials.front().valid);
   controls.maxCallsPerStart=1;
-  auto limited=solveMaterialKick(path,model,controls,KickSolver::Iterated7D,{},false);
+  auto limited=solveMaterialKick(path,model,controls,KickSolver::Iterated7D,{});
   assert(limited.status<0 && !limited.fitted && limited.calls==limited.attempts);
   std::cout<<"PASS fixed-site, discrete, continuous, joint 7D, logdet-only optimum, zero-loss invariance, failures\n";
 }

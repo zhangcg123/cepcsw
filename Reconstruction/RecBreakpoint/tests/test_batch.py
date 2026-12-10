@@ -506,50 +506,17 @@ class BatchTest(unittest.TestCase):
                     self.assertIn(repr(job['files']['rec']),text)
                     self.assertNotIn('RecGsfTracking(',text)
 
-    def test_backward_seed_default_and_explicit_override(self):
-        for output, override, expected in [('seed_default', {}, 100.0),
-                                           ('seed_explicit', {'BP_BACKWARD_SEED_SCALE':'1'}, 1.0)]:
-            self.prepare(OUTPUT_TUPLEPATH=output, **override)
-            job = self.manifest(output)
-            card = Path(job['cards']['breakpoint']).read_text()
-            assignment = next(line for line in card.splitlines()
-                              if line.startswith('fit.BackwardSeedScale ='))
-            fit = types.SimpleNamespace()
-            with patch.dict(os.environ, job['controls'], clear=True):
-                exec(assignment, {'fit':fit, 'os':os})
-            self.assertEqual(fit.BackwardSeedScale, expected)
-
-    def test_backward_fit_switches_default_off_and_freeze_independently(self):
-        names = {
-            'OrdinaryBackwardFilter': 'BP_ORDINARY_BACKWARD_FILTER',
-            'FreeLossBackwardFilter': 'BP_FREE_LOSS_BACKWARD_FILTER',
-            'TruthOverrideBackwardFilter': 'BP_TRUTH_BACKWARD_FILTER',
-        }
-        self.prepare(OUTPUT_TUPLEPATH='backward_default')
-        template = (self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py').read_text()
-        assignments = '\n'.join(line for line in template.splitlines()
-                                if any(line.startswith('fit.' + name + ' =') for name in names))
-        for name in names:
-            fit = types.SimpleNamespace()
-            with patch.dict(os.environ, {}, clear=True):
-                exec(assignments, {'fit': fit, 'os': os})
-            self.assertFalse(getattr(fit, name))
-            output = 'backward_' + name
-            self.prepare(OUTPUT_TUPLEPATH=output, **{names[name]: 'true'})
-            job = self.manifest(output)
-            self.assertEqual(job['controls'][names[name]], '1')
-            frozen = Path(job['cards']['breakpoint']).read_text()
-            prefix = frozen[:-len(template)]
-            fit = types.SimpleNamespace()
-            with patch.dict(os.environ, {names[name]: '0'}, clear=True):
-                exec(prefix + '\n' + assignments, {'fit': fit, 'os': os})
-            self.assertTrue(getattr(fit, name))
+    def test_retired_backward_controls_are_rejected(self):
+        for name in ('BP_ORDINARY_BACKWARD_FILTER', 'BP_FREE_LOSS_BACKWARD_FILTER',
+                     'BP_TRUTH_BACKWARD_FILTER', 'BP_BACKWARD_SEED_SCALE', 'BP_BACKWARD_MODE'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                batch.validate_kick_steering({'BP_KICK_SOLVER': 'FixedSite', name: '1'})
 
     def test_controls_frozen_and_originals_unchanged(self):
         source = self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'
         before = source.read_bytes()
         self.prepare(BP_TRUTH_OVERRIDE='true', BP_KICK_SOLVER='FixedSite', BP_INTERVAL_SELECTION_MODE='Manual',
-                     BP_INTERVALS='5', BP_BACKWARD_SEED_SCALE='100')
+                     BP_INTERVALS='5')
         job = self.manifest()
         self.assertEqual(job['controls']['BP_TRUTH_OVERRIDE'],'1')
         self.assertEqual(job['controls']['BP_INTERVALS'],'5')

@@ -17,7 +17,7 @@
 #include "FreeLossTuple.h"
 #include "BeamSpotFsrTuple.h"
 #include "CalorimeterFitTuple.h"
-#include "FitPairTuple.h"
+#include "RtsTrackTuple.h"
 #include "LikelihoodTuple.h"
 #include "CaloStateTuple.h"
 #include "PhotonCaloProjection.h"
@@ -59,23 +59,17 @@ private:
     {"BreakpointTracksNeutralEcalFreeLossRTS", Gaudi::DataHandle::Writer, this}
   }};
   DataHandle<edm4hep::TrackCollection> m_output{"BreakpointTracksRTS", Gaudi::DataHandle::Writer, this};
-  DataHandle<edm4hep::TrackCollection> m_backwardOutput{"BreakpointTracksBackwardFilter", Gaudi::DataHandle::Writer, this};
   DataHandle<edm4hep::TrackCollection> m_freeRTSOutput{"BreakpointTracksFreeLossRTS", Gaudi::DataHandle::Writer, this};
-  DataHandle<edm4hep::TrackCollection> m_freeBackwardOutput{"BreakpointTracksFreeLossBackwardFilter", Gaudi::DataHandle::Writer, this};
   DataHandle<edm4hep::TrackCollection> m_fsrOnlyOutput{"BreakpointTracksFsrOnlyRTS", Gaudi::DataHandle::Writer, this};
   DataHandle<edm4hep::TrackCollection> m_chargedEcalFsrOutput{"BreakpointTracksChargedEcalFreeLossFsrRTS", Gaudi::DataHandle::Writer, this};
   DataHandle<edm4hep::TrackCollection> m_neutralEcalFsrOutput{"BreakpointTracksNeutralEcalFreeLossFsrRTS", Gaudi::DataHandle::Writer, this};
   DataHandle<podio::UserDataCollection<std::int32_t>> m_freeResultStatus{"BreakpointFreeLossStatus", Gaudi::DataHandle::Writer, this};
   DataHandle<podio::UserDataCollection<std::int32_t>> m_freeRTSIndex{"BreakpointFreeLossRTSIndex", Gaudi::DataHandle::Writer, this};
-  DataHandle<podio::UserDataCollection<std::int32_t>> m_freeBackwardIndex{"BreakpointFreeLossBackwardIndex", Gaudi::DataHandle::Writer, this};
   DataHandle<edm4hep::TrackCollection> m_truthRTSOutput{"BreakpointTracksTruthOverrideRTS", Gaudi::DataHandle::Writer, this};
-  DataHandle<edm4hep::TrackCollection> m_truthBackwardOutput{"BreakpointTracksTruthOverrideBackwardFilter", Gaudi::DataHandle::Writer, this};
   DataHandle<podio::UserDataCollection<std::int32_t>> m_truthResultStatus{"BreakpointTruthOverrideStatus", Gaudi::DataHandle::Writer, this};
   DataHandle<podio::UserDataCollection<std::int32_t>> m_truthRTSIndex{"BreakpointTruthOverrideRTSIndex", Gaudi::DataHandle::Writer, this};
-  DataHandle<podio::UserDataCollection<std::int32_t>> m_truthBackwardIndex{"BreakpointTruthOverrideBackwardIndex", Gaudi::DataHandle::Writer, this};
   DataHandle<podio::UserDataCollection<std::int32_t>> m_status{"BreakpointStatus", Gaudi::DataHandle::Writer, this};
   DataHandle<podio::UserDataCollection<std::int32_t>> m_outputIndex{"BreakpointOutputIndex", Gaudi::DataHandle::Writer, this};
-  DataHandle<podio::UserDataCollection<std::int32_t>> m_backwardOutputIndex{"BreakpointBackwardOutputIndex", Gaudi::DataHandle::Writer, this};
   DataHandle<edm4hep::MCRecoTrackParticleAssociationCollection> m_trackTruthAssociations{"CompleteTracksParticleAssociation", Gaudi::DataHandle::Reader, this};
   DataHandle<edm4hep::ReconstructedParticleCollection> m_pidPfos{"CyberPFOPID", Gaudi::DataHandle::Reader, this};
   DataHandle<edm4hep::ClusterCollection> m_ecalClusters{"EcalCluster", Gaudi::DataHandle::Reader, this};
@@ -101,10 +95,6 @@ private:
   Gaudi::Property<std::string> m_intervalSelection{this, "IntervalSelectionMode", ""};
   Gaudi::Property<std::string> m_truthKickMode{this, "TruthKickMode", "Single"};
   Gaudi::Property<double> m_seedScale{this, "SeedScale", 1.0};
-  Gaudi::Property<double> m_backwardSeedScale{this, "BackwardSeedScale", 100.0};
-  Gaudi::Property<bool> m_ordinaryBackwardFilter{this, "OrdinaryBackwardFilter", false};
-  Gaudi::Property<bool> m_freeLossBackwardFilter{this, "FreeLossBackwardFilter", false};
-  Gaudi::Property<bool> m_truthBackwardFilter{this, "TruthOverrideBackwardFilter", false};
   Gaudi::Property<std::string> m_seedHitSelection{this, "SeedHitSelection", "FirstMiddleLast"};
   Gaudi::Property<std::string> m_lossStateMode{this, "LossStateMode", "SingleKick7D"};
   Gaudi::Property<std::string> m_kickSolver{this, "KickSolver", ""};
@@ -164,8 +154,6 @@ private:
   breakpoint::NeutralPfoTuple m_neutralPfoTuple, m_fsrPfoTuple;
   int m_fsrTruthAvailable=0, m_bremsTruthAvailable=0;
   double m_referencePt = 0, m_referencePtError = 0;
-  double m_recordBackwardSeedScale = 100;
-  std::array<int, 3> m_backwardRunFlags{};
   breakpoint::FreeLossTuple m_freeLossTuple;
   bool m_recordBeamSpotConstraint = false;
   breakpoint::BeamSpotSettings m_recordBeamSpotSettings;
@@ -175,9 +163,9 @@ private:
   int m_ordinaryChargedStatus = 0, m_ordinaryNeutralStatus = 0; // 0 off, 1 unavailable/no breakpoint, 2 applied, -1 retry
   std::string m_ordinaryEcalError;
   breakpoint::LikelihoodTuple m_ordinaryLikelihood, m_freeLikelihood, m_truthLikelihood;
-  breakpoint::FitPairTuple m_freeLossTracks;
-  // KF input and the ordinary, free-loss and truth RTS/backward endpoints.
-  std::array<breakpoint::CaloStateTuple, 7> m_caloStates;
+  breakpoint::RtsTrackTuple m_freeLossTracks;
+  // KF input and the ordinary, free-loss and truth RTS endpoints.
+  std::array<breakpoint::CaloStateTuple, 4> m_caloStates;
   std::array<breakpoint::PhotonCaloTuple, 2> m_photonCalo;
   // Collected independently for each input track, even when the ECAL fit is off.
   breakpoint::NeutralLossCandidate m_collectedNeutral;
@@ -213,16 +201,12 @@ private:
   std::vector<unsigned long long> m_hitCell;
   std::vector<double> m_hitR, m_hitZ, m_localChi2, m_filteredKappa, m_smoothedKappa;
   std::vector<double> m_filteredVariance, m_smoothedVariance;
-  std::vector<double> m_backwardKappa, m_backwardVariance, m_backwardPredictedKappa;
-  std::vector<double> m_backwardPredictedVariance, m_backwardChi2;
   std::vector<double> m_rtsLoss, m_rtsLossVariance;
   std::vector<double> m_priorLoss, m_localLoss, m_localVariance, m_fittedLoss, m_lossVariance, m_closure;
-  double m_backwardPt=0, m_backwardPtError=0, m_backwardTotalChi2=0, m_smoothedTotalChi2=0, m_smoothedSeedChi2=0;
-  double m_backwardSeedForwardChi2=0, m_backwardReferencePt=0, m_backwardReferencePtError=0;
+  double m_smoothedTotalChi2=0, m_smoothedSeedChi2=0;
   int m_smoothedChi2Status=0;
   std::string m_smoothedChi2Error;
   std::vector<double> m_smoothedChi2, m_smoothedMeasurementChi2, m_smoothedProcessChi2, m_smoothedNativeChi2;
-  std::vector<double> m_backwardLoss, m_backwardLossVariance;
   int m_truthOverrideStatus = 0, m_truthG4Track = -1;
   double m_truthMaxDistance = 0;
   std::string m_truthOverrideError;
@@ -231,17 +215,15 @@ private:
   std::vector<double> m_truthStartFraction, m_truthEndFraction;
   // Parallel oracle endpoints. Status: 0 absent, 1 copied, 2 oracle, negative invalid.
   int m_truthResultCode = 0;
-  double m_truthRTSPt = 0, m_truthRTSPtError = 0, m_truthBackwardPt = 0, m_truthBackwardPtError = 0;
-  double m_truthForwardChi2 = 0, m_truthBackwardChi2 = 0, m_truthSmoothedChi2 = 0;
+  double m_truthRTSPt = 0, m_truthRTSPtError = 0;
+  double m_truthForwardChi2 = 0, m_truthSmoothedChi2 = 0;
   int m_truthSmoothedStatus = 0;
   std::string m_truthSmoothedError;
-  std::vector<double> m_truthForwardLocal, m_truthBackwardLocal, m_truthSmoothedLocal;
+  std::vector<double> m_truthForwardLocal, m_truthSmoothedLocal;
   std::vector<double> m_truthSmoothedMeasurement, m_truthSmoothedProcess, m_truthSmoothedNative;
   double m_truthSmoothedSeed = 0;
   std::vector<double> m_truthRTSParameters, m_truthRTSCovariance;
-  std::vector<double> m_truthBackwardParameters, m_truthBackwardCovariance;
   std::string m_truthLossTreatment = "FixedPhysicalLoss";
   std::vector<double> m_truthRTSLoss, m_truthRTSLossVariance;
-  std::vector<double> m_truthBackwardLoss, m_truthBackwardLossVariance;
 };
 #endif

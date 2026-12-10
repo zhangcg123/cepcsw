@@ -120,7 +120,7 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
   auto core=settings;core.beamSpotFsrLoss=false;core.captureFsrTrajectory=true;
   core.captureGaussianModel=true;core.chargedEcalEnergy.reset();core.neutralEcalEnergy.reset();
   core.resolvedEcalSum=false;core.delayedNeutral=false;
-  auto result=std::isfinite(sMm) ? fitConditional(hits,core,sMm,b,false).rts : fit(hits,core,false).rts;
+  auto result=std::isfinite(sMm) ? fitConditional(hits,core,sMm,b) : fit(hits,core);
   auto diagnostic=std::make_shared<BeamSpotFsrResult>();
   auto baseScore=evaluateFitLikelihood(result);
   auto means=result.fsrMeans,covs=result.fsrCovariances,gains=result.fsrGains;
@@ -201,7 +201,7 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
     incoming=after;
     previousInterval=material.index;
   }
-  result.endpoint=result.smoothed;result.ip=diagnostic->post;
+  result.ip=diagnostic->post;
   beam.smoothed=post;beam.smoothedDrho=post.mean(0,0);
   beam.smoothedAffineDrho=beam.filteredDrho+(beam.observation.derivative*stateDifference(post.mean,beam.filtered.mean))(0,0);
   beam.smoothedChi2=beam.smoothedAffineDrho*beam.smoothedAffineDrho/beam.beamVariance;

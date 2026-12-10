@@ -58,7 +58,7 @@ struct FreeLossDiagnostics {
 };
 
 struct FreeLossFitResult {
-  std::optional<PairedFitResult> fitted;
+  std::optional<FitResult> fitted;
   FreeLossDiagnostics diagnostics;
 };
 
@@ -67,8 +67,7 @@ class FreeLossFitter {
 public:
   explicit FreeLossFitter(const BreakpointFitter& fitter) : m_fitter(fitter) {}
   FreeLossFitResult fit(const std::vector<edm4hep::TrackerHit>& hits,
-                       const FitSettings& ordinary, const FreeLossSettings& controls,
-                       bool runBackward = true) const;
+                       const FitSettings& ordinary, const FreeLossSettings& controls) const;
 private:
   const BreakpointFitter& m_fitter;
 };
