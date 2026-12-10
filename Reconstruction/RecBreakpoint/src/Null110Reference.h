@@ -14,17 +14,15 @@ struct FitResult;
 // The no-material, no-FSR BP110 hypothesis. Keep the published vector schema:
 // one entry for each attempted track and empty vectors for unprocessed tracks.
 struct Null110Reference {
-  int status=0, pointCount=0, truthStatus=0, truthHit=-1, truthPoint=-1;
-  std::string truthError;
-  std::vector<int> point, kind, hit, system, layer, setup, actualMask;
+  int status=0;
+  std::vector<int> actualMask;
   std::vector<int> resolvedEcalSum;
-  std::vector<int> fitStatus, attemptStatus, minuitStatus, attemptMinuitStatus;
-  std::vector<int> sourceSetup, measurementDimensions;
+  std::vector<int> fitStatus, attemptStatus;
+  std::vector<int> measurementDimensions;
   std::vector<double> nll2, chi2, logDeterminant, pt, ptError;
   // Fixed strides per fitted track: 5 helix parameters, 21 EDM covariances, 3 reference coordinates.
   std::vector<double> ipParameters, ipCovariance, ipReferencePoint, ipTime;
   std::vector<int> ipLocation;
-  std::vector<double> sMm, priorCenter, fittedLoss, fittedVariance;
   std::vector<std::string> error;
 
   void reset() { *this=Null110Reference{}; }

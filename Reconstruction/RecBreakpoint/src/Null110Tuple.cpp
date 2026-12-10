@@ -8,23 +8,20 @@ void Null110Reference::book(TTree& tree, const std::string& prefix) {
   auto branch=[&](const char* suffix, auto* value) {
     tree.Branch((prefix+suffix).c_str(),value);
   };
-  branch("status",&status); branch("point_count",&pointCount);
-  branch("truth_status",&truthStatus); branch("truth_hit",&truthHit);
-  branch("truth_point",&truthPoint); branch("truth_error",&truthError);
-  branch("point",&point); branch("kind",&kind); branch("hit",&hit);
-  branch("system",&system); branch("layer",&layer); branch("setup",&setup);
+  branch("status",&status);
+
   branch("fit_status",&fitStatus);
   branch("resolved_ecal_sum_applied",&resolvedEcalSum);
-  branch("attempt_status",&attemptStatus); branch("minuit_status",&minuitStatus);
-  branch("attempt_minuit_status",&attemptMinuitStatus); branch("source_setup",&sourceSetup);
+  branch("attempt_status",&attemptStatus);
+
   branch("measurement_dimensions",&measurementDimensions);
   branch("chi2",&chi2); branch("log_determinant",&logDeterminant);
-  branch("pt",&pt); branch("pt_error",&ptError); branch("prior_center",&priorCenter);
+  branch("pt",&pt); branch("pt_error",&ptError);
   branch("electron_ip_parameters",&ipParameters);
   branch("electron_ip_covariance",&ipCovariance);
   branch("ip_reference_point",&ipReferencePoint); branch("ip_time",&ipTime);
   branch("ip_location",&ipLocation);
-  branch("kick_s_mm",&sMm); branch("fitted_log_loss",&fittedLoss); branch("fitted_variance",&fittedVariance);
+
   branch("error",&error);
 }
 

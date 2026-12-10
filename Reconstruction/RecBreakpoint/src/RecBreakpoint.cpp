@@ -440,15 +440,6 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("truth_override_last_step", &m_truthLastStep);
   m_tree->Branch("truth_override_start_fraction", &m_truthStartFraction);
   m_tree->Branch("truth_override_end_fraction", &m_truthEndFraction);
-  m_tree->Branch("persistent_hit_index", &m_persistentHits);
-  m_tree->Branch("persistent_predicted_mean", &m_sixPredictedMean);
-  m_tree->Branch("persistent_predicted_covariance", &m_sixPredictedCov);
-  m_tree->Branch("persistent_filtered_mean", &m_sixFilteredMean);
-  m_tree->Branch("persistent_filtered_covariance", &m_sixFilteredCov);
-  m_tree->Branch("persistent_smoothed_mean", &m_sixSmoothedMean);
-  m_tree->Branch("persistent_smoothed_covariance", &m_sixSmoothedCov);
-  m_tree->Branch("persistent_transport", &m_sixTransport);
-  m_tree->Branch("persistent_process_noise", &m_sixNoise);
   m_tree->Branch("hit_cell_id", &m_hitCell);
   m_tree->Branch("hit_r_mm", &m_hitR);
   m_tree->Branch("hit_z_mm", &m_hitZ);
@@ -742,11 +733,6 @@ StatusCode RecBreakpoint::execute() {
     m_truthFirstStep.clear(); m_truthLastStep.clear();
     m_truthStartFraction.clear(); m_truthEndFraction.clear();
     m_seedHitIndices.clear();
-    m_persistentHits.clear();
-    m_sixPredictedMean.clear(); m_sixPredictedCov.clear();
-    m_sixFilteredMean.clear(); m_sixFilteredCov.clear();
-    m_sixSmoothedMean.clear(); m_sixSmoothedCov.clear();
-    m_sixTransport.clear(); m_sixNoise.clear();
     m_kfPt = m_kfPtError = m_fitPt = m_fitPtError = m_fitChi2 = nan;
     m_referencePt = m_referencePtError = nan;
     m_smoothedTotalChi2 = m_smoothedSeedChi2 = nan;
@@ -848,7 +834,7 @@ StatusCode RecBreakpoint::execute() {
         if (m_verbose) {
           std::ostringstream dump;
           dump << std::setprecision(17) << "Null110 mode=primary event=" << m_event << " track=" << m_trackIndex;
-          for (std::size_t i=0;i<calo.null110.setup.size();++i)
+          for (std::size_t i=0;i<calo.null110.fitStatus.size();++i)
             dump << " mask=" << calo.null110.actualMask[i]
                  << " status=" << calo.null110.fitStatus[i]
                  << " dimensions=" << calo.null110.measurementDimensions[i]
@@ -864,7 +850,7 @@ StatusCode RecBreakpoint::execute() {
         }
       } catch (const std::exception& failure) {
         calo.null110.status=-1;
-        calo.null110.truthError=failure.what();
+        calo.null110.error={failure.what()};
         warning() << "Null110 reference failed; ordinary endpoints unchanged: " << failure.what() << endmsg;
       }
       // H_F must not inherit a material candidate or depend on truth-hook success.
@@ -883,7 +869,7 @@ StatusCode RecBreakpoint::execute() {
           calo.fsrOnlyEnergy=variant.chargedEcalEnergy->first;
           calo.fsrOnlyError=variant.chargedEcalEnergy->second;
           auto fit=fitter.fit(hits,variant);
-          if (!fit.beamFsr || !fit.breakpoints.empty() || !fit.persistentHits.empty())
+          if (!fit.beamFsr || !fit.breakpoints.empty())
             throw std::runtime_error("FSR-only110 requires a 5D fit without material breakpoints");
           calo.fsrOnly110.assign(*fit.beamFsr,3);
           assignFsrMaterial(calo.fsrOnly110, fit);
@@ -1335,10 +1321,8 @@ StatusCode RecBreakpoint::execute() {
                    << " track=" << m_trackIndex << " family=" << named.first << " pivot=[" << step.predicted.pivot.x << ' '
                    << step.predicted.pivot.y << ' ' << step.predicted.pivot.z << ']' << endmsg;
             for (const auto& item : std::vector<std::pair<const char*, const TMatrixD*>>{
-                {"source_mean", neutral.persistentFiltered.empty() ? &neutral.filtered.back().mean
-                    : &neutral.persistentFiltered.back().mean},
-                {"source_covariance", neutral.persistentFiltered.empty() ? &neutral.filtered.back().covariance
-                    : &neutral.persistentFiltered.back().covariance},
+                {"source_mean", &neutral.filtered.back().mean},
+                {"source_covariance", &neutral.filtered.back().covariance},
                 {"predicted_mean", &step.predicted.mean}, {"predicted_covariance", &step.predicted.covariance},
                 {"filtered_mean", &step.filtered.mean}, {"filtered_covariance", &step.filtered.covariance},
                 {"transport", &step.transport}, {"noise", &step.noise}}) {

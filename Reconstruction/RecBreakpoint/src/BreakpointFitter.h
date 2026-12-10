@@ -98,9 +98,6 @@ struct FitResult {
   double chargedEcalPostfitChi2 = 0;
   std::optional<std::variant<MeasurementStep, LossMeasurementStep>> chargedEcalStep;
   std::optional<NeutralEnergyMeasurement> neutralEcal;
-  std::vector<int> persistentHits;
-  std::vector<LossTrackState> persistentPredicted, persistentFiltered, persistentSmoothed;
-  std::vector<TMatrixD> persistentTransport, persistentNoise;
   double chi2 = 0;
   int measurementDimensions = 0;
   std::shared_ptr<const GaussianTrackModel> gaussianModel;

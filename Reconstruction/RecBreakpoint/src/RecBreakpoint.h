@@ -194,9 +194,6 @@ private:
   double m_intervalTruthDistance = 0;
   std::vector<int> m_selectedIntervals;
   std::vector<double> m_intervalTruthLoss, m_intervalTruthZ;
-  std::vector<int> m_persistentHits;
-  std::vector<double> m_sixPredictedMean, m_sixPredictedCov, m_sixFilteredMean, m_sixFilteredCov;
-  std::vector<double> m_sixSmoothedMean, m_sixSmoothedCov, m_sixTransport, m_sixNoise;
   std::vector<int> m_seedHitIndices;
   std::vector<unsigned long long> m_hitCell;
   std::vector<double> m_hitR, m_hitZ, m_localChi2, m_filteredKappa, m_smoothedKappa;

@@ -206,6 +206,12 @@ prefix to compare no-kick BP110 across file versions.
 
 The `kick_solver` branch identifies the solver. The `neutral_pfos` tree holds event-level calorimeter and photon information.
 
+H₀ is one ordinary BP110 fit with an empty material-site list. In historical tuples,
+its `point=0`, `kind=0` and `hit=-1` identified this no-kick hypothesis in the scan
+table. Current tuples omit those location and optimizer placeholders. H₀ retains
+its score, validity, actual constraint mask and fitted IP state. The empty
+`persistent_*` per-hit diagnostics from the retired 6D fit have also been removed.
+
 ### BP110 branches for offline hypothesis selection
 
 Choose one prefix per hypothesis. Each run writes one calorimeter

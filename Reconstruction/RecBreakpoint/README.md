@@ -445,7 +445,7 @@ from reconstructed measurements.
 Every processed/selected track now independently attempts a genuine no-breakpoint
 setup-110 reference, including in Manual mode, with
 FreeLossFit/FSR floating off, or when later truth-location matching fails.
-It runs the native 5D KF/RTS before selecting any material interval and saves one `kind=0`, `hit=-1`, `setup=110` entry under
+It runs the native 5D KF/RTS before selecting any material interval and saves the track reference under
 `bp110_no_ebrem_no_fsr_*`. No loss coordinate, loss-prior optimization or floating FSR is
 introduced. With configured ElectronPhoton and a collected neutral it observes
 C+N with `hypot(sigma_C,sigma_N)`; ElectronOnly or no
@@ -455,10 +455,8 @@ Read its scalar `score_valid`, `minus2_log_likelihood` and `constraint_mask`
 alongside `electron_ip_parameters` and `electron_ip_covariance`. The fit and
 attempt diagnostics retain their original one-entry layout for a selected track. Missing beam/charged
 ECAL inputs leave a failed entry with NaN score/state, not an inherited 100/000
-result. Unselected tracks remain status0 with empty vectors. A successful H₀
-has zero material loss and variance. Its location and prior center are NaN,
-and its Minuit status is -99. Truth-reference fields are inactive because
-this fit uses no truth hooks. Unexpected reference errors do not abort the
+result. Unselected tracks remain status0 with empty vectors. H₀ fixes material loss to zero. The old point index, site,
+truth-hook and minimizer placeholders were retired. Unexpected reference errors do not abort the
 ordinary endpoints. This is passive output, with no ranking or selector.
 
 ### Discrete material-location search
