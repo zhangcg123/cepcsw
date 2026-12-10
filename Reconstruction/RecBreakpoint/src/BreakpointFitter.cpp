@@ -1,5 +1,4 @@
 #include "BreakpointFitter.h"
-#include "MaterialKickPath.h"
 #include "BeamSpotFsrFitter.h"
 #include "ScalarMeasurementSite.h"
 #include "DelayedNeutralConditioning.h"
@@ -117,11 +116,16 @@ TrackLikelihoodResult evaluateFitLikelihood(const FitResult& result) {
   return score;
 }
 
-FitResult BreakpointFitter::fit(const std::vector<edm4hep::TrackerHit>& hits,
-                                     const FitSettings& input) const {
+const MaterialKickPath& BreakpointFitter::materialPath() const {
+  if (!m_materialPath) m_materialPath.emplace(m_hits);
+  return *m_materialPath;
+}
+
+FitResult BreakpointFitter::fit(const FitSettings& input) const {
+  const auto& hits = m_hits;
   auto settings=input;
   if (!settings.conditionalKicks.empty() || settings.intervals.size()>1) {
-    const MaterialKickPath path(hits);
+    const auto& path = materialPath();
     std::vector<IntervalResult> kicks;
     double totalB=0.;
     auto append=[&](int site,double b,double s,double offset) {
@@ -168,7 +172,7 @@ FitResult BreakpointFitter::fit(const std::vector<edm4hep::TrackerHit>& hits,
       if (entry.first!=site) throw std::invalid_argument("Loss value outside selected site");
     const auto fixed=settings.intervalMeanLogLoss.find(site);
     const double b=fixed==settings.intervalMeanLogLoss.end() ? settings.meanLogLoss : fixed->second;
-    return fitConditional(hits,settings,MaterialKickPath(hits).atHit(site),b);
+    return fitConditional(settings,materialPath().atHit(site),b);
   }
   if (settings.beamSpotFsrLoss) {
     return fitBeamSpotFsr(hits, settings);
@@ -187,11 +191,11 @@ FitResult BreakpointFitter::fit(const std::vector<edm4hep::TrackerHit>& hits,
   return first;
 }
 
-FitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::TrackerHit>& hits,
-    const FitSettings& input, double sMm, double b) const {
+FitResult BreakpointFitter::fitConditional(const FitSettings& input, double sMm, double b) const {
+  const auto& hits = m_hits;
   if (hits.size()<3 || !std::isfinite(b) || b<0. || !std::isfinite(std::exp(b)))
     throw std::invalid_argument("Invalid fixed material loss or insufficient hits");
-  const MaterialKickPath path(hits);
+  const auto& path = materialPath();
   const int site=path.owner(sMm);
   auto settings=input;
   settings.intervals={site};
@@ -209,7 +213,7 @@ FitResult BreakpointFitter::fitConditional(const std::vector<edm4hep::TrackerHit
   if (settings.chargedEcalEnergy && settings.neutralEcalEnergy &&
       settings.chargedEcalEnergyMode==ChargedEnergyMode::ElectronPhoton)
     throw std::invalid_argument("Separate photon observation requires electron-only charged energy");
-  const double offset=path.offset(sMm);
+  const double offset=sMm-path.atHit(site);
   auto first=fitMaterialRTS(hits,settings,b,{{site,b,sMm,offset}});
   first.kickSMm=sMm;
   first.kickOffsetMm=offset;

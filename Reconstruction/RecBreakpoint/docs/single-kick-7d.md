@@ -14,6 +14,10 @@ native detector transport and process noise. A kick exactly at a hit follows
 that hit's measurement update. This path convention approximates continuous
 material coordinates between the measured surfaces.
 
+The fitter builds the cumulative hit distances on the first material trial
+and reuses them for subsequent trials and hypotheses on the same track.
+Each trial still propagates and smooths the helix for its own kick parameters.
+
 ## Objective
 
 At each supplied physical pair the stochastic trajectory has five helix

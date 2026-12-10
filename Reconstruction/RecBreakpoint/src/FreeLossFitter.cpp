@@ -1,5 +1,4 @@
 #include "FreeLossFitter.h"
-#include "MaterialKickPath.h"
 #include "SevenDimensionalFit.h"
 #include "Math/Functor.h"
 #include "Minuit2/Minuit2Minimizer.h"
@@ -9,12 +8,12 @@
 namespace breakpoint {
 namespace {
 KickFitResult fitMultipleKicks(const BreakpointFitter& fitter,
-    const std::vector<edm4hep::TrackerHit>& hits, FitSettings settings,
+    FitSettings settings,
     const FreeLossSettings& controls, bool moving) {
   KickFitResult result;
   const auto sites=settings.intervals;
   const auto size=moving ? controls.continuousKickCount : sites.size();
-  const auto range=moving ? MaterialKickPath(hits).searchRange() : MaterialSearchRange{};
+  const auto range=moving ? fitter.materialPath().searchRange() : MaterialSearchRange{};
   const auto dimensions=moving ? 2*size : size;
   for (int site : sites) settings.intervalMeanLogLoss.emplace(site,0.);
   auto evaluate=[&](const double* values, FreeLossTrialPhase phase) {
@@ -30,7 +29,7 @@ KickFitResult fitMultipleKicks(const BreakpointFitter& fitter,
       } else {
         for (std::size_t i=0;i<size;++i) settings.intervalMeanLogLoss.at(sites[i])=values[i];
       }
-      return fitter.fit(hits, settings);
+      return fitter.fit(settings);
     });
   };
   std::vector<double> best;
@@ -68,7 +67,7 @@ KickFitResult fitMultipleKicks(const BreakpointFitter& fitter,
   };
   if (moving) {
     // The one-kick solution is a feasible boundary of the larger model.
-    auto single=fitMaterialKick(fitter,hits,settings,controls,KickSolver::ContinuousSimplex,std::nullopt);
+    auto single=fitMaterialKick(fitter,settings,controls,KickSolver::ContinuousSimplex,std::nullopt);
     result.calls=single.calls;
     result.trials=std::move(single.trials);
     if (single.fitted) {
@@ -105,8 +104,7 @@ KickFitResult fitMultipleKicks(const BreakpointFitter& fitter,
 }
 } // namespace
 
-FreeLossFitResult FreeLossFitter::fit(const std::vector<edm4hep::TrackerHit>& hits,
-    const FitSettings& ordinary, const FreeLossSettings& controls) const {
+FreeLossFitResult FreeLossFitter::fit(const FitSettings& ordinary, const FreeLossSettings& controls) const {
   FreeLossFitResult result;
   auto& diagnostic = result.diagnostics;
   diagnostic.solver = controls.kickSolver;
@@ -125,12 +123,12 @@ FreeLossFitResult FreeLossFitter::fit(const std::vector<edm4hep::TrackerHit>& hi
         diagnostic.status = FreeLossStatus::NoInterval;
         return result;
       }
-      if (!multiple) fixedS = MaterialKickPath(hits).atHit(ordinary.intervals.front());
+      if (!multiple) fixedS = m_fitter.materialPath().atHit(ordinary.intervals.front());
     }
     auto settings = ordinary;
     settings.intervalMeanLogLoss.clear();
-    auto best = multiple ? fitMultipleKicks(m_fitter,hits,settings,controls,moving)
-                         : fitMaterialKick(m_fitter,hits,settings,controls,solver,fixedS);
+    auto best = multiple ? fitMultipleKicks(m_fitter,settings,controls,moving)
+                         : fitMaterialKick(m_fitter,settings,controls,solver,fixedS);
     diagnostic.attempts = best.attempts;
     diagnostic.converged = best.converged;
     diagnostic.calls = best.calls;
@@ -146,7 +144,7 @@ FreeLossFitResult FreeLossFitter::fit(const std::vector<edm4hep::TrackerHit>& hi
     if (!std::isfinite(best.b) || !std::isfinite(best.likelihood.nll2) ||
         !std::isfinite(endpoint.ip.omega) || endpoint.ip.omega == 0)
       throw std::runtime_error("Invalid accepted material solution");
-    if (!multiple) diagnostic.interval = MaterialKickPath(hits).owner(best.sMm);
+    if (!multiple) diagnostic.interval = m_fitter.materialPath().owner(best.sMm);
     diagnostic.b = best.b;
     diagnostic.sMm = best.sMm;
     diagnostic.locationActive = best.locationActive;

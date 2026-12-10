@@ -2,6 +2,7 @@
 #define RECBREAKPOINT_FITTER_H
 
 #include "KalmanAdapter.h"
+#include "MaterialKickPath.h"
 #include "NeutralEnergyMeasurement.h"
 #include "ChargedEnergyMeasurement.h"
 #include "TrackLikelihood.h"
@@ -104,13 +105,13 @@ TrackLikelihoodResult evaluateFitLikelihood(const FitResult& result);
 /// Native conditional helix filter and RTS endpoint for a physical material kick.
 class BreakpointFitter {
 public:
-  explicit BreakpointFitter(const KalmanAdapter& adapter) : m_adapter(adapter) {}
-  FitResult fit(const std::vector<edm4hep::TrackerHit>& hits,
-                const FitSettings& settings) const;
+  BreakpointFitter(const KalmanAdapter& adapter, const std::vector<edm4hep::TrackerHit>& hits)
+      : m_adapter(adapter), m_hits(hits) {}
+  const MaterialKickPath& materialPath() const;
+  FitResult fit(const FitSettings& settings) const;
   // Condition the native helix trajectory on one deterministic material kick.
   // Its covariance is conditional on the supplied b and s.
-  FitResult fitConditional(const std::vector<edm4hep::TrackerHit>& hits,
-      const FitSettings& settings, double sMm, double b) const;
+  FitResult fitConditional(const FitSettings& settings, double sMm, double b) const;
 private:
   FitResult fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& settings,
       double sMm=std::numeric_limits<double>::quiet_NaN(), double b=0.) const;
@@ -126,6 +127,8 @@ private:
       const std::vector<int>& hitNodes = {}) const;
   void finishBeamSpot(FitResult& result) const;
   const KalmanAdapter& m_adapter;
+  const std::vector<edm4hep::TrackerHit>& m_hits;
+  mutable std::optional<MaterialKickPath> m_materialPath;
 };
 } // namespace breakpoint
 #endif

@@ -417,13 +417,12 @@ KickFitResult solveMaterialKick(const MaterialKickPath& path,const ConditionalKi
   return result;
 }
 
-KickFitResult fitMaterialKick(const BreakpointFitter& fitter,const std::vector<edm4hep::TrackerHit>& hits,
+KickFitResult fitMaterialKick(const BreakpointFitter& fitter,
     const FitSettings& observations,const FreeLossSettings& controls,KickSolver solver,
     std::optional<double> fixedSMm) {
   try {
-    MaterialKickPath path(hits);
-    return solveMaterialKick(path,[&](double s,double b) {
-      return fitter.fitConditional(hits,observations,s,b);
+    return solveMaterialKick(fitter.materialPath(),[&](double s,double b) {
+      return fitter.fitConditional(observations,s,b);
     },controls,solver,fixedSMm);
   } catch (const std::exception& e) {KickFitResult failed;failed.error=e.what();return failed;}
 }

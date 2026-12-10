@@ -6,7 +6,7 @@
 namespace breakpoint {
 
 std::optional<FitResult> Null110Reference::run(const BreakpointFitter& fitter,
-    const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& observations, double bz) {
+    const FitSettings& observations, double bz) {
   reset();
   status=1;
   actualMask={0}; resolvedEcalSum={0}; measurementDimensions={0};
@@ -32,7 +32,7 @@ std::optional<FitResult> Null110Reference::run(const BreakpointFitter& fitter,
     settings.resolvedEcalSum=false;
     settings.chargedEcalEnergyMode=ChargedEnergyMode::ElectronOnly;
 
-    auto fit=fitter.fit(hits,settings);
+    auto fit=fitter.fit(settings);
     fit.resolvedEcalSum=sum;
     const auto score=evaluateFitLikelihood(fit);
     if (!std::isfinite(score.nll2) || !std::isfinite(fit.ip.omega) || fit.ip.omega==0)

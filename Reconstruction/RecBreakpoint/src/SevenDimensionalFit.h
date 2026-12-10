@@ -25,13 +25,12 @@ struct KickFitResult {
 // A supplied s fixes the physical location in any method, including truth controls.
 // Only the returned conditional trajectory and five-stochastic-coordinate score are published.
 KickFitResult fitMaterialKick(const BreakpointFitter& fitter,
-    const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& observations,
+    const FitSettings& observations,
     const FreeLossSettings& controls, KickSolver solver,
     std::optional<double> fixedSMm = std::nullopt);
 
 // The solver accepts a conditional fit provider so geometry-free regressions can
 // exercise exactly the same filtering, optimization and failure paths.
-class MaterialKickPath;
 using ConditionalKickFit = std::function<FitResult(double, double)>;
 KickFitResult solveMaterialKick(const MaterialKickPath& path, const ConditionalKickFit& fit,
     const FreeLossSettings& controls, KickSolver solver, std::optional<double> fixedSMm);

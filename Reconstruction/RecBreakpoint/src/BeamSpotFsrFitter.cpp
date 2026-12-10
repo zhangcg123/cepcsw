@@ -121,7 +121,7 @@ FitResult BreakpointFitter::fitBeamSpotFsr(const std::vector<edm4hep::TrackerHit
   auto core=settings;core.beamSpotFsrLoss=false;core.captureFsrTrajectory=true;
   core.captureGaussianModel=true;core.chargedEcalEnergy.reset();core.neutralEcalEnergy.reset();
   core.resolvedEcalSum=false;core.delayedNeutral=false;
-  auto result=std::isfinite(sMm) ? fitConditional(hits,core,sMm,b) : fit(hits,core);
+  auto result=std::isfinite(sMm) ? fitConditional(core,sMm,b) : fit(core);
   auto diagnostic=std::make_shared<BeamSpotFsrResult>();
   auto baseScore=evaluateFitLikelihood(result);
   auto means = std::move(result.fsrMeans);

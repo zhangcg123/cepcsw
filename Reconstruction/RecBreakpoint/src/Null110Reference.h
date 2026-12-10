@@ -6,7 +6,7 @@
 #include <vector>
 
 class TTree;
-namespace edm4hep { class TrackerHit; class TrackState; }
+namespace edm4hep { class TrackState; }
 namespace breakpoint {
 class BreakpointFitter;
 struct FitSettings;
@@ -29,7 +29,7 @@ struct Null110Reference {
   void book(TTree& tree, const std::string& prefix);
   void appendIP(const edm4hep::TrackState* state);
   std::optional<FitResult> run(const BreakpointFitter& fitter,
-      const std::vector<edm4hep::TrackerHit>& hits, const FitSettings& observations, double bz);
+      const FitSettings& observations, double bz);
 };
 } // namespace breakpoint
 #endif

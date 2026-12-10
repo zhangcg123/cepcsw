@@ -548,7 +548,6 @@ StatusCode RecBreakpoint::execute() {
   }
   breakpoint::KalmanAdapter adapter(m_system.get(), m_bz, m_maxChi2,
       breakpoint::parseSeedHitSelection(m_seedHitSelection.value()));
-  breakpoint::BreakpointFitter fitter(adapter);
   breakpoint::FitSettings settings;
   settings.intervals = m_intervals.value();
   settings.seedScale = m_seedScale;
@@ -757,6 +756,7 @@ StatusCode RecBreakpoint::execute() {
         auto pa = a.getPosition(), pb = b.getPosition();
         return pa.x * pa.x + pa.y * pa.y < pb.x * pb.x + pb.y * pb.y;
       });
+      breakpoint::BreakpointFitter fitter(adapter, hits);
       m_hitCount = hits.size();
       for (auto hit : hits) {
         auto p = hit.getPosition();
@@ -810,7 +810,7 @@ StatusCode RecBreakpoint::execute() {
       OptionalFit ordinary110;
       // This reference must survive truth-location and breakpoint-fit failures.
       try {
-        ordinary110=calo.null110.run(fitter,hits,referenceObservations(),m_bz);
+        ordinary110=calo.null110.run(fitter,referenceObservations(),m_bz);
         if (m_verbose) {
           std::ostringstream dump;
           dump << std::setprecision(17) << "Null110 mode=primary event=" << m_event << " track=" << m_trackIndex;
@@ -848,7 +848,7 @@ StatusCode RecBreakpoint::execute() {
           variant.chargedEcalEnergyMode=breakpoint::ChargedEnergyMode::ElectronOnly;
           calo.fsrOnlyEnergy=variant.chargedEcalEnergy->first;
           calo.fsrOnlyError=variant.chargedEcalEnergy->second;
-          auto fit=fitter.fit(hits,variant);
+          auto fit=fitter.fit(variant);
           if (!fit.beamFsr || !fit.breakpoints.empty())
             throw std::runtime_error("FSR-only110 requires a 5D fit without material breakpoints");
           calo.fsrOnly110.assign(*fit.beamFsr,3);
@@ -923,14 +923,14 @@ StatusCode RecBreakpoint::execute() {
           << " seed=" << m_seedSelectionName << " ordered-hit indices="
           << seedIndices[0] << ',' << seedIndices[1] << ',' << seedIndices[2] << endmsg;
       auto optimize = [&](const breakpoint::FitSettings& variant) {
-        return breakpoint::FreeLossFitter(fitter).fit(hits, variant, freeLossControls);
+        return breakpoint::FreeLossFitter(fitter).fit(variant, freeLossControls);
       };
       auto noKick = settings;
       noKick.intervals.clear();
       noKick.intervalMeanLogLoss.clear();
       OptionalFit ordinary;
       try {
-        ordinary = fitter.fit(hits, noKick);
+        ordinary = fitter.fit(noKick);
       } catch (const std::exception& error) {
         m_ordinaryLikelihood.invalidate(error.what());
         warning() << "Ordinary tracker-only fit failed: " << error.what() << endmsg;
@@ -1132,7 +1132,7 @@ StatusCode RecBreakpoint::execute() {
                     variant.resolvedEcalSum=false;
                     variant.chargedEcalEnergyMode=breakpoint::ChargedEnergyMode::ElectronOnly;
                   }
-                  constrained[i]=fitter.fit(hits,variant);
+                  constrained[i]=fitter.fit(variant);
                   constrained[i]->resolvedEcalSum=sum;
                 }
               } else if (!material) {
@@ -1409,7 +1409,7 @@ StatusCode RecBreakpoint::execute() {
           std::unique_ptr<breakpoint::FitResult> oracle;
           if (material)
             oracle = std::make_unique<breakpoint::FitResult>(
-                fitter.fit(hits, oracleSettings));
+                fitter.fit(oracleSettings));
           if (!oracle && !ordinary) throw std::runtime_error("Ordinary fallback unavailable");
           const auto& truthRTS = oracle ? *oracle : *ordinary;
           if (oracle) m_truthLikelihood.assign(truthRTS);

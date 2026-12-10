@@ -38,7 +38,6 @@ public:
     // observations share a coordinate; the last possible outgoing interval owns it.
     return static_cast<int>(std::upper_bound(m_path.begin(), m_path.end()-1, sMm)-m_path.begin())-1;
   }
-  double offset(double sMm) const { return sMm-atHit(owner(sMm)); }
 private:
   std::vector<double> m_path;
 };

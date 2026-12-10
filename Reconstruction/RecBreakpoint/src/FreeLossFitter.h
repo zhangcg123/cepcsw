@@ -66,8 +66,7 @@ struct FreeLossFitResult {
 class FreeLossFitter {
 public:
   explicit FreeLossFitter(const BreakpointFitter& fitter) : m_fitter(fitter) {}
-  FreeLossFitResult fit(const std::vector<edm4hep::TrackerHit>& hits,
-                       const FitSettings& ordinary, const FreeLossSettings& controls) const;
+  FreeLossFitResult fit(const FitSettings& ordinary, const FreeLossSettings& controls) const;
 private:
   const BreakpointFitter& m_fitter;
 };
