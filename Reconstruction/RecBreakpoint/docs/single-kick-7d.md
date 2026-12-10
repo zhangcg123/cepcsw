@@ -212,6 +212,12 @@ table. Current tuples omit those location and optimizer placeholders. H₀ retai
 its score, validity, actual constraint mask and fitted IP state. The empty
 `persistent_*` per-hit diagnostics from the retired 6D fit have also been removed.
 
+The ordinary tracker-only fit has no material site. Its former unprefixed
+`breakpoint_interval`, `prior_log_loss`, `local_log_loss`, `fitted_log_loss`,
+`smoothed_log_loss`, the local/fitted/smoothed variance fields and
+`covariance_transport_closure` were always empty in this workflow and have
+been retired. Material-hypothesis and truth-override fields retain their prefixes.
+
 ### BP110 branches for offline hypothesis selection
 
 Choose one prefix per hypothesis. Each run writes one calorimeter

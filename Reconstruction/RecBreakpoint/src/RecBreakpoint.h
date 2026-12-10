@@ -184,7 +184,6 @@ private:
   std::string m_recordEcalConstraintInput, m_recordEcalConstraintPfos, m_recordEcalConstraintClusters;
   std::string m_chargedEcalSelectionError;
   std::vector<int> m_chargedEcalClusterIndices;
-  std::vector<int> m_breakpointIndex;
   std::string m_seedSelectionName;
   std::string m_lossStateModeName, m_kickSolverName;
   double m_kickSMm = 0, m_truthKickSMm = 0;
@@ -198,8 +197,6 @@ private:
   std::vector<unsigned long long> m_hitCell;
   std::vector<double> m_hitR, m_hitZ, m_localChi2, m_filteredKappa, m_smoothedKappa;
   std::vector<double> m_filteredVariance, m_smoothedVariance;
-  std::vector<double> m_rtsLoss, m_rtsLossVariance;
-  std::vector<double> m_priorLoss, m_localLoss, m_localVariance, m_fittedLoss, m_lossVariance, m_closure;
   double m_smoothedTotalChi2=0, m_smoothedSeedChi2=0;
   int m_smoothedChi2Status=0;
   std::string m_smoothedChi2Error;

@@ -443,15 +443,6 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("smoothed_kappa", &m_smoothedKappa);
   m_tree->Branch("filtered_kappa_variance", &m_filteredVariance);
   m_tree->Branch("smoothed_kappa_variance", &m_smoothedVariance);
-  m_tree->Branch("breakpoint_interval", &m_breakpointIndex);
-  m_tree->Branch("prior_log_loss", &m_priorLoss);
-  m_tree->Branch("local_log_loss", &m_localLoss);
-  m_tree->Branch("local_log_loss_variance", &m_localVariance);
-  m_tree->Branch("fitted_log_loss", &m_fittedLoss);
-  m_tree->Branch("fitted_log_loss_variance", &m_lossVariance);
-  m_tree->Branch("smoothed_log_loss", &m_rtsLoss);
-  m_tree->Branch("smoothed_log_loss_variance", &m_rtsLossVariance);
-  m_tree->Branch("covariance_transport_closure", &m_closure);
   info() << "Outward KF + RTS"
          << "; interval selection=" << m_intervalSelectionName
          << "; seed=" << m_seedSelectionName
@@ -738,9 +729,6 @@ StatusCode RecBreakpoint::execute() {
     m_hitCell.clear(); m_hitR.clear(); m_hitZ.clear(); m_localChi2.clear();
     m_filteredKappa.clear(); m_smoothedKappa.clear();
     m_filteredVariance.clear(); m_smoothedVariance.clear();
-    m_rtsLoss.clear(); m_rtsLossVariance.clear();
-    m_breakpointIndex.clear(); m_priorLoss.clear(); m_localLoss.clear();
-    m_localVariance.clear(); m_fittedLoss.clear(); m_lossVariance.clear(); m_closure.clear();
     for (const auto& state : track.getTrackStates())
       if (state.location == 1 && state.omega != 0) {
         m_kfPt = std::abs(m_bz * 2.99792458e-4 / state.omega);

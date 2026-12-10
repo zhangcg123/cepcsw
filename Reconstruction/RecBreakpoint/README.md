@@ -1296,11 +1296,11 @@ likelihood. Likelihood failures are passive and do not discard valid tracks.
 Persistent6D RTS fits capture the required Gaussian
 model. Older tuples lack these new fields and must be regenerated.
 
-The tuple has one row per attempted track, including failures. It retains
-ordered hit cells/radii/z, truth/KF pT, reference KF pT, filtered/smoothed kappa
-and variance, backward predicted/filtered kappa and variance, and truth
-override provenance. fitted_log_loss*, local_log_loss* and smoothed_log_loss*
-now always refer to RTS; backward_fitted_log_loss* refers to inward results.
+The track tree retains ordered hits, truth and Baseline KF momentum, the
+reference KF momentum when enabled, and filtered and smoothed curvature and
+variance. Older schemas also saved unprefixed loss estimates and backward
+diagnostics. The ordinary tracker-only fit has no material site. For the
+current material-fit fields, see [Reading the results](docs/single-kick-7d.md#reading-the-results).
 
 Interval selection saves interval_selection_mode, interval_selection_status
 (0 not attempted, 1 Manual, 2 Truth with selected loss, 3 Truth with no recorded
