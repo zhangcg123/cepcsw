@@ -45,6 +45,10 @@ int main() {
               "Surface-aware Jacobian disagrees with finite differences");
   }
   const auto displaced=projectPhotonToCalorimeter(source,faces,120.,3.);
+  const auto entrance=projectPhotonToCalorimeter(source,faces,120.,3.,false);
+  require(entrance.surface==displaced.surface && entrance.position==displaced.position &&
+          entrance.origin==displaced.origin && entrance.direction==displaced.direction,
+          "Entrance-only projection changed the fitted photon ray");
   require((displaced.origin-nominal.origin).Mag()>119.9,"Emission point stayed at owning hit");
   require(displaced.direction.Angle(nominal.direction)>.001,"Ray direction did not follow incoming helix");
   for (int j=0;j<5;++j) {

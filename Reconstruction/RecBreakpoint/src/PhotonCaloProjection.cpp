@@ -8,7 +8,7 @@
 
 namespace breakpoint {
 PhotonCaloProjection projectPhotonToCalorimeter(const TrackState& source,
-    const std::vector<const TVSurface*>& surfaces, double offsetMm, double bz) {
+    const std::vector<const TVSurface*>& surfaces, double offsetMm, double bz, bool propagateCovariance) {
   if (!std::isfinite(offsetMm) || offsetMm < 0 || !std::isfinite(bz))
     throw std::invalid_argument("Invalid material photon source location or field");
   if (source.mean.GetNrows() != 5 || source.covariance.GetNrows() != 5 ||
@@ -51,6 +51,7 @@ PhotonCaloProjection projectPhotonToCalorimeter(const TrackState& source,
     }
   }
   if (!destination) throw std::runtime_error("No forward photon ECAL-face intersection");
+  if (!propagateCovariance) return result;
   auto partial = ray.CalcDxDa(nearest);
   if (offsetMm > 0.) {
     // At fixed s both the emission point and the tangent move with the helix.

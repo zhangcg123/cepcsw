@@ -308,6 +308,8 @@ StatusCode RecBreakpoint::initialize() {
   for (std::size_t i = 0; i < m_caloStates.size(); ++i)
     m_caloStates[i].book(*m_tree, caloPrefixes[i]);
   m_freeLossPhotonCalo.book(*m_tree,"free_loss_rts_photon_calo_");
+  m_ebremOnlyEntrance.book(*m_tree,"bp110_ebrem_only_ebrem_ecal_entry_",true);
+  m_ebremAndFsrEntrance.book(*m_tree,"bp110_ebrem_and_fsr_ebrem_ecal_entry_",true);
   m_freeLossTuple.book(*m_tree);
   m_calo.book(*m_tree,m_beamFsrLoss);
   m_ordinaryLikelihood.book(*m_tree, "ordinary_likelihood_");
@@ -705,6 +707,8 @@ StatusCode RecBreakpoint::execute() {
     for (auto& measurement : m_beamMeasurements) measurement = breakpoint::BeamSpotMeasurement{};
     for (auto& calo : m_caloStates) calo.reset();
     m_freeLossPhotonCalo.reset();
+    m_ebremOnlyEntrance.reset();
+    m_ebremAndFsrEntrance.reset();
     m_caloStates[InputKF].assignFromTrack(track, m_bz, 2);
     m_rtsIPParameters.clear(); m_rtsIPCovariance.clear();
     m_truthLossTreatment = m_enableTruthOverride ? "FixedPhysicalLoss" : "";
@@ -1165,6 +1169,8 @@ StatusCode RecBreakpoint::execute() {
           if (!optimized.fitted) throw std::runtime_error(optimized.diagnostics.error);
           result = std::move(optimized.fitted);
           recordSearchedSites(*result);
+          if (stage == ChargedStage && m_beamSpotConstraint)
+            m_ebremOnlyEntrance.assign(*result, adapter);
         });
       }
       if (m_beamFsrLoss && m_freeLossFit) {
@@ -1219,6 +1225,7 @@ StatusCode RecBreakpoint::execute() {
               assignFsrMaterial(family, experiment);
               breakpoint::CaloStateTuple caloState;
               family.rtsIndex=publishTrack(*fsrOutput,experiment,hits,m_bz,adapter,caloState);
+              if (!separateNeutral) m_ebremAndFsrEntrance.assign(experiment, adapter);
               if(m_verbose) {
                 info()<<std::setprecision(17)<<"BeamSpotFSR mode=primary event="<<m_event<<" track="<<m_trackIndex
                       <<" setup="<<setup<<" energy="<<fittedFsr->energy

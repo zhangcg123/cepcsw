@@ -164,7 +164,7 @@ private:
   breakpoint::RtsTrackTuple m_freeLossTracks;
   // KF input and the ordinary, free-loss and truth RTS endpoints.
   std::array<breakpoint::CaloStateTuple, 4> m_caloStates;
-  breakpoint::PhotonCaloTuple m_freeLossPhotonCalo;
+  breakpoint::PhotonCaloTuple m_freeLossPhotonCalo, m_ebremOnlyEntrance, m_ebremAndFsrEntrance;
   // Collected independently for each input track, even when the ECAL fit is off.
   breakpoint::NeutralLossCandidate m_collectedNeutral;
   int m_collectedNeutralStatus = 0, m_collectedNeutralCount = 0;

@@ -14,6 +14,28 @@ native detector transport and process noise. A kick exactly at a hit follows
 that hit's measurement update. This path convention approximates continuous
 material coordinates between the measured surfaces.
 
+### Reconstructed eBrem photon at the ECAL face
+
+The `breakpoint` tree records one predicted photon ray per fitted BP110 material
+hypothesis. Use the prefix `bp110_ebrem_only_ebrem_ecal_entry_` for Hβ and
+`bp110_ebrem_and_fsr_ebrem_ecal_entry_` for Hβꜰ. Each ray uses that
+hypothesis's own smoothed upstream helix, advanced to its fitted emission point.
+The photon travels straight along the tangent there. The saved fields are:
+
+| Suffix | Meaning |
+|---|---|
+| `origin_mm`, `direction` | Global emission position and unit tangent, each in x, y, z order |
+| `position_mm`, `surface_index` | First forward intersection with a bounded tracking ECAL face, in global mm, and its index in the adapter's surface list |
+| `status`, `error` | 1 for an intersection, 0 when there is no fitted material ray (including zero loss), −1 with a message when projection fails |
+
+Use the position only for `status == 1`. A resolved neutral cluster is
+unnecessary. The tracker-only geometry used by the December 3 production
+supplies nominal ECAL faces. For comparisons on a different physical entrance
+surface, intersect the saved origin and direction with that surface.
+December 3 files predate these fields. A matching REC file and the saved
+conditional fit inputs allow the trajectory to be reconstructed at its stored
+`(s,b)` without running the location optimizer again.
+
 The fitter builds the cumulative hit distances on the first material trial
 and reuses them for subsequent trials and hypotheses on the same track.
 Each trial still propagates and smooths the helix for its own kick parameters.
