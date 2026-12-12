@@ -421,10 +421,12 @@ The [standalone solver record](agents_record/2026-12-10-standalone-breakpoint-so
 documents the current output layout and its regression checks. The
 [BP110 tuple migration check](agents_record/2026-12-01-bp110-hypothesis-tuple-schema.md)
 documents the four named hypothesis scores and their per-track validity.
-The default installation selected by `setup.sh` now contains the
-`breakpoint-7d` RecBreakpoint package from `d40799b`.
-The [installation and pilot record](agents_record/2026-12-02-default-breakpoint-7d-install.md)
-identifies the installed files and the prepared REC-only eeHX pilot.
+The default installation selected by `setup.sh` contains RecBreakpoint from
+`30be333`, with the fitted material photon’s emission point, direction, energy
+and nominal ECAL entrance for both BP110 material hypotheses. The prepared
+REC-only eeHX campaign is `higgs_eeHX_BP7D_SIMPLEX_EBREM_RAY_500jobs_200evt_20261213`.
+The [December 2 installation record](agents_record/2026-12-02-default-breakpoint-7d-install.md)
+preserves the earlier `d40799b` pilot configuration.
 Read [solver steering and tuple semantics](Reconstruction/RecBreakpoint/docs/single-kick-7d.md)
 and [the mechanical validation and current limits](agents_record/2026-12-01-single-kick-7d.md)
 before interpreting endpoint uncertainty or performance. The next physics
