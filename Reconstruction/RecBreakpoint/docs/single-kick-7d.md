@@ -25,10 +25,11 @@ The photon travels straight along the tangent there. The saved fields are:
 | Suffix | Meaning |
 |---|---|
 | `origin_mm`, `direction` | Global emission position and unit tangent, each in x, y, z order |
+| `energy_GeV` | Fitted eBrem energy at emission: upstream smoothed momentum magnitude times `1 − exp(−b)`. A fitted zero-loss kick gives zero. An unavailable estimate gives NaN. |
 | `position_mm`, `surface_index` | First forward intersection with a bounded tracking ECAL face, in global mm, and its index in the adapter's surface list |
 | `status`, `error` | 1 for an intersection, 0 when there is no fitted material ray (including zero loss), −1 with a message when projection fails |
 
-Use the position only for `status == 1`. A resolved neutral cluster is
+Use the position only for `status == 1`. A finite fitted energy remains available if the subsequent intersection fails. A resolved neutral cluster is
 unnecessary. The tracker-only geometry used by the December 3 production
 supplies nominal ECAL faces. For comparisons on a different physical entrance
 surface, intersect the saved origin and direction with that surface.

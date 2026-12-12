@@ -197,9 +197,10 @@ void PhotonCaloTuple::book(TTree& tree, const std::string& prefix, bool entrance
   branch("status", &m_status); branch("error", &m_error);
   branch("position_mm", &m_position); branch("surface_index", &m_surface);
   branch("origin_mm", &m_origin); branch("direction", &m_direction);
+  branch("energy_GeV", &m_energy);
   if (m_entranceOnly) return;
   branch("breakpoint_hit", &m_hit);
-  branch("fitted_log_loss", &m_b); branch("energy_GeV", &m_energy);
+  branch("fitted_log_loss", &m_b);
   branch("covariance_mm2", &m_covariance);
   branch("z_phi_covariance", &m_zPhiCovariance);
   branch("source_mean", &m_mean); branch("source_covariance", &m_sourceCovariance);
@@ -215,13 +216,20 @@ void PhotonCaloTuple::reset() {
 
 void PhotonCaloTuple::assign(const FitResult& fit, const KalmanAdapter& adapter) {
   reset();
-  if (!fit.breakpoint || fit.breakpoint->b == 0.) return;
+  if (!fit.breakpoint) return;
+  if (fit.breakpoint->b == 0.) {
+    if (m_entranceOnly) m_energy = 0.;
+    return;
+  }
   try {
     const auto& kick=*fit.breakpoint;
     m_hit=kick.index;
     if (m_hit<0 || m_hit>=static_cast<int>(fit.smoothed.size()))
       throw std::runtime_error("Photon source has no smoothed upstream state");
     const auto& source=fit.smoothed[m_hit];
+    m_b=kick.b;
+    const double before=std::hypot(1.,source.mean(4,0))/std::abs(source.mean(2,0));
+    m_energy=before*(-std::expm1(-m_b));
     const auto projection=projectPhotonToCalorimeter(source,adapter.calorimeterSurfaces(),
                                                       kick.offsetMm,adapter.bz(),!m_entranceOnly);
     m_surface=projection.surface;
@@ -230,9 +238,6 @@ void PhotonCaloTuple::assign(const FitResult& fit, const KalmanAdapter& adapter)
     m_position=xyz(projection.position);
     m_status=1;
     if (m_entranceOnly) return;
-    m_b=kick.b;
-    const double before=std::hypot(1.,source.mean(4,0))/std::abs(source.mean(2,0));
-    m_energy=before*(-std::expm1(-m_b));
     m_pivot={source.pivot.x,source.pivot.y,source.pivot.z};
     auto flatten=[](const TMatrixD& matrix, std::vector<double>& output) {
       for (int i=0;i<matrix.GetNrows();++i)
@@ -242,7 +247,9 @@ void PhotonCaloTuple::assign(const FitResult& fit, const KalmanAdapter& adapter)
     flatten(projection.derivative,m_derivative); flatten(projection.covariance,m_covariance);
     flatten(projection.zPhiCovariance,m_zPhiCovariance);
   } catch (const std::exception& error) {
+    const double fittedEnergy=m_energy;
     reset(); m_status=-1; m_error=error.what();
+    if (m_entranceOnly) m_energy=fittedEnergy;
   }
 }
 
