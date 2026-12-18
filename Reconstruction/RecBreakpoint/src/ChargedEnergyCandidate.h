@@ -4,6 +4,7 @@
 #include "edm4hep/Track.h"
 #include "edm4hep/ClusterCollection.h"
 #include "edm4hep/ReconstructedParticleCollection.h"
+#include <cmath>
 #include <vector>
 
 namespace breakpoint {
@@ -12,7 +13,12 @@ struct ChargedEnergyCandidate {
   double energy = 0, sigma = 0;
   std::vector<int> clusterIndices;
   std::vector<int> pfoIndices;
+  edm4hep::Vector3f position{}; // Valid for a single linked cluster.
 };
+
+inline double ecalEnergyError(double energy, double stochastic, double constant) {
+  return stochastic * std::sqrt(energy) + constant * energy;
+}
 
 /// Use the selected PFO's linked clusters from the chosen ECAL collection.
 ChargedEnergyCandidate collectChargedEnergy(const edm4hep::Track& track,

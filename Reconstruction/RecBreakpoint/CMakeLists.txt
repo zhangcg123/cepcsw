@@ -24,7 +24,7 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             src/BreakpointFitter.cpp src/BeamSpotFsrFitter.cpp
             src/SevenDimensionalFit.cpp src/FreeLossFitter.cpp src/Null110Reference.cpp
             src/BreakpointTuple.cpp src/TruthElectronSelector.cpp src/PhotonCaloProjection.cpp
-            src/EcalEnergyCandidates.cpp src/NeutralEnergyMeasurement.cpp
+            src/EcalEnergyCandidates.cpp src/EcalDepthCalibration.cpp src/NeutralEnergyMeasurement.cpp
             src/TruthLayerOwnership.cpp src/TruthBreakpointOwnership.cpp src/BeamSpotMeasurement.cpp
             # Reuse the exact maintained relation-driven reader, without
             # linking the GSF algorithm plugin or changing its implementation.
@@ -154,6 +154,13 @@ if(BUILD_TESTING)
     target_include_directories(RecBreakpointChargedEnergyCandidateTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(RecBreakpointChargedEnergyCandidateTest PRIVATE EDM4HEP::edm4hep)
     add_test(NAME RecBreakpointChargedEnergyCandidate COMMAND RecBreakpointChargedEnergyCandidateTest)
+    add_executable(RecBreakpointEcalDepthCalibrationTest tests/EcalDepthCalibrationTest.cpp
+      src/EcalDepthCalibration.cpp)
+    target_compile_features(RecBreakpointEcalDepthCalibrationTest PRIVATE cxx_std_17)
+    target_compile_options(RecBreakpointEcalDepthCalibrationTest PRIVATE -UNDEBUG)
+    target_include_directories(RecBreakpointEcalDepthCalibrationTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(RecBreakpointEcalDepthCalibrationTest PRIVATE EDM4HEP::edm4hep)
+    add_test(NAME RecBreakpointEcalDepthCalibration COMMAND RecBreakpointEcalDepthCalibrationTest)
     add_executable(RecBreakpointLikelihoodTest tests/LikelihoodTest.cpp)
     target_link_libraries(RecBreakpointLikelihoodTest PRIVATE RecBreakpointLikelihood)
     add_test(NAME RecBreakpointLikelihood COMMAND RecBreakpointLikelihoodTest)

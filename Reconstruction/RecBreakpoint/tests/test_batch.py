@@ -200,6 +200,14 @@ class BatchTest(unittest.TestCase):
                 self.assertEqual(job['controls']['BP_NEUTRAL_THETA_MRAD'], theta)
                 self.assertEqual(job['controls']['BP_NEUTRAL_PHI_MRAD'], '200')
 
+    def test_ecal_depth_switch_is_validated_and_frozen(self):
+        for name, options, expected in (('depth_default', {}, '1'),
+                                        ('depth_off', {'BP_ECAL_DEPTH_CALIBRATION': 'off'}, '0')):
+            self.prepare(OUTPUT_TUPLEPATH=name, **options)
+            self.assertEqual(self.manifest(name)['controls']['BP_ECAL_DEPTH_CALIBRATION'], expected)
+        with self.assertRaisesRegex(ValueError, 'Expected a boolean'):
+            self.prepare(OUTPUT_TUPLEPATH='depth_bad', BP_ECAL_DEPTH_CALIBRATION='typo')
+
     def test_floating_fsr_switch_is_validated_and_frozen(self):
         self.prepare(OUTPUT_TUPLEPATH='fsr_on', BP_FSR_LOSS='true')
         self.assertEqual(self.manifest('fsr_on')['controls']['BP_FSR_LOSS'], '1')

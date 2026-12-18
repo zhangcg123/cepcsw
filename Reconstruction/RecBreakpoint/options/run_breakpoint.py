@@ -117,9 +117,9 @@ if not globals().get("_in_memory_chain", False):
     _truth_input = ROOT.TFile.Open(input_file,"READ")
     if not _truth_input or _truth_input.IsZombie():
         raise RuntimeError("Cannot inspect input truth collections: " + input_file)
-    _truth_branches = {b.GetName().split("/")[0] for b in _truth_input.Get("events").GetListOfBranches()}
+    _input_branches = {b.GetName().split("/")[0] for b in _truth_input.Get("events").GetListOfBranches()}
     for _name in ("GsfG4MaterialStepSpans","GsfG4FsrPhotons","GsfG4FsrPhotonSteps","GsfGeneratorFsrLinks"):
-        if _name in _truth_branches: reader.collections += [_name]
+        if _name in _input_branches: reader.collections += [_name]
     _truth_input.Close()
 
 fit = RecBreakpoint("RecBreakpoint")
@@ -205,6 +205,12 @@ fit.ChargedEcalMeasurement = os.environ.get("BP_CHARGED_ECAL_MEASUREMENT", "1") 
 # Final-PFO diagnostic branches/neutral_pfos tree remain final-PFO information.
 fit.CaloConstraintInput = os.environ.get("BP_CALO_CONSTRAINT_INPUT", "PreReclustering")
 fit.IncludeHcalEnergy = os.environ.get("BP_INCLUDE_HCAL", "0") == "1"
+# Correct only a single pre-reclustering charged ECAL cluster with an empty
+# neutral window. The bars supply depth and a ratio, never an added energy.
+_depth = os.environ.get("BP_ECAL_DEPTH_CALIBRATION", "1").lower()
+if _depth not in ConfigParser.BOOLEAN_STATES:
+    raise ValueError("Expected a boolean for BP_ECAL_DEPTH_CALIBRATION")
+fit.EcalDepthCalibration = ConfigParser.BOOLEAN_STATES[_depth]
 fit.HcalEnergyScale = float(os.environ.get("BP_HCAL_SCALE", "4.0"))
 fit.HcalStochasticError = float(os.environ.get("BP_HCAL_STOCHASTIC", "0.30"))
 fit.HcalConstantError = float(os.environ.get("BP_HCAL_CONSTANT", "0.07"))
@@ -299,6 +305,10 @@ if fit.CaloConstraintInput == "PreReclustering":
                              "; regenerate rec with the PFA snapshot exporter or explicitly set "
                              "CaloConstraintInput=FinalPFO (BP_CALO_CONSTRAINT_INPUT=FinalPFO)")
     reader.collections += _pre_collections
+    if fit.EcalDepthCalibration and fit.ChargedEcalMeasurement and not fit.IncludeHcalEnergy:
+        # A missing optional bank leaves that region at its input energy.
+        reader.collections += [name for name in ("ECALBarrel", "ECALEndcaps")
+                               if globals().get("_in_memory_chain", False) or name in _input_branches]
 if fit.IntervalSelectionMode == "Truth" or (fit.TruthOverride and (fit.KickSolver != "FixedSite" or fit.BreakpointIntervals)):
     reader.collections += [
         "VXDTrackerHitAssociation", "ITKBarrelTrackerHitAssociation", "ITKEndcapTrackerHitAssociation",
@@ -314,7 +324,7 @@ if solver_mode != "FixedSite" and not globals().get("_in_memory_chain", False):
                        "VXDTrackerHitAssociation", "ITKBarrelTrackerHitAssociation", "ITKEndcapTrackerHitAssociation",
                        "TPCTrackerHitAss", "OTKBarrelTrackerHitAssociation", "OTKEndcapTrackerHitAssociation"}
     reader.collections = [name for name in reader.collections
-                          if name not in _optional_truth or name in _truth_branches]
+                          if name not in _optional_truth or name in _input_branches]
 
 # The flat tuple is written by RecBreakpoint. To persist the event collections:
 # from Configurables import PodioOutput

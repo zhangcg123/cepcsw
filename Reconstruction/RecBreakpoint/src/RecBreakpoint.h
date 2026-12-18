@@ -23,7 +23,7 @@
 #include "PhotonCaloProjection.h"
 #include "RecoAssociationTuple.h"
 #include "NeutralLossCandidate.h"
-#include "ChargedEnergyCandidate.h"
+#include "EcalDepthCalibration.h"
 #include "HcalEnergyCandidate.h"
 #include "TruthBreakpointTuple.h"
 #include "TruthElectronSelector.h"
@@ -75,6 +75,8 @@ private:
   DataHandle<edm4hep::ClusterCollection> m_ecalClusters{"EcalCluster", Gaudi::DataHandle::Reader, this};
   DataHandle<edm4hep::ReconstructedParticleCollection> m_prePfos{"CyberPFOPreReclustering", Gaudi::DataHandle::Reader, this};
   DataHandle<edm4hep::ClusterCollection> m_preEcalClusters{"EcalClusterPreReclustering", Gaudi::DataHandle::Reader, this};
+  DataHandle<edm4hep::CalorimeterHitCollection> m_barrelDigi{"ECALBarrel", Gaudi::DataHandle::Reader, this};
+  DataHandle<edm4hep::CalorimeterHitCollection> m_endcapDigi{"ECALEndcaps", Gaudi::DataHandle::Reader, this};
   DataHandle<edm4hep::ClusterCollection> m_preHcalClusters{"HcalClusterPreReclustering", Gaudi::DataHandle::Reader, this};
   DataHandle<gsftruth::G4BremsPhotonCollection> m_fsrPhotons{"GsfG4FsrPhotons", Gaudi::DataHandle::Reader, this};
   DataHandle<gsftruth::G4BremsPhotonStepCollection> m_fsrSteps{"GsfG4FsrPhotonSteps", Gaudi::DataHandle::Reader, this};
@@ -100,6 +102,7 @@ private:
   Gaudi::Property<bool> m_freeLossFit{this, "FreeLossFit", true};
   Gaudi::Property<bool> m_beamFsrLoss{this, "ExperimentalBeamSpotFsrLoss", true};
   Gaudi::Property<bool> m_chargedEcalMeasurement{this, "ChargedEcalMeasurement", true};
+  Gaudi::Property<bool> m_ecalDepthCalibration{this, "EcalDepthCalibration", true};
   Gaudi::Property<bool> m_includeHcal{this, "IncludeHcalEnergy", false};
   Gaudi::Property<double> m_hcalScale{this, "HcalEnergyScale", 4.0};
   Gaudi::Property<double> m_hcalStochastic{this, "HcalStochasticError", 0.30};
@@ -171,6 +174,8 @@ private:
   std::string m_collectedNeutralError;
   int m_chargedEcalMeasurementStatus = 0, m_chargedEcalMeasurementClusterCount = 0;
   double m_chargedEcalMeasurementEnergy = 0, m_chargedEcalMeasurementError = 0;
+  double m_chargedEcalInputEnergy = 0;
+  breakpoint::EcalDepthCalibration m_depth;
   breakpoint::HcalEnergyCandidate m_chargedHcal, m_neutralHcal;
   std::vector<int> m_chargedPfoIndices;
   bool m_recordIncludeHcal = false;

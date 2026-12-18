@@ -73,7 +73,10 @@ constrain at that stage. Its 111 output carries the preceding ordinary
 endpoint and the actual mask of that endpoint.
 
 For BP110, compare H₀, Hꜰ, Hβ and Hβꜰ for one track using the same
-calorimeter measurement. The default is ECAL-only. Require successful
+calorimeter measurement. The default is ECAL-only. The
+[depth calibration](ecal-depth-calibration.md) acts once on the selected
+charged cluster before the four fits. Keep `BP_ECAL_DEPTH_CALIBRATION`
+the same when comparing scores. Require successful
 fits with actual beam and calorimeter mask 3 and the same charged/neutral
 sum. Each score is normalized −2 log L for the measurements used in the
 fit. To test whether FSR adds information after allowing material loss,

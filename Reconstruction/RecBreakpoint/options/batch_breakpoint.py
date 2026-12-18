@@ -62,7 +62,7 @@ BP_CONTROLS = ('BP_INTERVALS', 'BP_INTERVAL_SELECTION_MODE', 'BP_LOSS_STATE_MODE
                'BP_NEUTRAL_STOCHASTIC', 'BP_NEUTRAL_CONSTANT',
                'BP_INCLUDE_HCAL', 'BP_HCAL_SCALE', 'BP_HCAL_STOCHASTIC', 'BP_HCAL_CONSTANT',
                'BP_FREE_LOSS_FIT', 'BP_FSR_LOSS', 'BP_CHARGED_ECAL_MEASUREMENT',
-               'BP_CALO_CONSTRAINT_INPUT', 'BP_CALO_ENERGY_MODE',
+               'BP_CALO_CONSTRAINT_INPUT', 'BP_CALO_ENERGY_MODE', 'BP_ECAL_DEPTH_CALIBRATION',
                'BP_NEUTRAL_ECAL_MEASUREMENT', 'BP_EXPERIMENTAL_DELAYED_NEUTRAL',
                'BP_CHARGED_ECAL_STOCHASTIC', 'BP_CHARGED_ECAL_CONSTANT',
                'BP_FREE_LOSS_MAX_LOG_LOSS', 'BP_FREE_LOSS_MAX_CALLS',
@@ -246,6 +246,7 @@ def prepare():
         validate_kick_steering(os.environ)
     controls.setdefault('BP_CALO_CONSTRAINT_INPUT', 'PreReclustering')
     controls.setdefault('BP_CALO_ENERGY_MODE', 'ElectronPhoton')
+    controls.setdefault('BP_ECAL_DEPTH_CALIBRATION', '1')
     controls.setdefault('BP_NEUTRAL_THETA_MRAD', '25')
     controls.setdefault('BP_NEUTRAL_PHI_MRAD', '200')
     controls.setdefault('BP_INCLUDE_HCAL', '0')
@@ -255,7 +256,7 @@ def prepare():
     for key in ('BP_SELECT_TRUTH_PRODUCTION_ELECTRONS',
                 'BP_TRUTH_OVERRIDE', 'BP_VERBOSE', 'BP_VERIFY_KF', 'BP_FREE_LOSS_FIT',
                 'BP_INCLUDE_HCAL',
-                'BP_CHARGED_ECAL_MEASUREMENT',
+                'BP_CHARGED_ECAL_MEASUREMENT', 'BP_ECAL_DEPTH_CALIBRATION',
                 'BP_NEUTRAL_ECAL_MEASUREMENT', 'BP_EXPERIMENTAL_DELAYED_NEUTRAL',
                 'BP_BEAM_SPOT_CONSTRAINT'):
         if key in controls: controls[key] = str(int(boolean(controls[key])))

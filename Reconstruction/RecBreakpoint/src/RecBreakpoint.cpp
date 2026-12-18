@@ -353,6 +353,10 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("free_loss_charged_ecal_cluster_count", &m_chargedEcalMeasurementClusterCount);
   m_tree->Branch("free_loss_charged_ecal_energy", &m_chargedEcalMeasurementEnergy);
   m_tree->Branch("free_loss_charged_ecal_energy_error", &m_chargedEcalMeasurementError);
+  m_tree->Branch("charged_ecal_input_energy", &m_chargedEcalInputEnergy);
+  m_tree->Branch("charged_ecal_depth_status", &m_depth.status);
+  m_tree->Branch("charged_ecal_patch_ratio", &m_depth.patchRatio);
+  m_tree->Branch("charged_ecal_last_pair_fraction", &m_depth.lastPairFraction);
   m_tree->Branch("include_hcal_energy", &m_recordIncludeHcal);
   m_tree->Branch("hcal_energy_scale", &m_recordHcalScale);
   m_tree->Branch("hcal_stochastic_error", &m_recordHcalStochastic);
@@ -516,6 +520,14 @@ StatusCode RecBreakpoint::execute() {
   const auto* ecalClusters = selected ? m_ecalClusters.get() : nullptr;
   const auto* constraintPfos = pidPfos;
   const auto* constraintClusters = ecalClusters;
+  const bool useDepth = selected && m_ecalDepthCalibration && m_chargedEcalMeasurement &&
+                        !m_includeHcal && m_recordEcalConstraintInput == "PreReclustering";
+  const edm4hep::CalorimeterHitCollection *barrelDigi = nullptr, *endcapDigi = nullptr;
+  if (useDepth) {
+    // Older REC files can lack one or both digitized collections.
+    try { barrelDigi = m_barrelDigi.get(); } catch (const std::exception&) {}
+    try { endcapDigi = m_endcapDigi.get(); } catch (const std::exception&) {}
+  }
   const edm4hep::ReconstructedParticleCollection* prePfos = nullptr;
   const edm4hep::ClusterCollection* preClusters = nullptr;
   const edm4hep::ClusterCollection* preHcal = nullptr;
@@ -621,6 +633,10 @@ StatusCode RecBreakpoint::execute() {
     }
     m_trackRecoTuple.assign(track, trackTruthAssociations ? *trackTruthAssociations : emptyAssociations, *pidPfos, *ecalClusters,
                             truthSteps, truthLinks);
+    m_electronTrackSelected = !m_selectTruthElectrons ? 0 :
+        (m_electronSelection.accepts(m_trackIndex) ? 1 : -1);
+    m_depth = {};
+    m_chargedEcalInputEnergy = nan;
     m_chargedEcalMeasurementStatus = 0;
     m_chargedEcalMeasurementClusterCount = 0;
     m_chargedEcalMeasurementEnergy = m_chargedEcalMeasurementError = nan;
@@ -630,18 +646,19 @@ StatusCode RecBreakpoint::execute() {
     m_chargedEcalClusterIndices.clear();
     m_chargedEcalSelectionError.clear();
     m_recordChargedEcalEffectiveMode.clear();
+    breakpoint::ChargedEnergyCandidate charged;
     if (m_chargedEcalMeasurement) {
       try {
-        const auto measurement = breakpoint::collectChargedEnergy(track, *constraintPfos,
+        charged = breakpoint::collectChargedEnergy(track, *constraintPfos,
             *constraintClusters, m_chargedEcalStochasticError.value(),
             m_chargedEcalConstantError.value());
-        m_chargedEcalMeasurementStatus = measurement.status;
-        if (measurement.status == 2) {
-          m_chargedEcalClusterIndices = measurement.clusterIndices;
-          m_chargedEcalMeasurementClusterCount = measurement.clusterIndices.size();
-          m_chargedEcalMeasurementEnergy = measurement.energy;
-          m_chargedEcalMeasurementError = measurement.sigma;
-          m_chargedPfoIndices = measurement.pfoIndices;
+        m_chargedEcalMeasurementStatus = charged.status;
+        if (charged.status == 2) {
+          m_chargedEcalClusterIndices = charged.clusterIndices;
+          m_chargedEcalMeasurementClusterCount = charged.clusterIndices.size();
+          m_chargedEcalInputEnergy = m_chargedEcalMeasurementEnergy = charged.energy;
+          m_chargedEcalMeasurementError = charged.sigma;
+          m_chargedPfoIndices = charged.pfoIndices;
         }
       } catch (const std::exception& error) {
         m_chargedEcalMeasurementStatus = -1;
@@ -666,6 +683,16 @@ StatusCode RecBreakpoint::execute() {
       m_collectedNeutralError = error.what();
       m_collectedNeutral.energy = m_collectedNeutral.sigmaEnergy = nan;
     }
+    // Calibrate once, before forming any ordinary, material or floating-FSR observation.
+    if (useDepth && m_electronTrackSelected != -1) {
+      m_depth = breakpoint::ecalDepthCalibration(charged, m_collectedNeutralStatus == 1,
+                                                barrelDigi, endcapDigi);
+      if (m_depth.status > 0) {
+        m_chargedEcalMeasurementEnergy = m_chargedEcalInputEnergy / m_depth.response;
+        m_chargedEcalMeasurementError = breakpoint::ecalEnergyError(
+            m_chargedEcalMeasurementEnergy, m_chargedEcalStochasticError, m_chargedEcalConstantError);
+      }
+    }
     m_chargedCaloEnergy = m_chargedEcalMeasurementEnergy;
     m_chargedCaloError = m_chargedEcalMeasurementError;
     m_neutralCaloEnergy = m_collectedNeutral.energy;
@@ -688,6 +715,8 @@ StatusCode RecBreakpoint::execute() {
       }
     }
     if (m_verbose) info() << "Calorimeter observation track=" << m_trackIndex
+        << " inputECAL=" << m_chargedEcalInputEnergy << " depthStatus=" << m_depth.status
+        << " patchRatio=" << m_depth.patchRatio << " lastPairFraction=" << m_depth.lastPairFraction
         << " HCALenabled=" << m_includeHcal << " chargedECAL=" << m_chargedEcalMeasurementEnergy
         << " chargedHCAL=" << m_chargedHcal.energy << " chargedTotal=" << m_chargedCaloEnergy
         << " chargedSigma=" << m_chargedCaloError << " neutralECAL=" << m_collectedNeutral.energy
@@ -760,8 +789,6 @@ StatusCode RecBreakpoint::execute() {
       m_calo.prepareScores();
       return m_tree->Fill() >= 0;
     };
-    m_electronTrackSelected = !m_selectTruthElectrons ? 0 :
-        (m_electronSelection.accepts(m_trackIndex) ? 1 : -1);
     if (m_electronTrackSelected == -1) {
       m_fitStatus = 0;
       if (!finishRow()) return StatusCode::FAILURE;

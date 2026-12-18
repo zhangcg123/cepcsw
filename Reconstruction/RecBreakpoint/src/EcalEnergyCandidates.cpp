@@ -25,7 +25,7 @@ bool usableCluster(const edm4hep::Cluster& cluster, const std::set<edm4hep::Clus
 
 double addClusterEnergy(double energy, double stochasticError, double constantError,
                         double& totalEnergy, double& variance) {
-  const double sigma = stochasticError * std::sqrt(energy) + constantError * energy;
+  const double sigma = ecalEnergyError(energy, stochasticError, constantError);
   totalEnergy += energy;
   variance += sigma * sigma;
   return sigma;
@@ -51,12 +51,13 @@ ChargedEnergyCandidate collectChargedEnergy(const edm4hep::Track& track,
     for (const auto& linked : pfo.getTracks())
       if (linked == track) { ownsTrack = true; break; }
     if (!ownsTrack) continue;
-    if (++linkedPfos > 1) return {3, 0, 0, {}};
+    if (++linkedPfos > 1) return {3, 0, 0, {}, {}, {}};
     result.pfoIndices.push_back(pfo.id().index);
     for (const auto& cluster : pfo.getClusters()) {
       if (!usableCluster(cluster, available)) continue;
       if (!selected.insert(cluster).second) continue;
       result.clusterIndices.push_back(cluster.id().index);
+      if (selected.size() == 1) result.position = cluster.getPosition();
       addClusterEnergy(cluster.getEnergy(), stochasticError, constantError, result.energy, variance);
     }
   }

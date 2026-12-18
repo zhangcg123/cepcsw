@@ -45,9 +45,28 @@ class CompactTruthCardsTest(unittest.TestCase):
                 with self.subTest(solver=solver, truth=truth):
                     reader = types.SimpleNamespace(collections=inputs.copy())
                     context = {'reader': reader, 'solver_mode': solver,
-                               '_truth_branches': {'CompleteTracks'} | truth}
+                               '_input_branches': {'CompleteTracks'} | truth}
                     exec(compile(ast.Module(body=[block], type_ignores=[]), '<card>', 'exec'), context)
                     self.assertEqual(set(reader.collections), {'CompleteTracks'} | truth)
+
+    def test_depth_calibration_only_reads_available_digitized_banks(self):
+        import ast
+        card = ast.parse((Path(__file__).resolve().parents[1]/'options/run_breakpoint.py').read_text())
+        block = next(node for node in ast.walk(card) if isinstance(node, ast.If)
+                     and 'fit.EcalDepthCalibration' in ast.unparse(node.test))
+        code = compile(ast.Module(body=[block], type_ignores=[]), '<card>', 'exec')
+        banks = ['ECALBarrel', 'ECALEndcaps']
+        for enabled, present, in_memory in ((False, banks, False), (True, [], False),
+                                            (True, banks[:1], False), (True, banks, False),
+                                            (True, [], True)):
+            reader = types.SimpleNamespace(collections=[])
+            fit = types.SimpleNamespace(EcalDepthCalibration=enabled, ChargedEcalMeasurement=True,
+                                        IncludeHcalEnergy=False)
+            ctx = dict(reader=reader, fit=fit, _in_memory_chain=in_memory)
+            if not in_memory:
+                ctx['_input_branches'] = set(present)
+            exec(code, ctx)
+            self.assertEqual(reader.collections, banks if in_memory else present if enabled else [])
 
     def test_optional_collections_for_each_reader(self):
         for reader in ('podioinput', 'inp'):
