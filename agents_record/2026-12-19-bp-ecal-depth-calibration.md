@@ -1,5 +1,9 @@
 # December 19, 2026 · Charged ECAL response in RecBreakpoint
 
+For the subsequent offline recoil study and next discussion, see the
+[two ECAL energy checks](2026-12-19-bp110-ecal-energy-consistency.md).
+Both checks start from the calibrated BP110 result and leave the installed fit unchanged.
+
 Commit `9428468` on `breakpoint-7d` applies a depth-dependent response to
 the charged ECAL measurement once before the ordinary, material and FSR fits.
 The [implementation notes](../Reconstruction/RecBreakpoint/docs/ecal-depth-calibration.md)
