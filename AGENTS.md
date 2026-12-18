@@ -384,7 +384,7 @@ notes, files and direct PNG URLs. Preserve this flag during gallery upkeep.
 
 ## 2. Current focus
 
-**Unified material breakpoint on local branch `breakpoint-7d` (December 2, 2026).**
+**Unified material breakpoint on branch `breakpoint-7d` (December 19, 2026).**
 The model uses five electron helix coordinates, physical material loss
 `b=log(p_before/p_after)`, and reconstructed path location `s` in mm.
 The discrete scan, continuous SIMPLEX, and iterated joint 7D solver compare the
@@ -421,17 +421,22 @@ The [standalone solver record](agents_record/2026-12-10-standalone-breakpoint-so
 documents the current output layout and its regression checks. The
 [BP110 tuple migration check](agents_record/2026-12-01-bp110-hypothesis-tuple-schema.md)
 documents the four named hypothesis scores and their per-track validity.
-The default installation selected by `setup.sh` contains RecBreakpoint from
-`30be333`, with the fitted material photon’s emission point, direction, energy
-and nominal ECAL entrance for both BP110 material hypotheses. The prepared
-REC-only eeHX campaign is `higgs_eeHX_BP7D_SIMPLEX_EBREM_RAY_500jobs_200evt_20261213`.
+The default installation selected by `setup.sh` contains RecBreakpoint
+`9428468`. All BP110 hypotheses use the same [ECAL depth correction](Reconstruction/RecBreakpoint/docs/ecal-depth-calibration.md)
+on one eligible pre-reclustering charged cluster with a verified empty neutral
+window. The run card and batch helper default to `BP_ECAL_DEPTH_CALIBRATION=1`.
+Use `0` for the previous measurement. The [December 19 calibration checks](agents_record/2026-12-19-bp-ecal-depth-calibration.md)
+establish a narrower single-cluster energy residual on the tested eeHX sample.
+The December 13 ray campaign predates this correction and retains fitted
+material photon origins, directions, energies and ECAL entrances.
 The [December 2 installation record](agents_record/2026-12-02-default-breakpoint-7d-install.md)
 preserves the earlier `d40799b` pilot configuration.
 Read [solver steering and tuple semantics](Reconstruction/RecBreakpoint/docs/single-kick-7d.md)
 and [the mechanical validation and current limits](agents_record/2026-12-01-single-kick-7d.md)
 before interpreting endpoint uncertainty or performance. The next physics
-check is a matched population study of convergence, momentum tails and
-location resolution on tracks with measurable radiative loss.
+check is a same-code, paired calibration on/off BP110 population study of
+momentum and recoil widths, tails, convergence and fitted locations, including
+clean tracks and hard losses in both detector regions.
 
 The [complete preceding status](agents_record/2026-12-01-agents-before-single-kick-7d.md)
 preserves the GSF production workflow and prior evidence.
