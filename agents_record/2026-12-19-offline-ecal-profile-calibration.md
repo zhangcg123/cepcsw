@@ -11,11 +11,49 @@ Take job 285, event 44, track 24 in the barrel.
 
 1. **Add the clusters.** CyberPFA assigns 52.313 GeV to the charged ECAL cluster. Nearby neutral ECAL clusters contribute 7.631 GeV. Their pre-reclustering sum is **59.944 GeV**.
 2. **Check the same shower in the crystal bars.** The nearby bars sum to 58.570 GeV. The clusters already contain much of that signal, so adding the two sums would count energy twice. Here the bar sum is smaller, so we keep **59.944 GeV** as the starting energy.
-3. **Correct for the shower shape.** The last pair of layers contains 0.74% of the local bar energy. Using this and the rest of the measured profile, the calibration predicts a small underestimate. It raises the energy by **0.110 GeV**, giving **60.054 GeV**.
+3. **Use the shower shape to estimate the bias.** For this pattern of deposits, the fit predicts that the starting energy is about **0.18% too low**.
 
-The result passed to the track combination is **60.054 GeV** with an
-estimated uncertainty of **0.128 GeV**. The correction moves the energy.
-The uncertainty tells the combination how much to trust it.
+### What shape do the bars show?
+
+We divide each bar’s energy by the **58.570 GeV** in all the selected bars.
+These fractions tell us where the energy went. We read the shower from
+front to back in nine pairs of crossed layers. Each pair measures two
+perpendicular directions across the shower.
+
+| What we measure | What this electron looks like |
+|---|---|
+| Where the shower peaks | Pairs 3 and 4 contain **56.51%** of the energy together. |
+| How much reaches the back | Pair 8 contains **1.23%**. Pair 9 contains **0.432 GeV**, or **0.7373%**. |
+| How far the shower spreads sideways | Bars more than 22 mm from the shower centre in their measured direction carry **15.78%** of the energy. Those beyond 60 mm carry **1.42%**. |
+
+We find the energy-weighted centre separately in each direction, then
+refine it twice using bars within 30 mm of the current centre. The fit
+keeps the two directions separate at 22 mm. For this electron, **4.80%**
+of the total bar energy lies beyond 22 mm in one view and **10.98%** in
+the other. This lets the fit distinguish a shower stretched mostly in one
+direction from one spread evenly in both.
+
+### How does the shape change the energy?
+
+For this barrel electron, the bar sum divided by the cluster sum is
+**58.570 / 59.944 = 0.9771**. That selects a calibration fitted to **32,630**
+other barrel electrons with ratios in the range 0.975 ≤ ratio < 0.980. We learned the
+weights by comparing their starting energies with their simulated energies.
+
+The fit predicts the logarithm of the ratio **starting energy / true energy**.
+It multiplies each input by its fitted weight and adds the results.
+
+- The last layer pair carries **0.7373%** of the bar energy. Its fraction times the fitted weight gives one term, **0.007373 × (−0.09897) = −0.000730**.
+- The other 35 terms together give **−0.001106**. They include the shower depth, sideways spread, energy concentration, track angle and combinations of these quantities. Some also use the last pair.
+- The sum is **−0.001836**. Taking the exponential gives **0.998166**. In other words, we expect this shower’s starting energy to be **99.817%** of the true energy.
+
+Dividing out that predicted response gives **59.944 / 0.998166 = 60.054 GeV**.
+The **+0.110 GeV** correction comes from the whole pattern. The 0.432 GeV
+in the last pair is already part of the shower.
+
+We pass **60.054 GeV** and its estimated uncertainty of **0.128 GeV** to
+the track combination. The uncertainty tells it how much to trust the
+corrected energy.
 
 We can now check the answer against the simulated energy of the electron
 and its radiation, **60.140 GeV**. We kept this event out of the calibration
