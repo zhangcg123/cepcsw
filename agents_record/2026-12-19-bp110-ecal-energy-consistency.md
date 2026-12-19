@@ -6,6 +6,9 @@ user wants to discuss how to obtain a substantially larger improvement,
 including in the peak. No new reconstruction, installation or jobs were
 requested for this handoff. Both checks operate on saved four-vectors.
 
+For the subsequent [offline track and ECAL profile estimator](2026-12-19-offline-track-ecal-profile.md),
+use its separate record. It retains these two checks as a comparison.
+
 ## What to reproduce
 
 Use the December 19 ECAL-only ContinuousSimplex production
