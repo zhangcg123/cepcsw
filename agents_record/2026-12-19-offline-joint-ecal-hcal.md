@@ -1,29 +1,164 @@
-# Can HCAL improve the pre-reclustering ECAL calibration?
+# How we recalibrate one electron using ECAL and HCAL
 
-**Yes for the single electron. The effect on recoil is smaller.** On 34,134 test electrons the joint calibration reduced the energy width by **7.2%**. For 17,068 electron pairs it reduced the recoil width by **1.9%**. Adding the full HCAL energy to the corrected ECAL estimate increased the median energy by 0.60% relative to truth.
+**We keep CyberPFA’s calibrated cluster energies and estimate one further correction for each electron.** In the barrel example below, the ECAL clusters sum to 59.944 GeV. The linked HCAL signal is 0.432 GeV after scaling. The joint fit gives **60.098 GeV**. Why does it add only 0.154 GeV to the ECAL sum?
 
-## What goes into the correction
+The last ECAL layers and the first HCAL layers can both tell us about the same escaping shower. A deposit in HCAL can also come from a different particle. For a given pattern in both detectors, we ask **how high or low the ECAL sum tends to be**. Simulated electrons let us measure that bias.
 
-Start with **A**, the CyberPFA charged ECAL cluster energy plus the neutral ECAL cluster energies in the BP window, before reclustering. The window uses |Δθ| ≤ 25 mrad and |Δφ| ≤ 200 mrad. Keep CyberPFA's original calibration. For **H**, follow the same PFOs to their distinct HCAL clusters and multiply their summed energy by four once. The PFO energy itself never enters the sum.
+## 1. What we read from one electron
 
-An ECAL shower still depositing energy in the last layers can continue into HCAL. The ECAL profile already predicts some of the missing energy. HCAL adds a measurement of how much signal actually appears behind the shower. Deposits near the ECAL cluster and in the first HCAL layers can carry different information from deposits far away or deep inside HCAL.
+| Symbol | Measurement | Barrel example |
+|---|---|---:|
+| **A** | Charged ECAL cluster and selected neutral ECAL clusters before reclustering | 59.944 GeV |
+| **L** | Local digitized ECAL crystal bars, summed over both views | 58.570 GeV |
+| **H** | Energy of the associated HCAL clusters, scaled by four | 0.432 GeV |
 
-The joint fit predicts **one correction to A**. It uses the ECAL shower profile, H/A, the HCAL depth and angular pattern, the hit count and the concentration of energy in those hits. The corrected energy is A divided by the fitted response. A single event can receive more or less energy than with the ECAL profile alone.
+**A is the starting energy.** In job 285, event 44, track 24, the charged cluster gives 52.313 GeV and the neutral clusters give 7.631 GeV. We read the ECAL cluster energies at the input to BP, before BP applies its own depth correction. CyberPFA’s native corrections are already included. The BP window extends 25 mrad on either side in θ and 200 mrad on either side in φ.
 
-### The same barrel electron as in the ECAL study
+**L describes the shower in the crystal readout.** For each bar we sum its two readout ends. We associate the bar with the closer electron using the track direction, ECAL entry and charged cluster centre. We then keep bars near the region between the projected track direction and the charged cluster, allowing for the length of the bar. Many of these deposits already contribute to A. Adding L to A would count them twice.
 
-For job 285, event 44, track 24, the charged and neutral ECAL clusters give **59.944 GeV**. The linked HCAL clusters give **0.108 GeV** before scaling and **0.432 GeV** after scaling. Of that scaled signal, 0.322 GeV falls in the first three HCAL layers. The 0.432 GeV in the last ECAL layer pair happens to be nearly equal and is a separate measurement.
+**H comes from the same particle-flow objects (PFOs).** We follow the charged and selected neutral PFOs to their HCAL clusters, count each cluster once and multiply their raw energy sum of 0.108 GeV by four. We never add the PFO’s own energy. The factor of four sets the scale of the HCAL input. The fit determines how this signal changes the answer.
 
-| Estimate | Energy [GeV] |
-|---|---:|
-| Direct sum A + H | 60.376 |
-| ECAL profile | 60.054 |
-| Joint ECAL + HCAL fit | **60.098** |
-| Generator electron and its FSR | 60.140 |
+## 2. What the shower tells us
 
-The joint fit changed this electron by **+44 MeV**. That shift is the difference between two fitted estimates. It is not a universal weight for HCAL.
+We group the ECAL readout into nine pairs of crossed layers. The last pair measures deposits in two perpendicular views, u and v. Three ratios help explain the procedure.
 
-## Test sample
+$$
+f_9=\frac{E_{9,u}+E_{9,v}}{L},\qquad r=\frac{L}{A},\qquad h=\frac{H}{A}
+$$
+
+- **f₉ measures how much of the shower is still visible at the back.** Here the last pair contains 0.43184 GeV, or 0.737% of L. A large fraction suggests that the shower may continue into HCAL.
+- **r compares nearby deposits with assigned clusters.** Here r is 0.9771. It can exceed one when the local bars contain more energy than the assigned clusters. The local and clustered measurements cover different areas.
+- **h measures the size of the HCAL signal relative to the ECAL sum.** Here h is 0.721%. The scaled HCAL signal of 0.43209 GeV happens to be close to the last ECAL pair’s energy. They are separate measurements.
+
+The fit also uses where that energy appears. Of the 0.432 GeV in HCAL, **0.322 GeV lies in layers 1–3** and **0.248 GeV lies within 30 mrad** of the nearest ECAL cluster on the same PFO. The angle is measured between rays from the interaction point. A hit can satisfy both conditions. These overlapping measurements describe the pattern and are never summed as independent energies.
+
+| Additional information | Why it can help |
+|---|---|
+| Shower depth and energy in earlier ECAL layers | Show whether the shower has passed its maximum by the time it leaves ECAL. |
+| Sideways spread in the two ECAL views and energy across module boundaries | Identify broad showers and deposits crossing a detector gap. |
+| HCAL fractions in the first layer, layers 1–3, layers 4–6 and deeper layers | Distinguish early activity behind the ECAL from deeper activity. |
+| HCAL deposits within 30 or 60 mrad, hit count and energy concentration | Distinguish compact, nearby activity from a diffuse signal. |
+| Products of late ECAL activity and HCAL fractions | Let a given HCAL signal carry different weight for an early and a late shower. |
+
+## 3. How we determine the calibration
+
+### Learn the response from simulation
+
+For a training electron, **E_ref** is the generator electron energy after FSR plus the birth energies of its associated FSR photons. The electron still has its full energy before traversing the tracker. Adding its tracker eBrem photons again would double count their energy. We estimate the total energy of the electron and its radiation without assigning each hit to a particular photon.
+
+For each training electron i, we know the measured ECAL sum Aᵢ and the reference energy. Their ratio is the calorimeter response. We fit its logarithm so the correction is multiplicative. A 1% deficit has the same meaning at 30 and 70 GeV.
+
+$$
+y_i=\ln\!\left(\frac{A_i}{E_{{\rm ref},i}}\right),\qquad g_i=\beta_0+\sum_{j=1}^{p}\beta_j x_{ij}
+$$
+
+Here **yᵢ** is the measured log response in simulation. **gᵢ** is the prediction from the shower. Each xᵢⱼ is one measured quantity or a function of measurements. The fitted coefficients β include a constant and one weight for each input. The ECAL-only fit uses the ECAL terms. For the joint fit we include the HCAL terms and **refit all the coefficients together**.
+
+We fit **102,001 electrons from 300 jobs**. We determine separate coefficients for showers with most local bar energy in the barrel and those with most in the endcap. Within each region we use 15 ranges of r. This lets the correction differ when the cluster assignment and the local bar sum disagree. A further 50 jobs select which HCAL inputs to keep. Neither recoil mass nor the Z mass enters this fit.
+
+### Why unusually large errors have less influence
+
+We first estimate the coefficients and then repeatedly reduce the weight of examples that lie far from the predicted response. For electron i, we use the following weight in the next fit.
+
+$$
+w_i=\frac{1}{\sqrt{1+\left((y_i-g_i)/s\right)^2}}
+$$
+
+The scale s is fixed separately in each training group. A residual of zero receives weight 1. A residual of 5s receives about 0.20. The next weighted fit therefore follows the central response even when a few showers have very large errors. This weighting is only for fitting the coefficients. It does not reject events from the plots.
+
+### Apply the correction to a new electron
+
+We measure A, the ECAL profile and the linked HCAL activity. We select the coefficient set using the region and r, multiply each input by its weight and add the terms to get g. The simulation reference is no longer needed.
+
+$$
+\widehat R=\exp(g),\qquad E_{\rm cal}=\frac{A}{\widehat R}=A\,\exp(-g)
+$$
+
+If the predicted response is 0.99, the ECAL sum is expected to be 1% low and we divide it by 0.99. A response above one lowers the estimate. **A positive HCAL deposit can accompany either sign of the final correction.**
+
+## 4. Follow the arithmetic for two electrons
+
+### One term in the barrel fit
+
+For the barrel electron, r = 0.9771 selects the range 0.975 ≤ r < 0.980. The calibration for this range used 32,630 other barrel electrons. Take the scaled HCAL energy within 30 mrad of the ECAL cluster and divide it by A.
+
+$$
+x_{\rm near}=\frac{0.247832}{59.943907}=0.0041344
+$$
+
+The fitted coefficient in this group is −0.185099. Multiplying gives one contribution to the predicted log response.
+
+$$
+\beta_{\rm near}\,x_{\rm near}=(-0.185099)\,(0.0041344)=-0.0007653
+$$
+
+This term is dimensionless. Its negative sign lowers the predicted response, so by itself it would increase the corrected energy. Other terms can offset it. The coefficient cannot be interpreted as an independently measured fraction of leakage.
+
+### Sum all the terms
+
+The second example is job 474, event 106, track 19. This endcap electron has no collected neutral ECAL cluster. We chose it for typical measured shower properties, without using its truth energy. Its r of 0.9685 selects the range 0.960 ≤ r < 0.970, calibrated on 4,140 other endcap electrons.
+
+| Joint fit contribution to g | Barrel | Endcap |
+|---|---:|---:|
+| Constant and ECAL terms | −0.0005521 | +0.0062494 |
+| HCAL energy fraction at three scales | −0.0002830 | −0.0000686 |
+| HCAL depth | +0.0003237 | +0.0002533 |
+| HCAL angular proximity | −0.0017990 | −0.0032207 |
+| Late ECAL activity combined with HCAL | −0.0000912 | −0.0000638 |
+| Charged PFO share, hit count and concentration | −0.0001676 | +0.0007251 |
+| **Total g** | **−0.0025692** | **+0.0038745** |
+| **Predicted response** | **0.997434** | **1.003882** |
+
+These two fits each have 36 ECAL terms including the constant and 15 additional terms involving HCAL. The 30 mrad term above is part of the angular proximity row. Rounding can change the last displayed digit.
+
+For the barrel electron the fit predicts a response slightly below one.
+
+$$
+E_{\rm cal}=\frac{59.94391}{\exp(-0.00256918)}=\frac{59.94391}{0.997434}=60.098\ {\rm GeV}
+$$
+
+For the endcap electron the fit expects an overestimate. Dividing 52.680 GeV by 1.003882 gives **52.476 GeV**. Simply adding the scaled HCAL signal would give 53.076 GeV.
+
+| Energy in GeV | Barrel | Endcap |
+|---|---:|---:|
+| Starting ECAL sum A | 59.944 | 52.680 |
+| Local bar energy L | 58.570 | 51.019 |
+| Scaled HCAL signal H | 0.432 | 0.396 |
+| Direct sum A + H | 60.376 | 53.076 |
+| ECAL profile fit alone | 60.054 | 52.441 |
+| **Joint ECAL + HCAL fit** | **60.098** | **52.476** |
+| Generator reference for comparison | 60.140 | 52.408 |
+
+**Why +154 MeV in one comparison and +44 MeV in another?** The barrel fit adds 154 MeV relative to the original cluster sum. The ECAL profile alone already accounts for 110 MeV. Including HCAL changes the estimate by a further 44 MeV relative to that separate fit. This is the difference between two predictions, with no universal fraction of H added back.
+
+For the endcap example, the joint correction lowers A by 204 MeV. The ECAL-only estimate happens to be closer to truth for this electron. We judge the benefit on the full test sample.
+
+## 5. How the endcap bias changes
+
+The table gives the **median of (estimated energy − reference energy) / reference energy** before combining with track momentum. We keep the same test electrons in each column.
+
+| Energy estimate | Barrel, 25,885 electrons | Endcap, 8,249 electrons |
+|---|---:|---:|
+| Pre ECAL | −0.375% | +0.429% |
+| Direct sum A + H | +0.213% | +1.150% |
+| ECAL profile fit | +0.008% | −0.007% |
+| **Joint fit** | **+0.009%** | **+0.007%** |
+
+The **ECAL profile fit already corrects most of the endcap bias**. HCAL helps mainly by reducing the spread. The endcap energy width falls from 0.929% to 0.856%. Resampling whole jobs gives a 95% interval of −0.004% to +0.018% for the joint median, consistent with zero. The median describes the centre and does not guarantee accuracy in every angular bin or in the tails.
+
+**The two region definitions serve different purposes.** We use the barrel coefficients when more than half of L is in the barrel and the endcap coefficients otherwise. The reporting table uses the Baseline KF polar angle, with |cos θ| ≥ 0.8 for the endcap. Of those 8,249 tracks, 6,699 use the endcap response coefficients. The other 1,550 have more local bar energy in the barrel and use the barrel coefficients.
+
+## 6. Where the calorimeter estimate enters the recoil plot
+
+**The tallest black peak uses tracking as well as calorimetry.** The single-electron panel tests the calibrated energy before combining it with track momentum. The four recoil curves use the same downstream procedure.
+
+1. Compare the calorimeter energy with the Baseline KF momentum using their estimated uncertainties. The offline combination allows both a track with no missing energy and a track with a positive energy deficit. We hold the error prescription fixed across curves. Changing the measured energy can still change the weight given to the track.
+2. Keep the direction of the fitted BP110 electron plus its floating FSR contribution. Rescale that four-vector to the combined energy. The in-window neutrals and fitted FSR have already been accounted for and are never added a second time.
+3. Allow at most one additional isolated photon outside both electrons’ assigned regions. Form the recoil against the two reconstructed electrons and any recovered photon at 240 GeV.
+
+With the joint calibration, the recoil width is **2.188 GeV** using only the calorimeter energy on the BP direction. With the track combination and isolated photon recovery it becomes **1.851 GeV**. All calculations here are offline. The original BP110 Kalman fit and CyberPFA reconstruction are unchanged.
+
+## 7. Energy and recoil results on the same test sample
 
 | Calorimeter input | Electron σ_eff | Median error | Absolute error above 5% | Recoil σ_eff [GeV] |
 |---|---:|---:|---:|---:|
@@ -34,7 +169,7 @@ The joint fit changed this electron by **+44 MeV**. That shift is the difference
 | ECAL profile with HCAL total as one predictor | 0.708% | +0.008% | 6.83% | 1.871 |
 | **Joint ECAL + HCAL fit** | **0.685%** | **+0.009%** | **6.73%** | **1.851** |
 
-The electron column measures the calorimeter estimate alone relative to the generator electron plus its associated FSR. Tracker eBrem is already in that reference. The recoil column uses the same offline track combination, BP110 + FSR direction, energy uncertainty prescription and isolated-photon recovery for every row. No BP fit was rerun.
+The widths use the full distributions. The recoil plot shows only the 120–130 GeV region. The four plotted curves correspond to Pre ECAL, direct addition, the ECAL profile and the joint fit. The other two rows are diagnostic comparisons.
 
 ### Which showers benefit?
 
@@ -62,13 +197,21 @@ Across the two groups, the width reductions are **7.2% for energy** and **1.3% f
 
 ### Why the previous ECAL result was 1.831 GeV
 
-The earlier offline estimate substituted a local crystal-bar estimate on 1,564 of 34,134 electrons. Here both main fits start from CyberPFA's cluster sum on every usable electron. Keeping the earlier substitution as a separate control, HCAL changed the electron width from 0.720% to 0.669% and recoil from 1.831 to 1.788 GeV on the test jobs. The main cluster-based result of 1.851 GeV does not beat that earlier 1.831 GeV reference.
+The earlier offline estimate substituted a local crystal-bar estimate on 1,564 of 34,134 electrons. Here both main fits start from CyberPFA's cluster sum on every usable electron. Keeping the earlier substitution as a separate control, HCAL changed the electron width from 0.720% to 0.669% and recoil from 1.831 to 1.788 GeV on the test jobs. Compare 1.851 GeV with 1.887 GeV to isolate the effect of HCAL when every estimate starts from the cluster sum.
 
 ### How to read the plots
 
 We used 300 jobs to fit the calibration, 50 to choose the HCAL inputs and 150 to evaluate the frozen choice. Plots show the 100 test jobs. σ_eff is half the shortest interval containing 68% of all finite entries, including those outside the displayed range. Twelve recoil masses are undefined for each main calibration. The 10 ab⁻¹ weight is 7.04 fb × 10,000 fb⁻¹ divided by all 20,000 generated test events. Tables use unweighted counts.
 
-Barrel denotes absolute cosine of the Baseline KF polar angle below 0.8. A barrel or endcap pair has both electrons in that region. All pairs includes mixed pairs. Intervals resample 200-event jobs together 2,000 times with the calibration fixed.
+A barrel or endcap pair has both electrons in that region. The inclusive sample also includes mixed pairs. Intervals resample 200-event jobs together 2,000 times with the calibration fixed.
+
+## Fit details for reproducing the calculation
+
+- **Eligible inputs.** The cluster sum must be positive and finite, and the local bar sum must exceed 1 GeV. In both regions, the r intervals start at 0, 0.70, 0.80, 0.85, 0.90, 0.925, 0.95, 0.96, 0.97, 0.975, 0.98, 0.986, 1.00, 1.05 and 1.30. Each lower edge belongs to its interval. The last interval has no upper limit.
+- **Profile terms.** We use at most 36 ECAL terms, with fewer terms for smaller training groups. For r ≥ 1 we add ln(r). We represent h at three scales by taking the smaller of h and each of 0.012, 0.06 and 0.25. This lets the fitted slope change with the size of the HCAL signal. Groups with fewer than 450 training electrons use just the HCAL fraction capped at 0.06 alongside the ECAL terms.
+- **Robust fit.** The weight scale s is 0.18 times the half-width of the narrowest 68% interval of the training log responses in the group, with a minimum of 0.0006. The weighted least-squares solve uses a diagonal regularization of 0.0005. It stops after at most 32 iterations or when the largest coefficient change falls below 0.00000002.
+- **Bound on the correction.** We limit the fitted log response to within 0.12 of its training centre. For r > 1 the centre retains the earlier adjustment ln(0.974/r) to express the bound relative to A. Neither worked example reaches that bound.
+- **Energy uncertainty.** The four main curves use the same per-electron uncertainty from the previous ECAL study. For 0.82 < r ≤ 1, it combines an energy-dependent term with a term based on the deficit of local bar energy relative to the previous ECAL estimate. Elsewhere it uses the fitted spread in the training group. The two examples have assigned fractional uncertainties of 0.213% and 0.241%. These are inputs to the offline track combination, separate from the measured population widths above.
 
 ## December 19, 2026 · Reproduction and interpretation
 
