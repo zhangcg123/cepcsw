@@ -32,14 +32,6 @@ $$
 
 The fit also uses where that energy appears. Of the 0.432 GeV in HCAL, **0.322 GeV lies in layers 1–3** and **0.248 GeV lies within 30 mrad** of the nearest ECAL cluster on the same PFO. The angle is measured between rays from the interaction point. A hit can satisfy both conditions. These overlapping measurements describe the pattern and are never summed as independent energies.
 
-| Additional information | Why it can help |
-|---|---|
-| Shower depth and energy in earlier ECAL layers | Show whether the shower has passed its maximum by the time it leaves ECAL. |
-| Sideways spread in the two ECAL views and energy across module boundaries | Identify broad showers and deposits crossing a detector gap. |
-| HCAL fractions in the first layer, layers 1–3, layers 4–6 and deeper layers | Distinguish early activity behind the ECAL from deeper activity. |
-| HCAL deposits within 30 or 60 mrad, hit count and energy concentration | Distinguish compact, nearby activity from a diffuse signal. |
-| Products of late ECAL activity and HCAL fractions | Let a given HCAL signal carry different weight for an early and a late shower. |
-
 ## 3. How we determine the calibration
 
 ### Learn the response from simulation
@@ -52,9 +44,70 @@ $$
 y_i=\ln\!\left(\frac{A_i}{E_{{\rm ref},i}}\right),\qquad g_i=\beta_0+\sum_{j=1}^{p}\beta_j x_{ij}
 $$
 
-Here **yᵢ** is the measured log response in simulation. **gᵢ** is the prediction from the shower. Each xᵢⱼ is one measured quantity or a function of measurements. The fitted coefficients β include a constant and one weight for each input. The ECAL-only fit uses the ECAL terms. For the joint fit we include the HCAL terms and **refit all the coefficients together**.
+**i selects one electron. j selects one quantity measured or calculated for that electron.** Imagine a spreadsheet with one electron per row. Moving across a row changes j. Moving down a column changes i. The symbol ∑ means “add the terms across this row.” The number p counts the input columns. A single layer can contribute to several columns, and a single column can combine several layers.
 
-We fit **102,001 electrons from 300 jobs**. We determine separate coefficients for showers with most local bar energy in the barrel and those with most in the endcap. Within each region we use 15 ranges of r. This lets the correction differ when the cluster assignment and the local bar sum disagree. A further 50 jobs select which HCAL inputs to keep. Neither recoil mass nor the Z mass enters this fit.
+### Read one row of the calibration
+
+For the barrel example, p = 50. The first electron’s prediction is
+
+$$
+g_1=\beta_0+\beta_1 x_{1,1}+\beta_2 x_{1,2}+\cdots+\beta_{50}x_{1,50}
+$$
+
+The constant β₀ enters once. Each column has its own coefficient βⱼ, shared by all electrons in the same calibration group. **xᵢⱼ comes from this electron’s measurements. βⱼ comes from the calibration sample.** The sum predicts the log response gᵢ. The measured log response yᵢ involves truth and is available in simulation.
+
+Here are six columns for two simulated barrel electrons from different test events. Both have 0.975 ≤ r < 0.980. Their ECAL sums are 59.944 and 60.017 GeV, and their scaled HCAL signals are 0.432 and 0.431 GeV. We picked the second example for its similar measured A, H and r. The table gives dimensionless inputs. The caps on these six columns leave both examples unchanged.
+
+| Electron i | j = 1 | j = 2 | j = 5 | j = 37 | j = 39 | j = 44 |
+|---|---:|---:|---:|---:|---:|---:|
+| Input | Last pair | r − 0.95 | Previous pair | H/A | Joint pattern | Nearby HCAL / A |
+| 1 · job 285, event 44, track 24 | 0.007373 | 0.027079 | 0.012296 | 0.007208 | 0.002126 | 0.004134 |
+| 2 · job 111, event 91, track 4 | 0.010345 | 0.026995 | 0.025554 | 0.007177 | 0.002970 | 0.003596 |
+| **Shared βⱼ** | +0.000220 | −0.723019 | +0.034259 | +0.044770 | −0.051983 | −0.185099 |
+
+**Read across row 1.** The last ECAL pair accounts for 0.7373% of the local bar energy L. Column 2 uses the centred value 0.977079 − 0.95. The two numbers describe different aspects of the same shower.
+
+**Read down column 44.** The scaled HCAL energy within 30 mrad of a linked ECAL cluster is 0.4134% of A for electron 1 and 0.3596% for electron 2. Both values multiply the same coefficient, −0.185099. Section 4 works through that multiplication.
+
+Using all 50 inputs, we predict corrections of **+154 MeV and +227 MeV**. The two showers differ in depth, angle and lateral spread. The difference between their corrections reflects the full pattern. The full numerical example is in `TrackingPerformanceStudies/eehx_joint_ecal_hcal_20261219/INPUTS.md`.
+
+### Why the shower shape carries information about missing energy
+
+An energetic electron radiates photons, which can convert into electron–positron pairs. Successive generations carry less energy per particle. Energy deposition rises to a maximum and then falls as ionization takes over. The starting point and depth of maximum fluctuate. Two showers with the same incident energy can leave different amounts of energy beyond a calorimeter of fixed thickness. See the [PDG review of electromagnetic cascades, section 34.5](https://pdg.lbl.gov/2024/reviews/rpp2024-rev-passage-particles-matter.pdf#page=27).
+
+**What is happening at the back of ECAL?** The last pair measures how much energy is still being deposited. The preceding pair tells us how quickly this activity is falling. A shower that is still active near the exit can deposit energy in the first HCAL layers. A signal far from that direction or deep in HCAL gives weaker evidence for this interpretation. Another particle in the event can also contribute.
+
+**Why combine two measurements in one column?** Column 39 asks whether a sizable HCAL signal coincides with a shower that is still active at the back of ECAL.
+
+$$
+x_{i,39}=\underbrace{\min(h_i,0.06)}_{\text{HCAL fraction}}\;\underbrace{\min(40\,f_{i,9},1)}_{\text{late ECAL activity}}
+$$
+
+For electron 1 the factors are 0.007208 and 0.295. For electron 2 they are 0.007177 and 0.414. The HCAL fractions are almost identical, yet the product is about 40% larger for electron 2. Multiplying by β₃₉ gives contributions of −0.000111 and −0.000154 to g. This term alone explains only a small part of the difference between the two predictions.
+
+The factor 40 makes the second factor reach its maximum at f₉ = 2.5%. We chose this cap to limit the influence of unusually large last-layer signals. The correction changes continuously across the cap. The fit never has to decide whether a particular hit came from the electron or a nearby photon.
+
+**Why include the lateral shape and angle?** At oblique incidence a particle can traverse more material in a layer, so the same layer index can correspond to a different shower depth. A broad shower can spread across a module boundary or beyond the assigned clusters. Comparing L with A tests whether the local readout and the selected clusters agree. The two transverse views help distinguish a compact deposit from a wide one. These measurements can flag a residual bias after CyberPFA calibration. They cannot determine which particle supplied every hit.
+
+### How the ECAL deficit changes with depth
+
+We checked **4,858 test electrons** in this same barrel group with 50 ≤ A < 70 GeV. We grouped them using the measured fraction f₉ alone within that selection. The energy error is 100 × (estimate / E_ref − 1). Each percentage below is a median over electrons.
+
+| Last ECAL pair, f₉ | Electrons | Scaled HCAL, H/A | ECAL error before this fit | Error after joint fit |
+|---|---:|---:|---:|---:|
+| Below 0.5% | 2,540 | 0.229% | −0.246% | +0.015% |
+| 0.5% to below 1% | 1,571 | 0.613% | −0.475% | −0.009% |
+| 1% or more | 747 | 1.177% | −0.949% | +0.005% |
+
+As the last pair’s share grows, we see more linked HCAL energy and a larger deficit in the ECAL sum. This supports using depth as a leakage indicator. The median error after calibration is close to zero in all three groups. Individual showers can still have large errors. Section 7 checks the spread and tails separately.
+
+### Where the model comes from
+
+There is experimental precedent for using the energy distribution across layers and the impact position. [ATLAS, section 5.1](https://arxiv.org/pdf/1407.5063#page=8) uses a shower depth weighted by the energy in each layer and measured in radiation lengths. Here we use the CEPC crystal pair index and the fractions in individual views. We chose the particular input functions, angular windows and caps for this offline CEPC study.
+
+We use **robust linear regression**. The response is linear in the fitted coefficients. Products and capped inputs allow it to vary nonlinearly with the measured energies. Simulation supplies a target for each training electron, so this is a supervised calibration. We choose the physical inputs explicitly and fit their coefficients together. The joint fit refits the ECAL coefficients when we add HCAL.
+
+We fit **102,001 electrons from 300 jobs** in 30 groups defined by two detector regions and 15 ranges of r. This lets the response depend on detector geometry and on how closely the cluster sum agrees with the local readout. Each electron uses **one group**. The groups have 3 to 52 coefficients each, including the constant, for 1,238 in total. Groups with less data use fewer terms. A further 50 jobs select which HCAL inputs to retain using single-electron energy errors. The fit uses no Z or recoil mass information.
 
 ### Why unusually large errors have less influence
 
@@ -80,7 +133,7 @@ If the predicted response is 0.99, the ECAL sum is expected to be 1% low and we 
 
 ### One term in the barrel fit
 
-For the barrel electron, r = 0.9771 selects the range 0.975 ≤ r < 0.980. The calibration for this range used 32,630 other barrel electrons. Take the scaled HCAL energy within 30 mrad of the ECAL cluster and divide it by A.
+Return to electron 1 and **column 44**. We label this input **x_near** below. The barrel electron has r = 0.9771, in the range 0.975 ≤ r < 0.980. The calibration for this range used 32,630 other barrel electrons. Divide the scaled HCAL energy within 30 mrad of the ECAL cluster by A. The result is below this column’s cap of 0.04.
 
 $$
 x_{\rm near}=\frac{0.247832}{59.943907}=0.0041344
@@ -96,7 +149,7 @@ This term is dimensionless. Its negative sign lowers the predicted response, so 
 
 ### Sum all the terms
 
-The second example is job 474, event 106, track 19. This endcap electron has no collected neutral ECAL cluster. We chose it for typical measured shower properties, without using its truth energy. Its r of 0.9685 selects the range 0.960 ≤ r < 0.970, calibrated on 4,140 other endcap electrons.
+Now compare barrel electron 1 with an **endcap** example from job 474, event 106, track 19. This endcap electron has no collected neutral ECAL cluster. We chose it for typical measured shower properties, without using its truth energy. Its r of 0.9685 selects the range 0.960 ≤ r < 0.970, calibrated on 4,140 other endcap electrons.
 
 | Joint fit contribution to g | Barrel | Endcap |
 |---|---:|---:|
