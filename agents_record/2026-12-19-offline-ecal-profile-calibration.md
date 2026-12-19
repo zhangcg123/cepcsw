@@ -1,58 +1,48 @@
-# December 19, 2026 · What the offline ECAL calibration measures
+# December 19, 2026 · How we calibrate the ECAL energy of one electron
 
-**The fitted ECAL response gives the largest inclusive improvement.** On the
-same 17,068 eeHX pairs, applying it narrows the recoil σ_eff from **2.892 to
-1.831 GeV** with the tracker combination and extra photon recovery enabled.
-The reduction is **36.7%** (95% paired interval 34.7–38.5%). The fitted core
-also narrows, from 0.475 to 0.266 GeV.
+When an electron radiates a photon, the ECAL may see one merged shower
+or a charged cluster and a separate neutral cluster.
+For the recoil calculation we want **one energy for the electron and its
+radiation**. We can estimate that total even when the two showers overlap.
 
-This study changes the energy assigned to each leg **after** tracking.
-It keeps the BP110 + FSR direction and its likelihood information.
-The fitted kink, Kalman states and native BP110 measurements are unchanged.
-The [companion study](http://127.0.0.1:8000/eehx_track_ecal_profile_20261219/)
-describes the full electron energy estimate.
+## Follow one electron through the correction
 
-## What happens when we remove one ingredient?
+Take job 285, event 44, track 24 in the barrel.
 
-Every row uses the same pairs. The event counts are unweighted. The third
-column is the core width from a double-sided Crystal Ball fit over 120–130 GeV.
+1. **Add the clusters.** CyberPFA assigns 52.313 GeV to the charged ECAL cluster. Nearby neutral ECAL clusters contribute 7.631 GeV. Their pre-reclustering sum is **59.944 GeV**.
+2. **Check the same shower in the crystal bars.** The nearby bars sum to 58.570 GeV. The clusters already contain much of that signal, so adding the two sums would count energy twice. Here the bar sum is smaller, so we keep **59.944 GeV** as the starting energy.
+3. **Correct for the shower shape.** The last pair of layers contains 0.74% of the local bar energy. Using this and the rest of the measured profile, the calibration predicts a small underestimate. It raises the energy by **0.110 GeV**, giving **60.054 GeV**.
 
-| Offline estimate | Recoil σ_eff [GeV] | Core σ [GeV] | Events at 124–126 GeV | Events at 120–130 GeV |
-|---|---:|---:|---:|---:|
-| Full estimate | **1.831** | 0.266 | **9,318** | 13,827 |
-| Remove fitted ECAL response | 2.892 | 0.475 | 7,586 | 13,088 |
-| Remove KF energy combination | 2.066 | 0.330 | 8,619 | 13,836 |
-| Remove extra photon | 1.981 | 0.262 | 9,117 | 13,529 |
+The result passed to the track combination is **60.054 GeV** with an
+estimated uncertainty of **0.128 GeV**. The correction moves the energy.
+The uncertainty tells the combination how much to trust it.
 
-The three increases in σ_eff are **1.061, 0.236 and 0.150 GeV**.
-They overlap because changing the ECAL energy also changes its compatibility
-with the track. Adding the three differences would give a misleading total.
+We can now check the answer against the simulated energy of the electron
+and its radiation, **60.140 GeV**. We kept this event out of the calibration
+fit and used its true energy only for this check.
 
-We also tried all six orders of adding the three ingredients, starting with
-the uncorrected offline energy **U** at the BP direction (3.641 GeV). For each
-ingredient we averaged the reduction at the step where it was added.
+## Why the shape helps
 
-| Ingredient | Average reduction [GeV] | Share of the 3.641 → 1.831 GeV reduction |
-|---|---:|---:|
-| Fitted ECAL response | 1.245 | 68.8% (66.9–70.8%) |
-| Baseline KF energy combination | 0.400 | 22.1% (20.2–23.8%) |
-| Additional isolated photon | 0.166 | 9.2% (7.7–10.7%) |
+Two showers can have the same cluster sum. One may have faded by the last
+layer while the other is still depositing energy there. We use a separate
+simulation sample to learn how far the measured energy typically falls
+below or above the true value for each pattern. The correction can go in either
+direction. It does not require a separate energy estimate for the photon.
 
-**The starting point matters.** The production BP110 + FSR result is
-3.625 GeV. The earlier two ECAL checks gave 2.699 GeV. Both use different
-energy estimators. The 68.8% describes the three switches inside the new
-offline calculation. It cannot be assigned directly to either earlier result.
-Starting instead from the installed ECAL energy at the same direction
-(3.933 GeV), the complete change of ECAL energy accounts for 73.3% of that
-reduction. In this second test the ECAL change also includes choosing U.
-With tracking and photon recovery on, substituting the installed ECAL
-measurement for C gives 3.186 GeV, versus 1.831 GeV with C.
+**Where tracking enters.** The track tells us where to look in the ECAL.
+Once we have the corrected energy and its uncertainty, we combine it with
+the Baseline KF momentum offline. We retain the BP110 + FSR direction and
+likelihood information. The fitted kink, Kalman states and installed ECAL
+measurement stay unchanged. The [companion study](http://127.0.0.1:8000/eehx_track_ecal_profile_20261219/)
+explains the combination and the separate recovery of isolated photons.
 
-## From the measured ECAL energy to the corrected energy
+## How to read the plots
 
-We estimate **one total energy per electron and its radiation**. A shower
-with two maxima is allowed, as is a single shower. The calculation needs
-neither an explicit split nor an assigned eBrem fraction.
+- In **Recoil controls**, compare **No response fit** with **Full estimate**. On the same 17,068 electron pairs, the correction narrows the recoil width σ_eff from **2.892 to 1.831 GeV**.
+- In **Energy controls**, compare **Starting energy** with **Profile fit**. This isolates the change in one electron’s ECAL energy before combining it with the track.
+- In the **barrel and endcap depth plots**, points farther right have a larger share of energy in the last pair of layers. Points below zero indicate a typical underestimate, and points above zero indicate an overestimate.
+
+## Which energy enters the correction?
 
 | Symbol | What is measured |
 |---|---|
@@ -115,6 +105,48 @@ The first A includes 7.631 GeV of collected neutral ECAL energy. In the
 second example the switch to the local deposit supplies most of the
 change. The fitted correction adds another 4.35 GeV and still leaves an
 underestimate of 2.40 GeV.
+
+## What happens when we remove one ingredient?
+
+On the same 17,068 eeHX pairs, switching on the fitted ECAL response
+narrows the recoil σ_eff from **2.892 to 1.831 GeV** with both the track
+combination and isolated photon recovery enabled. The reduction is
+**36.7%** (95% paired interval 34.7–38.5%). The fitted core also narrows
+from 0.475 to 0.266 GeV.
+
+Every row uses the same pairs. The event counts are unweighted. The third
+column is the core width from a double-sided Crystal Ball fit over 120–130 GeV.
+
+| Offline estimate | Recoil σ_eff [GeV] | Core σ [GeV] | Events at 124–126 GeV | Events at 120–130 GeV |
+|---|---:|---:|---:|---:|
+| Full estimate | **1.831** | 0.266 | **9,318** | 13,827 |
+| Remove fitted ECAL response | 2.892 | 0.475 | 7,586 | 13,088 |
+| Remove KF energy combination | 2.066 | 0.330 | 8,619 | 13,836 |
+| Remove extra photon | 1.981 | 0.262 | 9,117 | 13,529 |
+
+The three increases in σ_eff are **1.061, 0.236 and 0.150 GeV**.
+They overlap because changing the ECAL energy also changes its compatibility
+with the track. Adding the three differences would give a misleading total.
+
+We also tried all six orders of adding the three ingredients, starting with
+the uncorrected offline energy **U** at the BP direction (3.641 GeV). For each
+ingredient we averaged the reduction at the step where it was added.
+
+| Ingredient | Average reduction [GeV] | Share of the 3.641 → 1.831 GeV reduction |
+|---|---:|---:|
+| Fitted ECAL response | 1.245 | 68.8% (66.9–70.8%) |
+| Baseline KF energy combination | 0.400 | 22.1% (20.2–23.8%) |
+| Additional isolated photon | 0.166 | 9.2% (7.7–10.7%) |
+
+**The starting point matters.** The production BP110 + FSR result is
+3.625 GeV. The earlier two ECAL checks gave 2.699 GeV. Both use different
+energy estimators. The 68.8% describes the three switches inside the new
+offline calculation. It cannot be assigned directly to either earlier result.
+Starting instead from the installed ECAL energy at the same direction
+(3.933 GeV), the complete change of ECAL energy accounts for 73.3% of that
+reduction. In this second test the ECAL change also includes choosing U.
+With tracking and photon recovery on, substituting the installed ECAL
+measurement for C gives 3.186 GeV, versus 1.831 GeV with C.
 
 ## How much comes from the shower shape?
 
