@@ -11,6 +11,12 @@ remain unchanged.
 The [earlier two ECAL checks](2026-12-19-bp110-ecal-energy-consistency.md)
 are a separate comparison. Their output never enters this estimator.
 
+The [offline ECAL calibration study](2026-12-19-offline-ecal-profile-calibration.md)
+records the response fit, the training intervals and all eight combinations
+of ECAL correction, tracker energy and extra photon recovery. With the
+other two steps enabled, the fitted response reduces recoil σ_eff from
+2.892 to 1.831 GeV on the same 17,068 pairs.
+
 ## What is measured on each leg
 
 - **K** is the Baseline KF energy at the IP, computed from CompleteTracks.
