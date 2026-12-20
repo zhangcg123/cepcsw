@@ -5,6 +5,11 @@ the calorimeter inputs and the correction for energy lost near crystal edges.
 After that, return to how tracking and calorimetry are combined. Use job 2,
 event index 122, input tracks 4 and 22 throughout.
 
+Keep the calorimeter recalibration plots in the standalone
+[Calo recalib gallery](http://127.0.0.1:8000/calo_recalib/)
+under `TrackingPerformanceStudies/calo_recalib/`. The user requested a
+permanent home for this study outside the daily reviews.
+
 The [full study](2026-12-20-track-guided-recoil.md) gives the physics checks,
 uncertainties and controls. The [gallery](http://127.0.0.1:8000/eehx_track_guided_recoil_20261220/)
 shows the spectra. The 1.944 GeV result in the [five-ratio comparison](http://127.0.0.1:8000/eehx_five_ratio_recalibration_20261220/)
