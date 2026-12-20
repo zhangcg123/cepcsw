@@ -8,11 +8,12 @@ and enabling floating FSR also provides Hꜰ and Hβꜰ when the measurements ar
 available. The [7D model and output reference](docs/single-kick-7d.md)
 describes the current steering and flat branches.
 
-The [charged ECAL depth calibration](docs/ecal-depth-calibration.md) is
-enabled by default. It corrects the CyberPFA cluster energy once, before
-BP builds its observations. It applies to a single pre-reclustering charged
-cluster with an empty neutral window, within the measured ECAL-only domain.
-Set `BP_ECAL_DEPTH_CALIBRATION=0` to reproduce the previous energy input.
+The [C₀ crystal-edge calibration](docs/ecal-c0.md) supplies one shower
+energy and one calibrated uncertainty to all four BP110 hypotheses. It uses
+the pre-reclustering charged and collected neutral ECAL energies, local
+digitized ECAL bars and a linked early HCAL leakage indicator. No HCAL energy
+is added to the ECAL sum. Set `BP_C0_CALIBRATION=0` to use the native cluster
+observation. Regenerate cards that requested the retired depth correction.
 
 With `BP_TRUTH_OVERRIDE=0`, the truth-override EDM track collection is empty.
 Each input retains result status 0 and EDM index −1. The flat tree keeps
@@ -89,7 +90,7 @@ same tracks, run the same REC sample and event selection with separate
 output paths. The previous same-file layout remains readable. In those
 files, `run_both_calo` identifies the paired layout and `ecal_only_*`
 holds the ECAL-only fit. To isolate the effect of HCAL alone in a comparison,
-set `BP_ECAL_DEPTH_CALIBRATION=0` for both runs.
+set `BP_C0_CALIBRATION=0` for both runs.
 
 Regenerate prepared breakpoint cards that use `EcalConstraintInput`,
 `ChargedEcalEnergyMode`, `ChargedEcalInputClusters`, or `RunBothCalo`.
@@ -834,9 +835,9 @@ observations (compiled/card default **PreReclustering**):
 
 The default uses the saved pre-PFO track/cluster links. The neutral collector takes trackless, zero-charge,
 hit-supported ECAL clusters from the same PFO source, still within the input KF
-ECAL-reference theta/phi window. The depth calibration uses the original
-cluster energy and local digitized bars after this collection decision.
-The existing energy error formula uses the resulting measurement.
+ECAL-reference theta/phi window. After this decision C₀ can replace the
+entire observation, including its uncertainty. For an applied correction,
+the collected neutral energy already enters C₀ and is never added again.
 Missing pre-PFO collections are an error; no silent final-PFO fallback is allowed.
 An existing collection with no eligible cluster retains the existing earlier-stage
 fallback behavior. Passive neutral collection uses this selector even when its
@@ -849,7 +850,10 @@ fit constraint is off.
 | `ElectronOnly` | Charged energy measures only the electron: `p = sqrt(1+tanl^2)/abs(kappa)`, with or without a neutral |
 | `ElectronPhoton` (compiled/card/batch default) | With one breakpoint: `p*exp(b)`; use charged energy alone without a neutral, charged+neutral total when collected |
 
-Ordinary and free-loss RTS share the following observation routing.
+When C₀ is applied, all four hypotheses use the same measured total. The
+prediction is the electron momentum at ECAL times `exp(b)`, plus the fitted
+FSR energy when enabled. The no-material cases use `b=0`. The table below
+describes the native component routing when C₀ is disabled or unavailable.
 
 | Track situation | Charged stage110 | Neutral stage111 (when enabled) |
 |---|---|---|
@@ -896,12 +900,12 @@ and regenerate prepared cards; stale environment requests are rejected instead
 of silently ignored. The obsolete requested-mode tuple scalar
 resolved_ecal_energy_mode is also removed. Historical tuples are unchanged.
 
-The field `<family>rts_resolved_ecal_sum_applied` records which treatment was applied. Sum110 with beam has mask3, not7:
-there is one terminal total-energy observation, not a separate neutral update.
-Use the flag with mask/dimensions to distinguish Sum from charged-only fallback.
-The charged and neutral observations retain separate energy and error
-branches. Use `charged_ecal_input_energy` for the original linked ECAL
-energy and `charged_ecal_depth_status` to identify a correction.
+Check `ecal_c0_status` first. For status 1 use `ecal_c0_energy` and
+`ecal_c0_energy_error`. The native component sum flag
+`<family>rts_resolved_ecal_sum_applied` stays false in this case.
+Without C₀ that flag identifies a native charged-plus-neutral sum. Either
+total has beam and ECAL mask 3, with one terminal energy observation.
+Use `charged_ecal_input_energy` for the original linked charged ECAL energy.
 charged_ecal_effective_energy_mode reports the actual routed110 model;
 111 uses its separate measurements regardless. Historical111Sum and optional
 Sum110 files remain identifiable through the actual applied flags. Do not
@@ -911,18 +915,18 @@ Example steering for the charged/neutral constraints:
 
 ```python
 fit.ChargedEcalMeasurement = True
-fit.EcalDepthCalibration = True
+fit.C0Calibration = True
 fit.CaloConstraintInput = "PreReclustering"
 fit.CaloEnergyMode = "ElectronPhoton"  # or "ElectronOnly", resolved or unresolved
-fit.NeutralEcalMeasurement = True  # applied only with a collected neutral and a breakpoint
+fit.NeutralEcalMeasurement = False  # True requests separate 111 measurements and bypasses C0
 fit.ElossOn = False
 ```
 
 The maintained card loads the selected pre-PFO graph even for passive neutral
-collection. The input selector, `BP_ECAL_DEPTH_CALIBRATION` and `BP_CALO_ENERGY_MODE`
+collection. The input selector, `BP_C0_CALIBRATION` and `BP_CALO_ENERGY_MODE`
 are frozen into prepared batch jobs. For example,
 `BP_CHARGED_ECAL_MEASUREMENT=1 BP_CALO_CONSTRAINT_INPUT=PreReclustering
-BP_CALO_ENERGY_MODE=ElectronPhoton BP_NEUTRAL_ECAL_MEASUREMENT=1`.
+BP_CALO_ENERGY_MODE=ElectronPhoton BP_NEUTRAL_ECAL_MEASUREMENT=0`.
 Old cards that omit the selector now inherit the new compiled pre-PFO default:
 reprepare them with explicit FinalPFO for legacy inputs, or with the new card
 for regenerated rec files. Do not silently edit frozen cards. Native
@@ -936,10 +940,10 @@ ECAL-face state. RTS first traverses this ECAL-to-last-tracker edge, then the
 ordinary tracker edges inward. For a successful ON fit, the updated ECAL-face
 state is also the published `charged_ecal_ordinary_rts_calo_*` /
 `bp110_ebrem_only_rts_calo_*` state. The centroid locates the digitized
-bars for the depth correction. The fit receives only an energy and an
+bars for C₀. The fit receives only an energy and an
 uncertainty. Each free-loss trial scores the tracker likelihood plus the
 conditional ECAL-energy likelihood.
-The provisional per-cluster error is
+Outside the C₀ correction the provisional per-cluster error is
 `a*sqrt(E/GeV) GeV + c*E`, with independent variances summed (`a=0.011`,
 `c=0.004` by default). The energy derivative at ECAL is analytic in curvature
 and tan(lambda), plus b in sum mode; the last-tracker-to-ECAL transport uses native double-precision
@@ -955,7 +959,7 @@ innovation variance and chi2. Original `free_loss_rts_*` and `rts_*` endpoints
 remain unconstrained for every switch combination. Only the neutral update
 requires a selected breakpoint; unavailable/failed additions preserve the preceding
 accepted constraints with an explicit status. The legacy `free_loss_charged_ecal_*` selection
-fields remain the shared charged observation (status 2 means selected, not success).
+fields describe the native charged component (status 2 means selected).
 `charged_ecal_energy_mode`,
 `charged_ecal_source_cluster_indices` and `charged_ecal_selection_error`
 record the source and interpretation of that observation.
@@ -1040,7 +1044,7 @@ the native source/predicted/filtered states, `F` and `Q`.
 | NeutralLossStochasticError, NeutralLossConstantError | 0.011, 0.004 | Provisional per-cluster `sigma_E = a sqrt(E/GeV) GeV + c E`; selected cluster variances add independently |
 | FreeLossFit | true | Normalized-likelihood optimization of the Gaussian loss-prior center for one Persistent6D interval; input KF fallback on failure/unsupported interval |
 | ChargedEcalMeasurement | true | Two cumulative charged-stage RTS families; CaloEnergyMode chooses electron-only or total-energy treatment |
-| EcalDepthCalibration | true | `BP_ECAL_DEPTH_CALIBRATION` enables the [charged ECAL response correction](docs/ecal-depth-calibration.md) before the fit |
+| C0Calibration | true | `BP_C0_CALIBRATION` enables the [C₀ shower energy and calibrated uncertainty](docs/ecal-c0.md) before the fit |
 | CaloConstraintInput | PreReclustering | Common charged/neutral PFO source: PreReclustering or FinalPFO; BP_CALO_CONSTRAINT_INPUT |
 | CaloEnergyMode | ElectronPhoton | 110: ElectronPhoton uses charged plus eligible neutral energy. ElectronOnly selects charged energy for H0, HF and Hβ. The 110 joint FSR path still includes eligible neutrals. 111 uses separate observations. BP_CALO_ENERGY_MODE |
 | NeutralEcalMeasurement | false | Two cumulative neutral-stage RTS families; inherit enabled beam/charged, add a post-loss scalar KF update retaining track/loss correlations |
@@ -1470,10 +1474,11 @@ and external REC inputs remain readable with their existing content.
 
 The charged measurement follows the PFO's exact track link and ECAL clusters.
 Neutral energy comes from hit-supported neutral ECAL clusters in the configured
-angular window around the track's calorimeter reference. Resolved
-ElectronPhoton110 applies one scalar ECAL observation of charged plus collected
-neutral energy, with their errors combined in quadrature, to the predicted
-`p_ECAL*exp(b)`. The native KF update and RTS correlations constrain the track
+angular window around the track's calorimeter reference. C₀ also requires
+both digitized ECAL banks and the linked pre-HCAL hit and cluster collections.
+It supplies one energy and error per shower. A native resolved
+ElectronPhoton110 sum instead combines the component errors in quadrature.
+The native KF update and RTS correlations constrain the track
 and loss coordinate; the measurement also contributes to the free-loss NLL.
 Preserving these reconstructed hits, clusters, PFOs and links preserves this
 measurement without retaining raw simulated calorimeter deposits in REC.

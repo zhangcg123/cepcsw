@@ -37,7 +37,7 @@ class BatchTest(unittest.TestCase):
     def test_retired_calorimeter_controls_are_rejected(self):
         import runpy
         card = self.repo/'Reconstruction/RecBreakpoint/options/run_breakpoint.py'
-        old_controls = ('BP_ECAL_CONSTRAINT_INPUT', 'BP_CHARGED_ECAL_ENERGY_MODE',
+        old_controls = ('BP_ECAL_DEPTH_CALIBRATION', 'BP_ECAL_CONSTRAINT_INPUT', 'BP_CHARGED_ECAL_ENERGY_MODE',
                         'BP_CHARGED_ECAL_INPUT_CLUSTERS', 'BP_RUN_BOTH_CALO')
         for key in old_controls:
             with self.subTest(key=key):
@@ -200,13 +200,13 @@ class BatchTest(unittest.TestCase):
                 self.assertEqual(job['controls']['BP_NEUTRAL_THETA_MRAD'], theta)
                 self.assertEqual(job['controls']['BP_NEUTRAL_PHI_MRAD'], '200')
 
-    def test_ecal_depth_switch_is_validated_and_frozen(self):
-        for name, options, expected in (('depth_default', {}, '1'),
-                                        ('depth_off', {'BP_ECAL_DEPTH_CALIBRATION': 'off'}, '0')):
+    def test_c0_switch_is_validated_and_frozen(self):
+        for name, options, expected in (('c0_default', {}, '1'),
+                                        ('c0_off', {'BP_C0_CALIBRATION': 'off'}, '0')):
             self.prepare(OUTPUT_TUPLEPATH=name, **options)
-            self.assertEqual(self.manifest(name)['controls']['BP_ECAL_DEPTH_CALIBRATION'], expected)
+            self.assertEqual(self.manifest(name)['controls']['BP_C0_CALIBRATION'], expected)
         with self.assertRaisesRegex(ValueError, 'Expected a boolean'):
-            self.prepare(OUTPUT_TUPLEPATH='depth_bad', BP_ECAL_DEPTH_CALIBRATION='typo')
+            self.prepare(OUTPUT_TUPLEPATH='c0_bad', BP_C0_CALIBRATION='typo')
 
     def test_floating_fsr_switch_is_validated_and_frozen(self):
         self.prepare(OUTPUT_TUPLEPATH='fsr_on', BP_FSR_LOSS='true')

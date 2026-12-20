@@ -74,8 +74,9 @@ endpoint and the actual mask of that endpoint.
 
 For BP110, compare H₀, Hꜰ, Hβ and Hβꜰ for one track using the same
 calorimeter measurement. The default is ECAL-only. The
-[depth calibration](ecal-depth-calibration.md) acts once on the selected
-charged cluster before the four fits. Keep `BP_ECAL_DEPTH_CALIBRATION`
+[C₀ calibration](ecal-c0.md) builds a single shower energy and uncertainty
+before the four fits, including any collected neutral ECAL contribution.
+Keep `BP_C0_CALIBRATION`
 the same when comparing scores. Require successful
 fits with actual beam and calorimeter mask 3 and the same charged/neutral
 sum. Each score is normalized −2 log L for the measurements used in the

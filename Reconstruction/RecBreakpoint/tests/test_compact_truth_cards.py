@@ -49,19 +49,20 @@ class CompactTruthCardsTest(unittest.TestCase):
                     exec(compile(ast.Module(body=[block], type_ignores=[]), '<card>', 'exec'), context)
                     self.assertEqual(set(reader.collections), {'CompleteTracks'} | truth)
 
-    def test_depth_calibration_only_reads_available_digitized_banks(self):
+    def test_c0_calibration_only_reads_available_digitized_banks(self):
         import ast
         card = ast.parse((Path(__file__).resolve().parents[1]/'options/run_breakpoint.py').read_text())
         block = next(node for node in ast.walk(card) if isinstance(node, ast.If)
-                     and 'fit.EcalDepthCalibration' in ast.unparse(node.test))
+                     and 'fit.C0Calibration' in ast.unparse(node.test))
         code = compile(ast.Module(body=[block], type_ignores=[]), '<card>', 'exec')
         banks = ['ECALBarrel', 'ECALEndcaps']
         for enabled, present, in_memory in ((False, banks, False), (True, [], False),
                                             (True, banks[:1], False), (True, banks, False),
                                             (True, [], True)):
             reader = types.SimpleNamespace(collections=[])
-            fit = types.SimpleNamespace(EcalDepthCalibration=enabled, ChargedEcalMeasurement=True,
-                                        IncludeHcalEnergy=False)
+            fit = types.SimpleNamespace(C0Calibration=enabled, ChargedEcalMeasurement=True,
+                                        IncludeHcalEnergy=False, NeutralEcalMeasurement=False,
+                                        CaloEnergyMode="ElectronPhoton")
             ctx = dict(reader=reader, fit=fit, _in_memory_chain=in_memory)
             if not in_memory:
                 ctx['_input_branches'] = set(present)

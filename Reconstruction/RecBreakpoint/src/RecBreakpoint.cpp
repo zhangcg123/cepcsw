@@ -353,10 +353,16 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("free_loss_charged_ecal_cluster_count", &m_chargedEcalMeasurementClusterCount);
   m_tree->Branch("free_loss_charged_ecal_energy", &m_chargedEcalMeasurementEnergy);
   m_tree->Branch("free_loss_charged_ecal_energy_error", &m_chargedEcalMeasurementError);
-  m_tree->Branch("charged_ecal_input_energy", &m_chargedEcalInputEnergy);
-  m_tree->Branch("charged_ecal_depth_status", &m_depth.status);
-  m_tree->Branch("charged_ecal_patch_ratio", &m_depth.patchRatio);
-  m_tree->Branch("charged_ecal_last_pair_fraction", &m_depth.lastPairFraction);
+  m_tree->Branch("charged_ecal_input_energy", &m_chargedEcalMeasurementEnergy);
+  m_tree->Branch("ecal_c0_status", &m_c0.status);
+  m_tree->Branch("ecal_c0_group", &m_c0.group);
+  m_tree->Branch("ecal_c0_assigned_energy", &m_c0.assigned);
+  m_tree->Branch("ecal_c0_local_energy", &m_c0.local);
+  m_tree->Branch("ecal_c0_early_hcal_energy", &m_c0.earlyHcal);
+  m_tree->Branch("ecal_c0_inputs", m_c0.inputs.data(), "ecal_c0_inputs[8]/D");
+  m_tree->Branch("ecal_c0_energy", &m_c0.energy);
+  m_tree->Branch("ecal_c0_nominal_energy_error", &m_c0.nominalSigma);
+  m_tree->Branch("ecal_c0_energy_error", &m_c0.sigma);
   m_tree->Branch("include_hcal_energy", &m_recordIncludeHcal);
   m_tree->Branch("hcal_energy_scale", &m_recordHcalScale);
   m_tree->Branch("hcal_stochastic_error", &m_recordHcalStochastic);
@@ -520,10 +526,11 @@ StatusCode RecBreakpoint::execute() {
   const auto* ecalClusters = selected ? m_ecalClusters.get() : nullptr;
   const auto* constraintPfos = pidPfos;
   const auto* constraintClusters = ecalClusters;
-  const bool useDepth = selected && m_ecalDepthCalibration && m_chargedEcalMeasurement &&
-                        !m_includeHcal && m_recordEcalConstraintInput == "PreReclustering";
+  const bool useC0 = selected && m_c0Calibration && m_chargedEcalMeasurement && !m_includeHcal &&
+      !m_neutralEcalMeasurement && m_recordEcalConstraintInput == "PreReclustering" &&
+      m_recordChargedEcalEnergyMode == "ElectronPhoton";
   const edm4hep::CalorimeterHitCollection *barrelDigi = nullptr, *endcapDigi = nullptr;
-  if (useDepth) {
+  if (useC0) {
     // Older REC files can lack one or both digitized collections.
     try { barrelDigi = m_barrelDigi.get(); } catch (const std::exception&) {}
     try { endcapDigi = m_endcapDigi.get(); } catch (const std::exception&) {}
@@ -531,9 +538,9 @@ StatusCode RecBreakpoint::execute() {
   const edm4hep::ReconstructedParticleCollection* prePfos = nullptr;
   const edm4hep::ClusterCollection* preClusters = nullptr;
   const edm4hep::ClusterCollection* preHcal = nullptr;
-  if (selected && m_includeHcal) {
+  if (useC0 || (selected && m_includeHcal)) {
     try { preHcal = m_preHcalClusters.get(); } catch (const std::exception&) {}
-    if (!preHcal) {
+    if (m_includeHcal && !preHcal) {
       error() << "IncludeHcalEnergy requires HcalClusterPreReclustering" << endmsg;
       return StatusCode::FAILURE;
     }
@@ -621,6 +628,45 @@ StatusCode RecBreakpoint::execute() {
     } catch (const std::exception& error) { truthEventError = error.what(); }
     catch (...) { truthEventError = "Cannot retrieve embedded truth collections"; }
   }
+  // The local crystal window is shared by the selected tracks. Obtain their
+  // centroids first, so ownership cannot depend on the order of the refits.
+  struct CaloInput {
+    breakpoint::ChargedEnergyCandidate charged;
+    breakpoint::NeutralLossCandidate neutral;
+    std::string chargedError, neutralError;
+    breakpoint::EcalC0 c0;
+  };
+  std::vector<CaloInput> inputs(selected ? tracks->size() : 0);
+  std::vector<breakpoint::C0Shower> showers;
+  for (std::size_t i = 0; i < inputs.size(); ++i) {
+    auto& input = inputs[i];
+    const auto track = (*tracks)[i];
+    if (m_chargedEcalMeasurement) {
+      try {
+        input.charged = breakpoint::collectChargedEnergy(track, *constraintPfos, *constraintClusters,
+                                                         m_chargedEcalStochasticError.value(),
+                                                         m_chargedEcalConstantError.value());
+      } catch (const std::exception& e) {
+        input.charged.status = -1;
+        input.chargedError = e.what();
+      }
+    } else
+      input.charged.status = 0;
+    try {
+      input.neutral = breakpoint::collectNeutralLoss(
+          track, *constraintPfos, *constraintClusters, m_neutralThetaWindow.value() * 1.e-3,
+          m_neutralPhiWindow.value() * 1.e-3, m_neutralStochasticError.value(),
+          m_neutralConstantError.value());
+    } catch (const std::exception& e) {
+      input.neutralError = e.what();
+      input.neutral.energy = input.neutral.sigmaEnergy = nan;
+    }
+    if (useC0 && (!m_selectTruthElectrons || m_electronSelection.accepts(i)))
+      showers.push_back({track, input.charged, input.neutral, input.c0});
+  }
+  if (!showers.empty())
+    breakpoint::calibrateEcalC0(showers, barrelDigi, endcapDigi, *constraintPfos, *constraintClusters,
+                                preHcal);
   m_trackIndex = -1;
   for (const auto& track : *tracks) {
     ++m_trackIndex;
@@ -635,64 +681,27 @@ StatusCode RecBreakpoint::execute() {
                             truthSteps, truthLinks);
     m_electronTrackSelected = !m_selectTruthElectrons ? 0 :
         (m_electronSelection.accepts(m_trackIndex) ? 1 : -1);
-    m_depth = {};
-    m_chargedEcalInputEnergy = nan;
-    m_chargedEcalMeasurementStatus = 0;
-    m_chargedEcalMeasurementClusterCount = 0;
-    m_chargedEcalMeasurementEnergy = m_chargedEcalMeasurementError = nan;
+    auto& input = inputs[m_trackIndex];
+    m_c0 = input.c0;
+    m_chargedEcalMeasurementStatus = input.charged.status;
+    m_chargedEcalMeasurementEnergy = input.charged.status == 2 ? input.charged.energy : nan;
+    m_chargedEcalMeasurementError = input.charged.status == 2 ? input.charged.sigma : nan;
+    // A PFO without a usable charged ECAL cluster is not an observation.
     m_chargedPfoIndices.clear();
+    if (input.charged.status == 2) m_chargedPfoIndices = std::move(input.charged.pfoIndices);
+    m_chargedEcalClusterIndices = std::move(input.charged.clusterIndices);
+    m_chargedEcalMeasurementClusterCount = m_chargedEcalClusterIndices.size();
+    m_chargedEcalSelectionError = std::move(input.chargedError);
     m_chargedHcal = {};
     m_neutralHcal = {};
-    m_chargedEcalClusterIndices.clear();
-    m_chargedEcalSelectionError.clear();
     m_recordChargedEcalEffectiveMode.clear();
-    breakpoint::ChargedEnergyCandidate charged;
-    if (m_chargedEcalMeasurement) {
-      try {
-        charged = breakpoint::collectChargedEnergy(track, *constraintPfos,
-            *constraintClusters, m_chargedEcalStochasticError.value(),
-            m_chargedEcalConstantError.value());
-        m_chargedEcalMeasurementStatus = charged.status;
-        if (charged.status == 2) {
-          m_chargedEcalClusterIndices = charged.clusterIndices;
-          m_chargedEcalMeasurementClusterCount = charged.clusterIndices.size();
-          m_chargedEcalInputEnergy = m_chargedEcalMeasurementEnergy = charged.energy;
-          m_chargedEcalMeasurementError = charged.sigma;
-          m_chargedPfoIndices = charged.pfoIndices;
-        }
-      } catch (const std::exception& error) {
-        m_chargedEcalMeasurementStatus = -1;
-        m_chargedEcalSelectionError = error.what();
-      }
-    }
-    // Preserve neutral-cluster observations for diagnostics independently of fit success.
-    m_collectedNeutral = {};
-    m_collectedNeutralStatus = m_collectedNeutralCount = 0;
-    m_collectedNeutralError.clear();
-    try {
-      m_collectedNeutral = breakpoint::collectNeutralLoss(
-          track, *constraintPfos, *constraintClusters,
-          m_neutralThetaWindow.value() * 1.e-3,
-          m_neutralPhiWindow.value() * 1.e-3,
-          m_neutralStochasticError.value(), m_neutralConstantError.value());
-      m_collectedNeutralCount = static_cast<int>(m_collectedNeutral.clusterIndices.size());
-      m_collectedNeutralStatus = !m_collectedNeutral.hasReference ? 0 :
-          (m_collectedNeutralCount == 0 ? 1 : 2);
-    } catch (const std::exception& error) {
-      m_collectedNeutralStatus = -1;
-      m_collectedNeutralError = error.what();
-      m_collectedNeutral.energy = m_collectedNeutral.sigmaEnergy = nan;
-    }
-    // Calibrate once, before forming any ordinary, material or floating-FSR observation.
-    if (useDepth && m_electronTrackSelected != -1) {
-      m_depth = breakpoint::ecalDepthCalibration(charged, m_collectedNeutralStatus == 1,
-                                                barrelDigi, endcapDigi);
-      if (m_depth.status > 0) {
-        m_chargedEcalMeasurementEnergy = m_chargedEcalInputEnergy / m_depth.response;
-        m_chargedEcalMeasurementError = breakpoint::ecalEnergyError(
-            m_chargedEcalMeasurementEnergy, m_chargedEcalStochasticError, m_chargedEcalConstantError);
-      }
-    }
+    m_collectedNeutral = std::move(input.neutral);
+    m_collectedNeutralError = std::move(input.neutralError);
+    m_collectedNeutralCount = m_collectedNeutral.clusterIndices.size();
+    m_collectedNeutralStatus =
+        !m_collectedNeutralError.empty()
+            ? -1
+            : (!m_collectedNeutral.hasReference ? 0 : (m_collectedNeutralCount ? 2 : 1));
     m_chargedCaloEnergy = m_chargedEcalMeasurementEnergy;
     m_chargedCaloError = m_chargedEcalMeasurementError;
     m_neutralCaloEnergy = m_collectedNeutral.energy;
@@ -714,9 +723,15 @@ StatusCode RecBreakpoint::execute() {
         return StatusCode::FAILURE;
       }
     }
-    if (m_verbose) info() << "Calorimeter observation track=" << m_trackIndex
-        << " inputECAL=" << m_chargedEcalInputEnergy << " depthStatus=" << m_depth.status
-        << " patchRatio=" << m_depth.patchRatio << " lastPairFraction=" << m_depth.lastPairFraction
+    // A successful C0 replaces the whole 110 observation for all four hypotheses.
+    // Keep the native component energies for the tuple and for separate 111 fits.
+    const bool calibrated = m_c0.status == breakpoint::EcalC0::Applied;
+    const auto energyMeasurement = calibrated ? std::make_pair(m_c0.energy, m_c0.sigma)
+                                              : std::make_pair(m_chargedCaloEnergy, m_chargedCaloError);
+    const bool useNeutral = !calibrated && m_collectedNeutralStatus == 2;
+    if (m_verbose) info() << std::setprecision(17) << "Calorimeter observation track=" << m_trackIndex
+        << " c0Status=" << m_c0.status << " group=" << m_c0.group << " local=" << m_c0.local
+        << " earlyHCAL=" << m_c0.earlyHcal << " C0=" << m_c0.energy << " sigma=" << m_c0.sigma
         << " HCALenabled=" << m_includeHcal << " chargedECAL=" << m_chargedEcalMeasurementEnergy
         << " chargedHCAL=" << m_chargedHcal.energy << " chargedTotal=" << m_chargedCaloEnergy
         << " chargedSigma=" << m_chargedCaloError << " neutralECAL=" << m_collectedNeutral.energy
@@ -845,8 +860,8 @@ StatusCode RecBreakpoint::execute() {
         auto observations=settings;
         if (m_beamSpotConstraint) observations.beamSpot=m_recordBeamSpotSettings;
         if (m_chargedEcalMeasurement && m_chargedEcalMeasurementStatus==2)
-          observations.chargedEcalEnergy=std::make_pair(m_chargedCaloEnergy,m_chargedCaloError);
-        if (m_collectedNeutralStatus==2)
+          observations.chargedEcalEnergy = energyMeasurement;
+        if (useNeutral)
           observations.neutralEcalEnergy=std::make_pair(m_neutralCaloEnergy,m_neutralCaloError);
         observations.delayedNeutral=m_delayedNeutralExperiment;
         return observations;
@@ -1085,13 +1100,11 @@ StatusCode RecBreakpoint::execute() {
         m_freeLossPhotonCalo.assign(*freeResult,adapter);
       }
       std::array<OptionalFit,6> constrained;
-      const double chargedEnergy=m_chargedCaloEnergy;
-      const double chargedError=m_chargedCaloError;
       const double neutralEnergy=m_neutralCaloEnergy;
       const double neutralError=m_neutralCaloError;
       const auto chargedMode = settings.chargedEcalEnergyMode;
       const bool resolvedSum = chargedMode == breakpoint::ChargedEnergyMode::ElectronPhoton
-          && m_collectedNeutralStatus == 2;
+          && useNeutral;
       m_recordChargedEcalEffectiveMode = chargedMode == breakpoint::ChargedEnergyMode::ElectronPhoton
           ? "ElectronPhoton" : "ElectronOnly";
       const auto* previousOrdinary = ordinary ? &*ordinary : nullptr;
@@ -1099,7 +1112,7 @@ StatusCode RecBreakpoint::execute() {
       int requestedMask = 0;
 
       auto setChargedObservation = [&](breakpoint::FitSettings& variant) {
-        variant.chargedEcalEnergy = std::make_pair(chargedEnergy, chargedError);
+        variant.chargedEcalEnergy = energyMeasurement;
         if (resolvedSum) {
           variant.resolvedEcalSum = true;
           variant.neutralEcalEnergy = std::make_pair(neutralEnergy, neutralError);
@@ -1187,7 +1200,7 @@ StatusCode RecBreakpoint::execute() {
             // The neutral stage uses separate observations, including after a summed ordinary fit.
             variant.resolvedEcalSum = false;
             variant.chargedEcalEnergyMode = breakpoint::ChargedEnergyMode::ElectronOnly;
-            if (m_chargedEcalMeasurement) variant.chargedEcalEnergy = std::make_pair(chargedEnergy, chargedError);
+            if (m_chargedEcalMeasurement) variant.chargedEcalEnergy = energyMeasurement;
             variant.neutralEcalEnergy = std::make_pair(neutralEnergy, neutralError);
             variant.delayedNeutral = m_delayedNeutralExperiment;
           }
@@ -1220,11 +1233,11 @@ StatusCode RecBreakpoint::execute() {
               throw std::runtime_error("Separate neutral ECAL observation unavailable");
             auto variant=settings;variant.beamSpot=m_recordBeamSpotSettings;
             variant.beamSpotFsrLoss=true;variant.resolvedEcalSum=false;variant.delayedNeutral=false;
-            variant.chargedEcalEnergy=std::make_pair(chargedEnergy,chargedError);
+            variant.chargedEcalEnergy = energyMeasurement;
             variant.neutralEcalEnergy.reset();
             variant.chargedEcalEnergyMode=!separateNeutral && material
                 ? breakpoint::ChargedEnergyMode::ElectronPhoton : breakpoint::ChargedEnergyMode::ElectronOnly;
-            if(m_collectedNeutralStatus==2) {
+            if(useNeutral) {
               if (!separateNeutral) {
                 variant.chargedEcalEnergy = breakpoint::sumEcalMeasurements(
                     *variant.chargedEcalEnergy, {neutralEnergy, neutralError});

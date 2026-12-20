@@ -23,7 +23,7 @@
 #include "PhotonCaloProjection.h"
 #include "RecoAssociationTuple.h"
 #include "NeutralLossCandidate.h"
-#include "EcalDepthCalibration.h"
+#include "EcalC0Calibration.h"
 #include "HcalEnergyCandidate.h"
 #include "TruthBreakpointTuple.h"
 #include "TruthElectronSelector.h"
@@ -102,7 +102,7 @@ private:
   Gaudi::Property<bool> m_freeLossFit{this, "FreeLossFit", true};
   Gaudi::Property<bool> m_beamFsrLoss{this, "ExperimentalBeamSpotFsrLoss", true};
   Gaudi::Property<bool> m_chargedEcalMeasurement{this, "ChargedEcalMeasurement", true};
-  Gaudi::Property<bool> m_ecalDepthCalibration{this, "EcalDepthCalibration", true};
+  Gaudi::Property<bool> m_c0Calibration{this, "C0Calibration", true};
   Gaudi::Property<bool> m_includeHcal{this, "IncludeHcalEnergy", false};
   Gaudi::Property<double> m_hcalScale{this, "HcalEnergyScale", 4.0};
   Gaudi::Property<double> m_hcalStochastic{this, "HcalStochasticError", 0.30};
@@ -174,8 +174,7 @@ private:
   std::string m_collectedNeutralError;
   int m_chargedEcalMeasurementStatus = 0, m_chargedEcalMeasurementClusterCount = 0;
   double m_chargedEcalMeasurementEnergy = 0, m_chargedEcalMeasurementError = 0;
-  double m_chargedEcalInputEnergy = 0;
-  breakpoint::EcalDepthCalibration m_depth;
+  breakpoint::EcalC0 m_c0;
   breakpoint::HcalEnergyCandidate m_chargedHcal, m_neutralHcal;
   std::vector<int> m_chargedPfoIndices;
   bool m_recordIncludeHcal = false;

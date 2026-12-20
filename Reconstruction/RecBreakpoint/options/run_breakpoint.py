@@ -30,6 +30,7 @@ for _old, _replacement in (
     ("BP_ECAL_CONSTRAINT_INPUT", "BP_CALO_CONSTRAINT_INPUT"),
     ("BP_CHARGED_ECAL_ENERGY_MODE", "BP_CALO_ENERGY_MODE"),
     ("BP_CHARGED_ECAL_INPUT_CLUSTERS", "BP_CALO_CONSTRAINT_INPUT"),
+    ("BP_ECAL_DEPTH_CALIBRATION", "BP_C0_CALIBRATION"),
     ("BP_RUN_BOTH_CALO", "BP_INCLUDE_HCAL"),
 ):
     if _old in os.environ:
@@ -205,12 +206,11 @@ fit.ChargedEcalMeasurement = os.environ.get("BP_CHARGED_ECAL_MEASUREMENT", "1") 
 # Final-PFO diagnostic branches/neutral_pfos tree remain final-PFO information.
 fit.CaloConstraintInput = os.environ.get("BP_CALO_CONSTRAINT_INPUT", "PreReclustering")
 fit.IncludeHcalEnergy = os.environ.get("BP_INCLUDE_HCAL", "0") == "1"
-# Correct only a single pre-reclustering charged ECAL cluster with an empty
-# neutral window. The bars supply depth and a ratio, never an added energy.
-_depth = os.environ.get("BP_ECAL_DEPTH_CALIBRATION", "1").lower()
-if _depth not in ConfigParser.BOOLEAN_STATES:
-    raise ValueError("Expected a boolean for BP_ECAL_DEPTH_CALIBRATION")
-fit.EcalDepthCalibration = ConfigParser.BOOLEAN_STATES[_depth]
+# C0 replaces the full pre-reclustering ECAL sum before any BP110 fit.
+_c0 = os.environ.get("BP_C0_CALIBRATION", "1").lower()
+if _c0 not in ConfigParser.BOOLEAN_STATES:
+    raise ValueError("Expected a boolean for BP_C0_CALIBRATION")
+fit.C0Calibration = ConfigParser.BOOLEAN_STATES[_c0]
 fit.HcalEnergyScale = float(os.environ.get("BP_HCAL_SCALE", "4.0"))
 fit.HcalStochasticError = float(os.environ.get("BP_HCAL_STOCHASTIC", "0.30"))
 fit.HcalConstantError = float(os.environ.get("BP_HCAL_CONSTANT", "0.07"))
@@ -305,8 +305,9 @@ if fit.CaloConstraintInput == "PreReclustering":
                              "; regenerate rec with the PFA snapshot exporter or explicitly set "
                              "CaloConstraintInput=FinalPFO (BP_CALO_CONSTRAINT_INPUT=FinalPFO)")
     reader.collections += _pre_collections
-    if fit.EcalDepthCalibration and fit.ChargedEcalMeasurement and not fit.IncludeHcalEnergy:
-        # A missing optional bank leaves that region at its input energy.
+    if (fit.C0Calibration and fit.ChargedEcalMeasurement and not fit.IncludeHcalEnergy
+            and not fit.NeutralEcalMeasurement and fit.CaloEnergyMode == "ElectronPhoton"):
+        # C0 requires both banks. Older inputs retain the original cluster observation.
         reader.collections += [name for name in ("ECALBarrel", "ECALEndcaps")
                                if globals().get("_in_memory_chain", False) or name in _input_branches]
 if fit.IntervalSelectionMode == "Truth" or (fit.TruthOverride and (fit.KickSolver != "FixedSite" or fit.BreakpointIntervals)):
