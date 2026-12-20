@@ -384,7 +384,18 @@ notes, files and direct PNG URLs. Preserve this flag during gallery upkeep.
 
 ## 2. Current focus
 
-**Unified material breakpoint on branch `breakpoint-7d` (December 19, 2026).**
+**Understand and preserve the 1.338 GeV eeHX recoil result on `breakpoint-7d` (December 21, 2026).**
+Use the [step-by-step reference and worked pair](agents_record/2026-12-21-recoil-1338-reference.md)
+for the next discussion. Begin with the calorimeter measurements and the
+track-guided shower correction. Once these are clear, return to the
+tracker–calorimeter combination, unused clusters and the two-electron update.
+The target is the full offline estimator `guided.evaluate(...)["new"]` on
+17,068 common BP-valid pairs. The 1.944 GeV five-ratio comparison is a separate
+study. The installed fit alone gives 3.625 GeV on these pairs. Preserve the
+sample, estimator and width definition when comparing changes. Deployment
+needs independent validation, including backgrounds and off-shell Z events.
+
+**BP110 inputs to the offline study.**
 The model uses five electron helix coordinates, physical material loss
 `b=log(p_before/p_after)`, and reconstructed path location `s` in mm.
 The discrete scan, continuous SIMPLEX, and iterated joint 7D solver compare the
@@ -433,10 +444,8 @@ The [December 2 installation record](agents_record/2026-12-02-default-breakpoint
 preserves the earlier `d40799b` pilot configuration.
 Read [solver steering and tuple semantics](Reconstruction/RecBreakpoint/docs/single-kick-7d.md)
 and [the mechanical validation and current limits](agents_record/2026-12-01-single-kick-7d.md)
-before interpreting endpoint uncertainty or performance. The next physics
-check is a same-code, paired calibration on/off BP110 population study of
-momentum and recoil widths, tails, convergence and fitted locations, including
-clean tracks and hard losses in both detector regions.
+before interpreting endpoint uncertainty or performance. The [December 19 focus](agents_record/2026-12-21-agents-before-recoil-review.md#2-current-focus)
+preserves the separate plan for a paired comparison of the installed depth correction.
 
 The [complete preceding status](agents_record/2026-12-01-agents-before-single-kick-7d.md)
 preserves the GSF production workflow and prior evidence.
