@@ -391,7 +391,7 @@ track-guided shower correction. Once these are clear, return to the
 tracker–calorimeter combination, unused clusters and the two-electron update.
 The target is the full offline estimator `guided.evaluate(...)["new"]` on
 17,068 common BP-valid pairs. The 1.944 GeV five-ratio comparison is a separate
-study. The installed fit alone gives 3.625 GeV on these pairs. Preserve the
+study. The December 19 fit alone gave 3.625 GeV on these pairs. Preserve the
 sample, estimator and width definition when comparing changes. Deployment
 needs independent validation, including backgrounds and off-shell Z events.
 
@@ -433,11 +433,12 @@ documents the current output layout and its regression checks. The
 [BP110 tuple migration check](agents_record/2026-12-01-bp110-hypothesis-tuple-schema.md)
 documents the four named hypothesis scores and their per-track validity.
 The default installation selected by `setup.sh` contains RecBreakpoint
-`9428468`. All BP110 hypotheses use the same [ECAL depth correction](Reconstruction/RecBreakpoint/docs/ecal-depth-calibration.md)
-on one eligible pre-reclustering charged cluster with a verified empty neutral
-window. The run card and batch helper default to `BP_ECAL_DEPTH_CALIBRATION=1`.
-Use `0` for the previous measurement. The [December 19 calibration checks](agents_record/2026-12-19-bp-ecal-depth-calibration.md)
-establish a narrower single-cluster energy residual on the tested eeHX sample.
+`7c1c942`. All BP110 hypotheses use the same [C₀ shower energy and calibrated error](Reconstruction/RecBreakpoint/docs/ecal-c0.md)
+for eligible pre-reclustering ECAL observations, including collected neutrals.
+Early linked HCAL light indicates leakage. No HCAL energy is added.
+The card and batch helper default to `BP_C0_CALIBRATION=1`. Set it to
+`0` for the native cluster observation. The [installation record](agents_record/2026-12-21-bp-c0-installation.md)
+preserves the retired December 19 configuration and the matching checks.
 The December 13 ray campaign predates this correction and retains fitted
 material photon origins, directions, energies and ECAL entrances.
 The [December 2 installation record](agents_record/2026-12-02-default-breakpoint-7d-install.md)
@@ -445,7 +446,7 @@ preserves the earlier `d40799b` pilot configuration.
 Read [solver steering and tuple semantics](Reconstruction/RecBreakpoint/docs/single-kick-7d.md)
 and [the mechanical validation and current limits](agents_record/2026-12-01-single-kick-7d.md)
 before interpreting endpoint uncertainty or performance. The [December 19 focus](agents_record/2026-12-21-agents-before-recoil-review.md#2-current-focus)
-preserves the separate plan for a paired comparison of the installed depth correction.
+preserves the original plan for the earlier depth correction.
 
 The [complete preceding status](agents_record/2026-12-01-agents-before-single-kick-7d.md)
 preserves the GSF production workflow and prior evidence.
