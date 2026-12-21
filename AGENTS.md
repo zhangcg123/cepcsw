@@ -384,16 +384,32 @@ notes, files and direct PNG URLs. Preserve this flag during gallery upkeep.
 
 ## 2. Current focus
 
-**Understand and preserve the 1.338 GeV eeHX recoil result on `breakpoint-7d` (December 21, 2026).**
-Use the [step-by-step reference and worked pair](agents_record/2026-12-21-recoil-1338-reference.md)
-for the next discussion. Begin with the calorimeter measurements and the
-track-guided shower correction. Once these are clear, return to the
-tracker–calorimeter combination, unused clusters and the two-electron update.
-The target is the full offline estimator `guided.evaluate(...)["new"]` on
-17,068 common BP-valid pairs. The 1.944 GeV five-ratio comparison is a separate
-study. The December 19 fit alone gave 3.625 GeV on these pairs. Preserve the
-sample, estimator and width definition when comparing changes. Deployment
-needs independent validation, including backgrounds and off-shell Z events.
+**Improve BP110 on `breakpoint-7d` to eeHX recoil σ_eff ≤ 1.33 GeV (December 22, 2026).**
+Keep the installed C₀ calibration and uncertainty, the BP110 KF/RTS and
+continuous location and loss optimization. The [discussion reference](Reconstruction/RecBreakpoint/docs/c0-bp110-discussion.md)
+separates the installed fit from offline studies and follows one real pair.
+Work in this order.
+
+1. Test a DD4hep radiation-length prior on eBrem location inside each
+   continuous (s,b) search. Retain a no-kink alternative and check the
+   first and last hit boundaries.
+2. For resolved ECAL showers, constrain trial predictions with measured
+   positions, separations and energy fractions.
+3. For partially merged showers, extract separation and uncertainty
+   from the two-shower profile fit, allowing unresolved cases.
+4. Refine the FSR probability model using the remaining calorimeter
+   information. Condition on existing measurements or use their joint
+   covariance throughout so shared energy and geometry enter only once.
+
+The [historical 1.338 GeV result](agents_record/2026-12-21-recoil-1338-reference.md)
+includes the offline C₁ correction, additional recovery and a two-electron
+update. The C₀-only offline replay gave 1.427 GeV after its downstream
+updates. Compare the 17,068 common BP-valid pairs with the same half-width
+of the shortest 68% interval before a mass cut. Report the BP result alone
+and each downstream step separately, including failures and tails. Confirm
+on independent data and check backgrounds and off-shell Z events before
+deployment. The [previous focus](agents_record/2026-12-22-agents-before-material-prior.md#2-current-focus)
+preserves the earlier calibration review.
 
 **BP110 inputs to the offline study.**
 The model uses five electron helix coordinates, physical material loss
