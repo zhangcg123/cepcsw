@@ -92,6 +92,33 @@ comparison would test an independent shower-shape or position measurement
 for an unused candidate while allowing partial overlap with the local bars.
 The Z compatibility preference still needs off-shell and background checks.
 
+## Does a detached candidate justify switching off local FSR?
+
+**Keep floating FSR for this recovery rule.** On the leg with a selected
+detached photon, replace the Hβꜰ electron plus its fitted local FSR by the
+Hβ electron. Both fits use C₀ and the same error. Both event constructions
+include the detached four-vector once. Leave the opposite leg and the
+overlap rule alone. Use the existing Hβꜰ if Hβ is unavailable.
+
+| Same pairs, recoil σ_eff | Test | Confirmation |
+|---|---:|---:|
+| Current recovery with Hβꜰ | 1.6900 GeV | 1.7324 GeV |
+| Hβ for the originally chosen detached photon | 1.7066 GeV | 1.7481 GeV |
+| Hβ with the detached proposal rescored | 1.7047 GeV | 1.7412 GeV |
+
+With the initial choices fixed, Hβ was valid on 952 of 954 test legs and
+456 of 456 confirmation legs. The local bars still contained over 1 GeV
+of attributed FSR light in 160 and 64 cases respectively. In the test group
+the local fitted energy changed by more than 2 GeV in 72 cases, decreasing
+in 69 of them. A fitted FSR term can absorb a discrepancy between tracker
+and calorimeter predictions. Its presence does not establish a photon.
+
+The original detached choices used Hβꜰ in the Z compatibility score.
+Recomputing that score using the Hβ alternative on every eligible leg
+changed 63 test and 31 confirmation decisions. The paired 95% interval
+for the width change was +6.9 to +22.9 MeV in test and −5.3 to +20.2 MeV
+in confirmation. Large errors went from 745 to 774 and 367 to 373.
+
 The local study folder `TrackingPerformanceStudies/bp110_c0_fsr_coverage_20261223`
 contains the compact electron and pair tables, job lists, plotting script
 and `verify.py`. Those analysis artifacts are outside Git.
