@@ -404,7 +404,11 @@ Work in this order.
 The [December 22 electron checkpoint](agents_record/2026-12-22-electron-recoil-resume.md)
 records the same 89,383 current pairs for installed BP110 + FSR (2.028 GeV),
 the simpler KF and C₀ combination with recovery (1.522 GeV), and the best
-full offline method (1.386 GeV). Resume there after the photon check.
+full offline method (1.386 GeV). Resume with the [installed electron ECAL
+calibration and error](Reconstruction/RecBreakpoint/docs/ecal-c0.md).
+The [photon transfer check](agents_record/2026-12-22-c0-mumuhgg.md) and
+[jet calibration study](agents_record/2026-12-22-jet-calibration-checkpoint.md)
+are separate offline studies. Neither changed the BP110 measurement.
 The [historical 1.338 GeV result](agents_record/2026-12-21-recoil-1338-reference.md)
 includes the offline C₁ correction, additional recovery and a two-electron
 update. The C₀-only offline replay gave 1.427 GeV after its downstream
