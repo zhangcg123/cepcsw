@@ -75,11 +75,11 @@ endpoint and the actual mask of that endpoint.
 For BP110, compare H₀, Hꜰ, Hβ and Hβꜰ for one track using the same
 calorimeter measurement. The default is ECAL-only. The
 [C₀ calibration](ecal-c0.md) builds a single shower energy and uncertainty
-before the four fits, including any collected neutral ECAL contribution.
-Keep `BP_C0_CALIBRATION`
-the same when comparing scores. Require successful
-fits with actual beam and calorimeter mask 3 and the same charged/neutral
-sum. Each score is normalized −2 log L for the measurements used in the
+before the four fits. Local ECAL bars can include photons. The native
+charged cluster energy supplies the response reference. Keep
+`BP_C0_CALIBRATION` the same when comparing scores. Require successful
+fits with actual beam and calorimeter mask 3 and the same calorimeter
+observation. Each score is normalized −2 log L for the measurements used in the
 fit. To test whether FSR adds information after allowing material loss,
 subtract the Hβꜰ score from the Hβ score for the same solver. A small
 positive difference can arise from fitting a fluctuation with the extra

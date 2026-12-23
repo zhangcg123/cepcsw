@@ -9,10 +9,10 @@ available. The [7D model and output reference](docs/single-kick-7d.md)
 describes the current steering and flat branches.
 
 The [C₀ crystal-edge calibration](docs/ecal-c0.md) supplies one shower
-energy and one calibrated uncertainty to all four BP110 hypotheses. It uses
-the pre-reclustering charged and collected neutral ECAL energies, local
-digitized ECAL bars and a linked early HCAL leakage indicator. No HCAL energy
-is added to the ECAL sum. Set `BP_C0_CALIBRATION=0` to use the native cluster
+energy and one calibrated uncertainty to all four BP110 hypotheses. It
+corrects the local ECAL bar sum using the native pre-reclustering charged
+ECAL reference, shower shape and linked early HCAL light. The neutral tag
+selects an error scale. Set `BP_C0_CALIBRATION=0` to use the native cluster
 observation. Regenerate cards that requested the retired depth correction.
 
 With `BP_TRUTH_OVERRIDE=0`, the truth-override EDM track collection is empty.
@@ -836,8 +836,10 @@ observations (compiled/card default **PreReclustering**):
 The default uses the saved pre-PFO track/cluster links. The neutral collector takes trackless, zero-charge,
 hit-supported ECAL clusters from the same PFO source, still within the input KF
 ECAL-reference theta/phi window. After this decision C₀ can replace the
-entire observation, including its uncertainty. For an applied correction,
-the collected neutral energy already enters C₀ and is never added again.
+entire observation, including its uncertainty. Local bars can include
+photon deposits. C₀ uses the charged reference alone in L/C and never
+adds the neutral cluster energies. Selected neutral PFOs can also supply
+linked HCAL hits for the leakage indicator.
 Missing pre-PFO collections are an error; no silent final-PFO fallback is allowed.
 An existing collection with no eligible cluster retains the existing earlier-stage
 fallback behavior. Passive neutral collection uses this selector even when its
@@ -905,7 +907,8 @@ Check `ecal_c0_status` first. For status 1 use `ecal_c0_energy` and
 `<family>rts_resolved_ecal_sum_applied` stays false in this case.
 Without C₀ that flag identifies a native charged-plus-neutral sum. Either
 total has beam and ECAL mask 3, with one terminal energy observation.
-Use `charged_ecal_input_energy` for the original linked charged ECAL energy.
+Use `charged_ecal_input_energy` for the charged reference C. The diagnostic
+`ecal_c0_assigned_energy` retains the native sum of charged and collected neutral energies.
 charged_ecal_effective_energy_mode reports the actual routed110 model;
 111 uses its separate measurements regardless. Historical111Sum and optional
 Sum110 files remain identifiable through the actual applied flags. Do not
@@ -939,8 +942,8 @@ estimate of process noise is used. The scalar energy measurement updates that
 ECAL-face state. RTS first traverses this ECAL-to-last-tracker edge, then the
 ordinary tracker edges inward. For a successful ON fit, the updated ECAL-face
 state is also the published `charged_ecal_ordinary_rts_calo_*` /
-`bp110_ebrem_only_rts_calo_*` state. The centroid locates the digitized
-bars for C₀. The fit receives only an energy and an
+`bp110_ebrem_only_rts_calo_*` state. The Baseline KF momentum at the IP
+and charged centroid locate the digitized bars for C₀. The fit receives only an energy and an
 uncertainty. Each free-loss trial scores the tracker likelihood plus the
 conditional ECAL-energy likelihood.
 Outside the C₀ correction the provisional per-cluster error is

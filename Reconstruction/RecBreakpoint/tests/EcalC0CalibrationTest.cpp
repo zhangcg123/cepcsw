@@ -70,16 +70,23 @@ int main() {
     calibrateEcalC0({{t, charged, neutral, first}}, &barrel, &endcap, pfos, ecal, &hcal);
   };
   run();
-  assert(first.status == EcalC0::Applied && first.group == 3);
+  assert(first.status == EcalC0::Applied && first.group == 7);
   close(first.assigned, 52);
   close(first.local, 50);
   close(first.earlyHcal, 1);
-  // Golden response from reduced_c0.py on the same crystal pattern.
+  // Frozen offline charged-reference fit on the same crystal pattern.
   close(first.inputs[0], .03);
+  close(first.inputs[1], std::log(50. / 47.));
   close(first.inputs[2], .1740266579888399);
-  close(first.energy, 55.74907040959381);
-  close(first.nominalSigma, .6907749266538972);
-  close(first.sigma, first.nominalSigma * 2.0019328063020203);
+  close(first.energy, 55.81290024008461);
+  close(first.nominalSigma, .6999869553568746);
+  close(first.sigma, 1.4334200462730067);
+  // The neutral tag changes the error scale. Neutral energy is diagnostic only.
+  NeutralLossCandidate empty;
+  calibrateEcalC0({{t, charged, empty, second}}, &barrel, &endcap, pfos, ecal, &hcal);
+  close(second.assigned, 47);
+  close(second.energy, first.energy);
+  close(second.sigma, second.nominalSigma * 13.57985153401788);
   auto other = tracks.create();
   ip.phi = -2.35619449;
   ip.tanLambda = 3220.f / std::hypot(1181.7f, 1075.f);
@@ -88,7 +95,6 @@ int main() {
   otherCharged.energy = 51;
   otherCharged.pfoIndices.clear();
   otherCharged.position = {-1181.7f, -1075.f, 3220};
-  NeutralLossCandidate empty;
   const auto end = [&](unsigned layer, unsigned view, float energy) {
     bar(endcap, 29u | (2u << 6) | (2u << 13) | (layer << 25) | (view << 29), otherCharged.position, energy);
   };
@@ -102,13 +108,60 @@ int main() {
   close(second.local, 50);
   close(second.inputs[4], -.2);
   close(second.inputs[7], .03 * (.16 - 4));
-  close(second.energy, 51.14739134368047);
-  close(second.nominalSigma, .12478010334691689);
-  close(second.sigma, second.nominalSigma * 3.2469615692979783);
+  close(second.energy, 50.85496934696842);
+  close(second.nominalSigma, .12437878305944224);
+  close(second.sigma, .4327634642137451);
   // A second candidate with identical axes cannot reuse the first shower's bars.
   calibrateEcalC0({{t, charged, neutral, first}, {t, charged, neutral, second}}, &barrel, &endcap, pfos, ecal,
                   &hcal);
   assert(first.status == EcalC0::Applied && second.status == EcalC0::InsufficientLight);
+  // Full leakage, even when both terms exceed the former caps.
+  Hits late;
+  bar(late, 20u | (9u << 14), {1900, 0, 0}, 10);
+  calibrateEcalC0({{t, charged, neutral, first}}, &late, &endcap, pfos, ecal, &hcal);
+  close(first.inputs[0], 1.1);
+  // A bar halfway between P and C can be >405 mrad from both directions.
+  Hits wide;
+  const auto id = 20u | (1u << 14);
+  bar(wide, id, {1732, 1000, 0}, 8);
+  bar(wide, id, {-1732, -1000, 0}, 7);
+  bar(wide, id, {1900, 0, 149}, 3);
+  bar(wide, id, {1900, 0, 150}, 4);
+  charged.position = {1000, 1732, 0};
+  const auto window = [&] {
+    calibrateEcalC0({{t, charged, empty, first}}, &wide, &endcap, pfos, ecal, &hcal);
+    assert(first.status == EcalC0::Applied);
+    return first.local;
+  };
+  close(window(), 11);
+  charged.position = {-1732, -1000, 0};
+  close(window(), 7); // Opposite hemisphere. Collapse to C.
+  charged.clusterIndices.push_back(1);
+  close(window(), 3); // Ambiguous centroid. Collapse to P.
+  charged.clusterIndices.pop_back();
+  // At the phi seam the short arc contains the negative-x bar only.
+  auto seam = tracks.create();
+  ip.phi = 3.1f;
+  ip.tanLambda = 0;
+  seam.addToTrackStates(ip);
+  charged.position = {-1900, -80, 0};
+  Hits seamBars;
+  bar(seamBars, id, {-1900, 0, 0}, 11);
+  bar(seamBars, id, {1900, 0, 0}, 12);
+  calibrateEcalC0({{seam, charged, empty, first}}, &seamBars, &endcap, pfos, ecal, &hcal);
+  close(first.local, 11);
+  // The IP ray is transverse. Only the centroid projects onto the positive endcap.
+  Hits noBars;
+  charged.position = {1181.7f, 1075.f, 3220};
+  Hits caps;
+  bar(caps, 29u | (1u << 25), charged.position, 6);
+  bar(caps, 29u | (1u << 25), {1181.7f, 1075.f, -3220}, 9);
+  calibrateEcalC0({{t, charged, empty, first}}, &noBars, &caps, pfos, ecal, &hcal);
+  close(first.local, 6);
+  charged.energy = 0;
+  run();
+  assert(first.status == EcalC0::NoObservation); // N alone cannot supply C.
+  charged.energy = 47;
   calibrateEcalC0({{t, charged, neutral, first}}, &barrel, nullptr, pfos, ecal, &hcal);
   assert(first.status == EcalC0::MissingBanks && std::isnan(first.energy));
   charged.status = 3;

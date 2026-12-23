@@ -404,8 +404,8 @@ Work in this order.
 The [December 22 electron checkpoint](agents_record/2026-12-22-electron-recoil-resume.md)
 records the same 89,383 current pairs for installed BP110 + FSR (2.028 GeV),
 the simpler KF and C₀ combination with recovery (1.522 GeV), and the best
-full offline method (1.386 GeV). Resume with the [installed electron ECAL
-calibration and error](Reconstruction/RecBreakpoint/docs/ecal-c0.md).
+full offline method (1.386 GeV). Those results use the
+[December 21 installation](agents_record/2026-12-21-bp-c0-installation.md).
 The [photon transfer check](agents_record/2026-12-22-c0-mumuhgg.md) and
 [jet calibration study](agents_record/2026-12-22-jet-calibration-checkpoint.md)
 are separate offline studies. Neither changed the BP110 measurement.
@@ -457,8 +457,12 @@ documents the current output layout and its regression checks. The
 [BP110 tuple migration check](agents_record/2026-12-01-bp110-hypothesis-tuple-schema.md)
 documents the four named hypothesis scores and their per-track validity.
 The default installation selected by `setup.sh` contains RecBreakpoint
-`7c1c942`. All BP110 hypotheses use the same [C₀ shower energy and calibrated error](Reconstruction/RecBreakpoint/docs/ecal-c0.md)
-for eligible pre-reclustering ECAL observations, including collected neutrals.
+`7c1c942`, which uses the charged-plus-neutral reference. The
+[December 24 source](agents_record/2026-12-24-bp-c0-charged-reference.md)
+uses a charged ECAL reference, uncapped leakage and a single projected
+bar window. It has been tested in isolation. All BP110 hypotheses use
+the same [C₀ shower energy and calibrated error](Reconstruction/RecBreakpoint/docs/ecal-c0.md)
+for eligible pre-reclustering ECAL observations.
 Early linked HCAL light indicates leakage. No HCAL energy is added.
 The card and batch helper default to `BP_C0_CALIBRATION=1`. Set it to
 `0` for the native cluster observation. The [installation record](agents_record/2026-12-21-bp-c0-installation.md)

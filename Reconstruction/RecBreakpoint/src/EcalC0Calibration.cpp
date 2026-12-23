@@ -29,7 +29,9 @@ struct Bar {
   int segment[2];
 };
 struct Profile {
-  Ray ip, entry, center;
+  Ray ip, center;
+  // Barrel midpoint and half-span per unit radius, in (phi, z/r).
+  double phi = 0, halfPhi = 0, cot = 0, halfCot = 0;
   std::vector<Bar> bars;
   double local = 0, barrel = 0;
   // Assign the leading module and stave using both orientations.
@@ -42,37 +44,49 @@ Profile profile(const C0Shower& shower) {
   for (const auto& state : shower.track.getTrackStates()) {
     if (state.location == edm4hep::TrackState::AtIP)
       p.ip = unit(std::cos(double(state.phi)), std::sin(double(state.phi)), state.tanLambda);
-    if (state.location == edm4hep::TrackState::AtCalorimeter && !p.entry.valid())
-      p.entry = direction(state.referencePoint);
   }
-  if (!p.entry.valid()) p.entry = p.ip;
   if (shower.charged.clusterIndices.size() == 1) p.center = direction(shower.charged.position);
-  if (!p.center.valid()) p.center = p.entry;
+  if (!p.center.valid()) p.center = p.ip;
+  // A reversed track must not open a window across half the detector.
+  if (p.ip.dot(p.center) < 0) p.ip = p.center;
+  const double phi = std::atan2(p.ip.y, p.ip.x);
+  const double delta = std::remainder(std::atan2(p.center.y, p.center.x) - phi, 2 * pi);
+  p.phi = phi + .5 * delta;
+  p.halfPhi = .5 * std::abs(delta);
+  const auto cot = [](Ray d) { return d.z / std::max(.01, std::hypot(d.x, d.y)); };
+  p.cot = .5 * (cot(p.ip) + cot(p.center));
+  p.halfCot = .5 * std::abs(cot(p.ip) - cot(p.center));
   return p;
 }
 
-// The IP direction and the cluster direction bound the projected strip.
-// Widen it by 150 mm in the measured coordinate and by the bar half-window
-// in the other coordinate. Keep the two projections on the same phi branch.
-bool inWindow(const Profile& p, edm4hep::Vector3f pos, bool barrel, int view) {
-  const double x = pos.x, y = pos.y, z = pos.z, r = std::hypot(x, y), phi = std::atan2(y, x);
-  const auto offset = [&](Ray d) -> std::array<double, 2> {
-    if (barrel)
-      return {r * std::remainder(phi - std::atan2(d.y, d.x), 2 * pi),
-              z - d.z * r / std::max(.01, std::hypot(d.x, d.y))};
-    const double scale = z * d.z > 0 ? z / d.z : 1.e5;
-    return {x - d.x * scale, y - d.y * scale};
+// One rectangle spans the projected IP momentum and charged centroid.
+// Distance in units of each half-width also resolves overlaps between tracks.
+double windowDistance(const Profile& p, edm4hep::Vector3f pos, bool barrel, int view) {
+  const bool measuresPhiOrX = view == int(barrel); // Barrel view 1 measures rΔφ, endcap view 0 measures x.
+  const double along = barrel ? (measuresPhiOrX ? 260. : 290.) : 320.;
+  const double mx = measuresPhiOrX ? 150. : along, my = measuresPhiOrX ? along : 150.;
+  const double x = pos.x, y = pos.y, z = pos.z;
+  if (barrel) {
+    const double r = std::hypot(x, y);
+    const double dx = r * std::remainder(std::atan2(y, x) - p.phi, 2 * pi);
+    return std::max(std::abs(dx) / (mx + r * p.halfPhi),
+                    std::abs(z - r * p.cot) / (my + r * p.halfCot));
+  }
+  // Only rays pointing towards this endcap can project to its z plane.
+  const bool ip = z * p.ip.z > 0, center = z * p.center.z > 0;
+  if (!ip && !center) return 1.;
+  const auto project = [z](Ray d) {
+    const double scale = z / d.z;
+    return std::array<double, 2>{scale * d.x, scale * d.y};
   };
-  const auto a = offset(p.ip), b = offset(p.center);
-  const auto outside = [&](int j) { return std::max(std::min(a[j], b[j]), -std::max(a[j], b[j])); };
-  const int measured = (view == int(barrel)) ? 0 : 1;
-  return outside(measured) < 150. && outside(1 - measured) < (barrel ? (measured ? 290. : 260.) : 320.);
+  const auto a = project(ip ? p.ip : p.center), b = project(center ? p.center : p.ip);
+  return std::max(std::abs(x - .5 * (a[0] + b[0])) / (mx + .5 * std::abs(a[0] - b[0])),
+                  std::abs(y - .5 * (a[1] + b[1])) / (my + .5 * std::abs(a[1] - b[1])));
 }
 
 bool collectBars(std::vector<Profile>& profiles, const edm4hep::CalorimeterHitCollection& hits, bool barrel) {
   if (hits.size() % 2) return false;
   constexpr int last[2][9] = {{18, 18, 20, 22, 22, 24, 26, 26, 28}, {24, 24, 24, 22, 22, 22, 22, 22, 20}};
-  const double minCos = std::cos(.405);
   for (std::size_t i = 0; i < hits.size(); i += 2) {
     const auto first = hits[i], second = hits[i + 1];
     const std::uint32_t id = first.getCellID();
@@ -83,23 +97,21 @@ bool collectBars(std::vector<Profile>& profiles, const edm4hep::CalorimeterHitCo
       return false;
     if (energy <= 0) continue;
     const auto pos = first.getPosition();
-    const auto ray = direction(pos);
-    if (!ray.valid()) return false;
+    if (!direction(pos).valid()) return false;
+    const int pair = int(barrel ? (id >> 14) & 31 : (id >> 25) & 15) - 1;
+    const int view = barrel ? (id >> 19) & 63 : (id >> 29) & 1;
+    if (pair < 0 || pair >= 9 || view > 1) return false;
     Profile* owner = nullptr;
-    double best = minCos;
+    double best = 1.; // Strict interior. An exact tie keeps the earlier input track.
     for (auto& p : profiles) {
       if (!p.ip.valid()) continue;
-      const double score = std::max({ray.dot(p.ip), ray.dot(p.entry), ray.dot(p.center)});
-      if (score > best) {
+      const double score = windowDistance(p, pos, barrel, view);
+      if (score < best) {
         best = score;
         owner = &p;
       }
     }
     if (!owner) continue;
-    const int pair = int(barrel ? (id >> 14) & 31 : (id >> 25) & 15) - 1;
-    const int view = barrel ? (id >> 19) & 63 : (id >> 29) & 1;
-    if (pair < 0 || pair >= 9 || view > 1) return false;
-    if (!inWindow(*owner, pos, barrel, view)) continue;
     const int m = barrel ? (id >> 5) & 31 : (id >> 6) & 127;
     const int s = barrel ? (id >> 10) & 15 : (id >> 13) & 127;
     int edge;
@@ -161,9 +173,9 @@ double earlyHcal(const C0Shower& shower, const edm4hep::ReconstructedParticleCol
 
 // Rows zero and one are the outermost two crystal rows. In each view compare
 // the leading segment with the union of the others at each crossed pair.
-void evaluate(const Profile& p, EcalC0& out, bool hasNeutral) {
+void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
   const bool barrel = p.barrel > .5 * p.local;
-  const double ratio = p.local / out.assigned;
+  const double ratio = p.local / charged;
   out.group = 2 * ((ratio >= .95) + (ratio >= .975) + (ratio >= 1.)) + int(barrel);
   const auto layer = [&](int i) { return p.layers[std::clamp(i, 0, 17)] / p.local; };
   double sharing = 0, mismatch = 0, oneSided = 0, nextRow = 0, allRows = 0, late = 0, deficit = 0;
@@ -202,7 +214,7 @@ void evaluate(const Profile& p, EcalC0& out, bool hasNeutral) {
   }
   double depth = 0;
   for (int j = 0; j < 9; ++j) depth += j * (layer(2 * j) + layer(2 * j + 1));
-  out.inputs = {std::min(.085, layer(16) + layer(17)) + std::min(.06, out.earlyHcal / p.local),
+  out.inputs = {layer(16) + layer(17) + out.earlyHcal / p.local,
                 std::log(ratio),
                 barrel ? -.5 * std::log1p(-std::min(.99, 2 * sharing)) + deficit : sharing,
                 oneSided,
@@ -246,8 +258,10 @@ void calibrateEcalC0(const std::vector<C0Shower>& showers, const edm4hep::Calori
     const auto& shower = showers[i];
     auto& out = shower.result;
     const auto& p = profiles[i];
-    out.assigned = shower.charged.energy + shower.neutral.energy;
-    if (shower.charged.status != 2 || !std::isfinite(out.assigned) || out.assigned <= 0)
+    const double charged = shower.charged.energy;
+    // Keep the native sum for the existing tuple diagnostic. Only C enters L/C.
+    out.assigned = charged + shower.neutral.energy;
+    if (shower.charged.status != 2 || !std::isfinite(charged) || charged <= 0 || !std::isfinite(out.assigned))
       out.status = EcalC0::NoObservation;
     else if (!complete)
       out.status = EcalC0::MissingBanks;
@@ -263,7 +277,7 @@ void calibrateEcalC0(const std::vector<C0Shower>& showers, const edm4hep::Calori
       else if (p.local <= 1.)
         out.status = EcalC0::InsufficientLight;
       else
-        evaluate(p, out, !shower.neutral.clusterIndices.empty());
+        evaluate(p, out, charged, !shower.neutral.clusterIndices.empty());
     }
   }
 }

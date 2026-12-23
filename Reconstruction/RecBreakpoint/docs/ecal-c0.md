@@ -25,34 +25,56 @@ energy in either setting.
 
 ## Which energy is being measured?
 
-* **A** is the sum of the linked charged ECAL energy and the selected
-  neutral ECAL energies before reclustering. It uses CyberPFA's cluster
-  energies, with their native corrections. A valid charged observation is
-  required even when neutral energy is present.
-* **L** sums both readout ends of each accepted local digitized ECAL bar.
-  A bar belongs to the closest candidate within 405 mrad of any of its
-  IP track, ECAL entry or charged centroid directions. Ties go to the
-  earlier input track. For each bar, project the IP direction and the
-  centroid direction to that radius (barrel) or z (endcap). A missing or
-  ambiguous centroid falls back to the track entrance, then the IP direction.
-  Accept the span between these projections plus 150 mm in the measured
-  coordinate. In the other coordinate use 260 mm for barrel bars measuring
-  azimuthal displacement, 290 mm for those measuring z, or 320 mm in the endcap.
-  This window is independent of the neutral-cluster window.
+* **C** is the charged reference. Follow the track to its unique charged
+  pre-reclustering CyberPFA object. Sum the native energies of its distinct
+  linked ECAL clusters with hits and finite positive energy. A valid C is
+  required. C determines the response group and enters the fit through L/C.
+* **L** is the energy to correct. Sum both digitized readout ends of each
+  accepted local ECAL bar. The bar window can include light from multiple
+  clusters, including photons.
+* **N** is the neutral ECAL energy collected around the Baseline KF
+  calorimeter entrance. The presence of at least one such cluster selects
+  an uncertainty scale. The tuple keeps the native sum A = C + N for
+  diagnostics.
 * **H** uses the pre-HCAL clusters linked by CyberPFA to the same charged
   and selected neutral PFOs. Sum hit energies in layers 1–6 within 60 mrad
   of an ECAL centroid of that PFO. Count a linked HCAL cluster once per
   shower and scale the accepted sum by four once. Only H/L enters the fit.
 
-A and L observe much of the same energy. Their ratio indicates how well
-the cluster assignment agrees with the local readout. **Never add A to L,
-H to C₀, or the collected neutral energy to C₀.** The original clusters,
+**C₀ = L times the fitted correction factor.** C, N and H are never
+added to that estimate. The original clusters,
 track, and hit collections remain unchanged.
+
+## Which bars contribute to L?
+
+Project the Baseline KF momentum direction at the IP (P) and the ray from
+the IP to the unique charged ECAL centroid onto each bar's surface.
+Use P for both corners if the centroid is missing or ambiguous. If the
+two directions have negative dot product, use the centroid ray for both
+corners to avoid spanning opposite hemispheres. A missing IP direction
+disables C₀.
+
+In the barrel project at the bar radius, using the shorter azimuthal arc
+and z. In an endcap project at the bar's z, using x and y. A ray must point
+towards that endcap. One valid ray gives a point window and zero valid rays
+exclude the bar. Expand the rectangle between the projections on both sides.
+
+| Bar measures | Margin along measured coordinate | Margin along bar |
+|---|---:|---:|
+| Barrel azimuthal distance | 150 mm | 260 mm |
+| Barrel z | 150 mm | 290 mm |
+| Endcap x or y | 150 mm | 320 mm |
+
+Divide each absolute displacement from the rectangle centre by its
+expanded half-width and use the larger ratio as the distance. Assign the
+bar once to the track with the smallest distance strictly below one.
+An exact tie keeps the earlier input track. There is no angular preselection.
+The KF calorimeter entrance still defines the separate neutral window.
 
 ## Crystal-edge response
 
 Each electron enters one of eight groups. Use barrel if more than half of
-L is in the barrel. The ratio boundaries are 0.95, 0.975 and 1.0, with
+L is in the barrel. The L/C boundaries are 0.95, 0.975 and 1.0, with
 equality assigned to the upper bin. The fit has six slopes in each barrel
 group and eight in each endcap group, plus one intercept per group.
 
@@ -68,7 +90,9 @@ after generator FSR plus its associated generator FSR photons once. That
 electron already carries the energy it will radiate as tracker eBrem.
 The response fit minimizes the robust residual in log energy jointly for
 all slopes and the intercept in each group. The center is the group's median
-training target. Truth enters the offline training and evaluation. Event
+training target. The frozen fit used 102,001 showers from 300 jobs with
+the earlier bar assignment. The new rectangle uses these same coefficients
+and scales. Truth enters the offline training and evaluation. Event
 processing uses only reconstructed inputs for the energy and its error.
 
 The [implementation](../src/EcalC0Calibration.cpp) computes the following
@@ -79,8 +103,8 @@ inward neighbor. Normalize light fractions by L.
 
 | Input | Meaning |
 |---|---|
-| x1 | Last crossed pair fraction capped at 0.085, plus H/L capped at 0.06. Both indicate leakage. |
-| x2 | log(L/A), sensitive to energy collected differently by CyberPFA and the local window. |
+| x1 | (E₁₆ + E₁₇ + H) / L, with no cap on either the last crossed pair or early HCAL fraction. |
+| x2 | ln(L/C), sensitive to differences between the local bar sum and charged cluster assignment. |
 | x3 | Sum of geometric means of the opposing edge fractions in each orientation. In the barrel convert this sum G to −½ log(1 − min(0.99,2G)) and add the depth-local light deficit where both sides are lit. |
 | x4 | Excess one-sided edge light, the sum of squared differences of the square roots of the two edge fractions. |
 | x5 | Sharing across segments at equal depth summed over all rows, less half the light in the inward neighbor row. |
@@ -109,21 +133,16 @@ and take `k = quantile₀.₆₈(|C₀ − T| / σ₀)`. The 16 factors are fixe
 before running BP. Only the nominal relative error has a 4% cap. A large
 factor allows BP to give a poorly assigned shower less weight.
 
-| Group | Region | L/A | k without neutral | k with neutral |
+| Group | Region | L/C | k without neutral | k with neutral |
 |---:|---|---|---:|---:|
-| 0 | Endcap | < 0.95 | 1.377 | 1.682 |
-| 1 | Barrel | < 0.95 | 1.254 | 2.140 |
-| 2 | Endcap | [0.95, 0.975) | 1.032 | 1.286 |
-| 3 | Barrel | [0.95, 0.975) | 1.291 | 2.002 |
-| 4 | Endcap | [0.975, 1) | 3.247 | 4.783 |
-| 5 | Barrel | [0.975, 1) | 1.031 | 1.435 |
-| 6 | Endcap | ≥ 1 | 8.682 | 6.922 |
-| 7 | Barrel | ≥ 1 | 14.261 | 11.364 |
-
-For example, C₀ = 50 GeV and L = 48.5 GeV give σ₀ = 0.137 GeV.
-In barrel group 3 (for example A = 50.5 GeV), BP uses 0.177 GeV without a
-neutral or 0.275 GeV with one. The error changes the statistical weight,
-leaving the central C₀ value unchanged.
+| 0 | Endcap | < 0.95 | 1.303 | 1.525 |
+| 1 | Barrel | < 0.95 | 1.217 | 2.041 |
+| 2 | Endcap | [0.95, 0.975) | 1.028 | 1.781 |
+| 3 | Barrel | [0.95, 0.975) | 1.287 | 2.826 |
+| 4 | Endcap | [0.975, 1) | 3.479 | 2.751 |
+| 5 | Barrel | [0.975, 1) | 1.027 | 3.839 |
+| 6 | Endcap | ≥ 1 | 9.289 | 1.757 |
+| 7 | Barrel | ≥ 1 | 13.580 | 2.048 |
 
 The [frozen parameters](../src/EcalC0Parameters.h) include the complete
 coefficients, error factors and TDR_o1_v01 endcap crystal extents. They
@@ -131,7 +150,8 @@ are specific to this geometry, readout, selection and simulation.
 A central 68% interval about C₀ does not establish a Gaussian response,
 a calibrated track covariance or a recoil-mass improvement. The track
 direction helps select the shower, so independence is approximate.
-See the [installation and validation record](../../../agents_record/2026-12-21-bp-c0-installation.md).
+See the [offline fit](../../../agents_record/2026-12-23-c0-uncapped-leakage.md)
+and [C++ comparison](../../../agents_record/2026-12-24-bp-c0-charged-reference.md).
 
 ## Flat tuple
 
@@ -146,7 +166,10 @@ All fields have prefix `ecal_c0_`. Use the energy and errors only for status 1.
 | `energy` | C₀ in GeV |
 | `nominal_energy_error`, `energy_error` | σ₀ and σ_used in GeV |
 
-The existing charged and collected neutral fields retain their native
-values. A negative status leaves the original observation routing in place.
+Use `charged_ecal_input_energy` for C. The original `ecal_c0_assigned_energy`
+field continues to contain A. Older tuples from the
+[December 21 installation](../../../agents_record/2026-12-21-bp-c0-installation.md)
+used L/A. The schema alone cannot identify the fitted model.
+A negative status leaves the original observation routing in place.
 A missing charged observation still invokes the normal earlier-stage
 fallback. The response never creates a measurement from neutral energy alone.
