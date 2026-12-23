@@ -3,12 +3,20 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <numeric>
 #include <set>
 
 namespace breakpoint {
 namespace {
 constexpr double pi = 3.14159265358979323846;
+constexpr int endcapOffset = 32; // Keep endcap indices distinct from barrel modules and staves.
+constexpr int endcapSize = std::size(c0::segment);
+
+c0::Span endcapSpan(int part, int stave, int view, int pair) {
+  return c0::spans[c0::spanByPair[c0::segment[part][stave][view]][pair]];
+}
+
 struct Ray {
   double x = 0, y = 0, z = 0;
   bool valid() const { return x != 0 || y != 0 || z != 0; }
@@ -124,13 +132,14 @@ bool collectBars(std::vector<Profile>& profiles, const edm4hep::CalorimeterHitCo
       edge = std::min(row, end - row);
       firstRow = row == 0;
     } else {
-      if (m >= 11 || s >= 11) return false;
-      const auto index = c0::spanByPair[c0::segment[m][s][view]][pair];
-      const auto span = c0::spans[index];
+      if (m >= endcapSize || s >= endcapSize) return false;
+      const auto span = endcapSpan(m, s, view, pair);
       const double u = view ? pos.y : pos.x;
-      edge = index ? int(std::nearbyint(std::max(0., std::min(u - span.low, span.high - u)) / 15.2)) : 30;
+      const double low = u - span.low, high = span.high - u;
+      edge = span.low < span.high ? int(std::nearbyint(std::max(0., std::min(low, high)) / 15.2)) : 30;
+      firstRow = low <= high;
     }
-    const int shift = barrel ? 0 : 32;
+    const int shift = barrel ? 0 : endcapOffset;
     owner->bars.push_back({energy, pair, view, edge, {m + shift, s + shift}, firstRow});
     owner->local += energy;
     if (barrel) owner->barrel += energy;
@@ -176,10 +185,26 @@ double earlyHcal(const C0Shower& shower, const edm4hep::ReconstructedParticleCol
   return 4. * sum;
 }
 
-// An edge borders a leading barrel gap even when the row across it is dark.
+// View 0 steps in x (stave), view 1 in y (part). Near the central opening
+// the opposing face can be offset in the other coordinate. Count a row
+// once if any active neighbor overlaps its transverse span at this depth.
+bool hasEndcapNeighbor(const Bar& bar, int across) {
+  if (across < 0 || across >= endcapSize) return false;
+  const int part = bar.segment[0] - endcapOffset, stave = bar.segment[1] - endcapOffset;
+  const auto along = endcapSpan(part, stave, 1 - bar.view, bar.pair);
+  for (int i = 0; i < endcapSize; ++i) {
+    const auto other = endcapSpan(bar.view ? across : i, bar.view ? i : across, 1 - bar.view, bar.pair);
+    if (std::max(along.low, other.low) < std::min(along.high, other.high)) return true;
+  }
+  return false;
+}
+
+// An edge borders a leading gap even when the row across it is dark.
 bool bordersLeadingGap(const Bar& bar, int main) {
   const int segment = bar.segment[1 - bar.view];
   int across = segment + (bar.firstRow ? -1 : 1);
+  if (segment >= endcapOffset)
+    return (segment == main || across == main) && hasEndcapNeighbor(bar, across - endcapOffset);
   if (bar.view == 1)
     across = (across + 32) % 32; // Modules wrap in azimuth.
   else if (across < 0 || across >= 15)
@@ -189,6 +214,7 @@ bool bordersLeadingGap(const Bar& bar, int main) {
 
 void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
   const bool barrel = p.barrel > .5 * p.local;
+  const bool mixed = p.hasEndcap && p.barrel > 0;
   const double ratio = p.local / charged;
   out.group = 2 * ((ratio >= .95) + (ratio >= .975) + (ratio >= 1.)) + int(barrel);
   const auto layer = [&](int i) { return p.layers[std::clamp(i, 0, 17)] / p.local; };
@@ -204,7 +230,7 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
       total[side][bar.pair] += weight;
       if (bar.edge == 0) {
         edge[side][bar.pair] += weight;
-        if (!p.hasEndcap && bordersLeadingGap(bar, main)) facing[side] += bar.energy;
+        if (!mixed && bordersLeadingGap(bar, main)) facing[side] += bar.energy;
       }
       if (bar.edge == 1) nextRow += weight;
     }
@@ -225,8 +251,9 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
       }
     }
     const double g = std::sqrt(u * w);
-    // The facing-edge rule applies to G alone. D uses the original layer sums.
-    sharing += p.hasEndcap ? g : std::sqrt(facing[0] * facing[1]) / p.local;
+    // Restrict only G for single-region showers. Mixed showers and the
+    // depth observables in both regions retain all outermost rows.
+    sharing += mixed ? g : std::sqrt(facing[0] * facing[1]) / p.local;
     mismatch += std::max(0., g - overlap);
     oneSided += std::max(0., u + w - 2 * g);
   }

@@ -909,10 +909,12 @@ Without C₀ that flag identifies a native charged-plus-neutral sum. Either
 total has beam and ECAL mask 3, with one terminal energy observation.
 Use `charged_ecal_input_energy` for the charged reference C. The diagnostic
 `ecal_c0_assigned_energy` retains the native sum of charged and collected neutral energies.
-In barrel groups, `ecal_c0_inputs[2]` now stores transformed edge sharing
-and `ecal_c0_inputs[6]` stores the depth deficit. Older tuples combined
-both in slot 2. See the [C₀ input definitions](docs/ecal-c0.md#flat-tuple)
-before reusing saved inputs.
+In barrel groups, `ecal_c0_inputs[2]` stores transformed edge sharing
+and `ecal_c0_inputs[6]` stores the depth deficit. Endcap groups store G
+directly in slot 2. Pure barrel and pure endcap showers use facing edges
+for G. Mixed showers retain all outermost rows. See the
+[geometry rule](docs/ecal-c0.md#which-edges-enter-g) and
+[tuple history](docs/ecal-c0.md#flat-tuple) before reusing saved inputs.
 charged_ecal_effective_energy_mode reports the actual routed110 model;
 111 uses its separate measurements regardless. Historical111Sum and optional
 Sum110 files remain identifiable through the actual applied flags. Do not

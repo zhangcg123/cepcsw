@@ -1,4 +1,5 @@
 #include "EcalC0Calibration.h"
+#include "EcalC0Parameters.h"
 #include "edm4hep/TrackCollection.h"
 #include <cassert>
 #include <cmath>
@@ -186,6 +187,64 @@ int main() {
   close(second.energy, 50.85496934696842);
   close(second.nominalSigma, .12437878305944224);
   close(second.sigma, .4327634642137451);
+
+  // Aim P and C at two real endcap rows, at different depths. The first
+  // deposit sets the leading index. The all-edge mismatch must stay fixed.
+  struct Face { unsigned part, stave; bool high; };
+  const auto endcapGap = [&](unsigned view, Face a, Face b, int sign = 1) {
+    Hits edges, noBarrel;
+    const auto deposit = [&](Face f, unsigned pair, float energy) {
+      const auto span = [&](unsigned v) {
+        return c0::spans[c0::spanByPair[c0::segment[f.part][f.stave][v]][pair]];
+      };
+      const auto u = span(view), v = span(1 - view);
+      assert(u.low < u.high && v.low < v.high);
+      const float row = f.high ? u.high : u.low, along = .5f * (v.low + v.high);
+      const edm4hep::Vector3f pos{view ? along : row, view ? row : along,
+                                  sign * (2937.6f + 15.2f * (2 * pair + view))};
+      bar(edges, 29u | (unsigned(sign > 0) << 5) | (f.part << 6) | (f.stave << 13) |
+                 ((pair + 1) << 25) | (view << 29), pos, energy);
+      return pos;
+    };
+    const auto p = deposit(a, 0, 6);
+    auto axis = tracks.create();
+    edm4hep::TrackState state{};
+    state.location = edm4hep::TrackState::AtIP;
+    state.phi = std::atan2(p.y, p.x);
+    state.tanLambda = p.z / std::hypot(p.x, p.y);
+    axis.addToTrackStates(state);
+    auto cluster = otherCharged;
+    cluster.position = deposit(b, 8, 2);
+    calibrateEcalC0({{axis, cluster, empty, second}}, &noBarrel, &edges, pfos, ecal, &hcal);
+    assert(second.status == EcalC0::Applied && second.group == 0);
+    close(second.local, 8.);
+    close(second.inputs[6], std::sqrt(12.) / 8.);
+    return second.inputs[2];
+  };
+  const double endcapSharing = std::sqrt(12.) / 8.;
+  for (int sign : {-1, 1}) {
+    close(endcapGap(0, {1, 1, true}, {1, 2, false}, sign), endcapSharing);
+    close(endcapGap(0, {1, 1, true}, {1, 2, true}, sign), 0.); // Far edge.
+    close(endcapGap(1, {1, 1, true}, {3, 1, false}, sign), 0.); // Two parts away.
+    // At the central opening, the physical neighbor can be offset by one
+    // transverse index. Check all eight offset faces in both orientations.
+    for (unsigned part : {4u, 6u}) {
+      for (unsigned stave : {4u, 6u}) {
+        close(endcapGap(0, {part, stave, stave == 4}, {part == 4 ? 3u : 7u, 5, stave == 6}, sign),
+              endcapSharing);
+        close(endcapGap(1, {part, stave, part == 4}, {5, stave == 4 ? 3u : 7u, part == 6}, sign),
+              endcapSharing);
+      }
+    }
+  }
+  // An edge facing the hole has no overlapping neighbor, even if an
+  // unrelated row fires one index away. Neither coordinate wraps.
+  close(endcapGap(0, {5, 3, true}, {4, 4, false}), 0.);
+  close(endcapGap(1, {3, 5, true}, {4, 4, false}), 0.);
+  close(endcapGap(0, {4, 0, false}, {4, 1, false}), 0.);
+  // Pool distinct gaps without requiring light on each opposite row.
+  close(endcapGap(0, {4, 4, false}, {3, 5, false}), endcapSharing);
+
   // A second candidate with identical axes cannot reuse the first shower's bars.
   calibrateEcalC0({{t, charged, neutral, first}, {t, charged, neutral, second}}, &barrel, &endcap, pfos, ecal,
                   &hcal);

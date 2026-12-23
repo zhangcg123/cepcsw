@@ -116,17 +116,34 @@ Normalize light fractions by L.
 
 ### Which edges enter G?
 
-For a barrel-only shower, use the cell ID to decide whether each selected
-edge bar borders a gap next to the leading stave or module. **Count its
-light even when the row across the gap is dark or outside the window.**
-The leading segment contributes both edges wherever a barrel neighbor
+Classify the shower by the regions contributing positive local bar energy
+to L. A shower entirely in the barrel or entirely in an endcap uses the
+facing-edge rule. A shower with light in both regions keeps the earlier
+all-edge rule, regardless of which region supplies the regression.
+
+Find each leading index independently by summing all selected bars with
+that index, over both views and all depths. The lower index wins a tie.
+For each leading segment, include both edges wherever an active neighbor
 exists. Each immediate neighbor contributes only its edge facing the
 leading segment. Exclude its far edge and more distant segments from G.
+**Count each selected bar once even when the opposite row is dark or
+outside the window.**
 
 | Orientation | Leading segment | Neighboring rows that count |
 |---|---|---|
-| View 0, even layers | Stave s, across modules | Last row of s−1 and first row of s+1. Staves 0 and 14 have one neighbor each. |
-| View 1, odd layers | Module m, across staves | Last row of m−1 and first row of m+1. Modules 31 and 0 touch. |
+| Barrel view 0, z | Stave s, across modules | Last row of s−1 and first row of s+1. Staves 0 and 14 have one neighbor each. |
+| Barrel view 1, azimuth | Module m, across staves | Last row of m−1 and first row of m+1. Modules 31 and 0 touch. |
+| Endcap view 0, x | Stave s, across parts | High-x edge of s−1 and low-x edge of s+1, with overlapping y spans. |
+| Endcap view 1, y | Part p, across staves | High-y edge of p−1 and low-y edge of p+1, with overlapping x spans. |
+
+For each endcap pair, the stored crystal spans define the low and high
+edge rows. Step one index across the edge in the measured coordinate.
+Search all indices in the perpendicular coordinate for an active segment
+with positive span overlap. The endcaps have no wrap. Near the central
+opening a neighboring segment can be offset by one transverse index.
+Requiring equal transverse indices would discard eight valid faces.
+The [endcap check](../../../agents_record/2026-12-24-c0-endcap-facing-edges.md)
+compares both geometries and records the limits of the span approximation.
 
 Pool the leading and neighboring light separately across all nine layers
 of each orientation. Divide each sum by L to obtain u and w. Compute
@@ -135,10 +152,11 @@ at the same gap or depth. If one pooled side is empty, the product for
 that orientation is zero. L includes all selected bars, even far edges
 and interior rows.
 
-Showers with any accepted endcap light keep the original grouping for G,
-with the leading index on one side and all remaining indices on the other.
-The edge sums for x4 through x7 retain this original grouping.
-The [edge selection comparison](../../../agents_record/2026-12-24-c0-gap-geometry.md)
+For mixed showers, pool every outermost row at the leading index on one
+side and every other outermost row on the other side. The edge sums used
+by x4 through x7 keep their original definitions in every region. In
+particular, the endcap x7 mismatch uses all edges even when x3 uses only
+facing edges. The [barrel comparison](../../../agents_record/2026-12-24-c0-gap-geometry.md)
 records the checks with the original D.
 
 ### How D differs from G
@@ -219,7 +237,8 @@ Use `charged_ecal_input_energy` for C. The original `ecal_c0_assigned_energy`
 field continues to contain A. Older tuples from the
 [December 21 installation](../../../agents_record/2026-12-21-bp-c0-installation.md)
 used L/A. Before the split, barrel slot [2] held F(G) + D and [6] was
-zero. The schema alone cannot identify the fitted model. Check the
+zero. Through `d78137b`, pure endcap x3 included all outermost rows.
+The schema alone cannot identify the fitted model. Check the
 production revision before applying coefficients to saved inputs.
 A negative status leaves the original observation routing in place.
 A missing charged observation still invokes the normal earlier-stage
