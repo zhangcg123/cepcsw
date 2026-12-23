@@ -24,6 +24,15 @@ unsigned crystal(unsigned pair, unsigned view, unsigned m, unsigned s, unsigned 
 } // namespace
 
 int main() {
+  static_assert(EcalC0{}.inputs.size() == 9);
+  for (int group = 0; group < 8; ++group) {
+    const auto& beta = c0::response[group].beta;
+    if (group % 2) {
+      assert(beta[7] == 0. && beta[8] == 0. && beta[9] > 0.);
+    } else {
+      assert(beta[7] > 0. && beta[8] != 0. && beta[9] == 0.);
+    }
+  }
   Hits barrel, endcap, hcalHits;
   edm4hep::TrackCollection tracks;
   edm4hep::ClusterCollection ecal, hcal;
@@ -83,6 +92,7 @@ int main() {
   close(first.inputs[2], .1740266579888399);
   close(first.inputs[6], 0.);
   close(first.inputs[7], 0.);
+  close(first.inputs[8], 0.);
   close(first.energy, 55.64161975302936);
   close(first.nominalSigma, 0.6752768988001591);
   close(first.sigma, 1.3800836888124333);
@@ -142,7 +152,9 @@ int main() {
     bar(hits, crystal(2, 0, 2, 7, 4), charged.position, 12);
     calibrateEcalC0({{t, charged, empty, second}}, &hits, &endcap, pfos, ecal, &hcal);
     assert(second.status == EcalC0::Applied && second.group == 1);
-    close(second.inputs[6], std::sqrt(3.) / 16.);
+    close(second.inputs[6], 0.);
+    close(second.inputs[7], 0.);
+    close(second.inputs[8], std::sqrt(3.) / 16.);
   };
   dip(24);
   close(second.energy, 36.50448779761314);
@@ -162,6 +174,15 @@ int main() {
   calibrateEcalC0({{t, mixed, empty, second}}, &gaps, &cap, pfos, ecal, &hcal);
   close(second.local, 18.);
   close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12. * 4.) / 18.));
+  close(second.inputs[6], 0.);
+  close(second.inputs[7], 0.);
+
+  // An exact 16 + 16 GeV tie uses the endcap depth terms.
+  bar(cap, 29u | (2u << 6) | (2u << 13) | (8u << 25), mixed.position, 14);
+  calibrateEcalC0({{t, mixed, empty, second}}, &gaps, &cap, pfos, ecal, &hcal);
+  assert(second.status == EcalC0::Applied && second.group == 0);
+  close(second.inputs[7], .03 * (141. / 32. - 4.));
+  close(second.inputs[8], 0.);
 
   auto other = tracks.create();
   ip.phi = -2.35619449;
@@ -184,6 +205,7 @@ int main() {
   close(second.local, 50);
   close(second.inputs[4], -.2);
   close(second.inputs[7], .03 * (.16 - 4));
+  close(second.inputs[8], 0.);
   close(second.energy, 50.85496934696842);
   close(second.nominalSigma, .12437878305944224);
   close(second.sigma, .4327634642137451);
@@ -219,6 +241,7 @@ int main() {
     assert(second.status == EcalC0::Applied && second.group == 0);
     close(second.local, 8.);
     close(second.inputs[6], std::sqrt(12.) / 8.);
+    close(second.inputs[8], 0.);
     return second.inputs[2];
   };
   const double endcapSharing = std::sqrt(12.) / 8.;

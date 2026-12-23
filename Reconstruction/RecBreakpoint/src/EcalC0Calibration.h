@@ -25,7 +25,7 @@ struct EcalC0 {
   int status = Inactive, group = -1;
   double assigned = missing, local = missing, earlyHcal = missing;
   double energy = missing, nominalSigma = missing, sigma = missing;
-  std::array<double, 8> inputs{}; // Barrel x3 = F(G), x7 = D, x8 = 0. Endcap uses all eight.
+  std::array<double, 9> inputs{}; // x7 and x8 are endcap-only. Barrel depth deficit D is x9.
 };
 
 struct C0Shower {

@@ -75,13 +75,16 @@ The KF calorimeter entrance still defines the separate neutral window.
 
 Each electron enters one of eight groups. Use barrel if more than half of
 L is in the barrel. The L/C boundaries are 0.95, 0.975 and 1.0, with
-equality assigned to the upper bin. The fit has seven slopes in each barrel
-group and eight in each endcap group, plus one intercept per group.
+equality assigned to the upper bin. This rule also selects the group for
+mixed showers. Exactly half barrel light selects an endcap group.
+The nine numbered inputs have seven active slopes in each barrel group
+(x1–x6 and x9) and eight in each endcap group (x1–x8), plus one intercept
+per group. Inactive inputs and their coefficients are zero.
 
 For one electron the response is
 
 ```text
-g  = beta[0] + sum_j beta[j] x[j]
+g  = beta[0] + sum(j=1..9) beta[j] xⱼ
 C₀ = L exp(clip(g, center − 0.15, center + 0.15))
 ```
 
@@ -111,8 +114,9 @@ Normalize light fractions by L.
 | x4 | Excess one-sided edge light, the sum of squared differences of the square roots of the two edge fractions. |
 | x5 | Sharing across segments at equal depth summed over all rows, less half the light in the inward neighbor row. |
 | x6 | Edge light in the final three crossed pairs. |
-| x7 | Barrel groups use the edge-weighted depth deficit D. Endcap groups use opposing edge light shared across all depths minus the part coincident at the same depth. |
-| x8 | Endcap only. 0.03 times the energy-weighted mean pair index (0–8) minus 0.12. |
+| x7 | Endcap groups only. Depth mismatch between the edge-light profiles on the two sides. |
+| x8 | Endcap groups only. 0.03 times the energy-weighted mean pair index (0–8) minus 0.12. |
+| x9 | Barrel groups only. Edge-weighted depth deficit D. |
 
 ### Which edges enter G?
 
@@ -154,12 +158,26 @@ and interior rows.
 
 For mixed showers, pool every outermost row at the leading index on one
 side and every other outermost row on the other side. The edge sums used
-by x4 through x7 keep their original definitions in every region. In
-particular, the endcap x7 mismatch uses all edges even when x3 uses only
+by x4–x7 and x9 include all outermost rows, even when x3 uses only
 facing edges. The [barrel comparison](../../../agents_record/2026-12-24-c0-gap-geometry.md)
 records the checks with the original D.
 
-### How D differs from G
+### Endcap depth mismatch (x7)
+
+For each orientation and pair j, sum the outermost-row energies separately
+for the leading segment and all remaining segments. Divide each sum by L
+to obtain aⱼ and bⱼ, respectively. Compare the sharing obtained by pooling
+all depths with the sharing obtained by matching depths first.
+
+```text
+x7 = Σ_views max(0, √((Σⱼ aⱼ)(Σⱼ bⱼ)) − Σⱼ √(aⱼ bⱼ))
+```
+
+Proportional depth profiles give zero. If light on the two sides peaks at
+different depths, the same-depth overlap decreases and x7 grows. This
+calculation uses no comparison with the neighboring layers.
+
+### Barrel depth deficit D (x9)
 
 G pools edge light across depths. D measures a dip within a single layer
 and then sums over the 18 layers. Let pᵢ be all selected light in layer i
@@ -173,7 +191,7 @@ dipᵢ = max(0, (pᵢ₋₁ + pᵢ₊₁)/2 − pᵢ)
 D    = Σᵢ dipᵢ (aᵢ + bᵢ) 2√(aᵢ bᵢ) / max(pᵢ, 10⁻⁶)²
 ```
 
-In the barrel, the contribution to g is **β₃ F(G) + β₇ D**. Fit these
+In the barrel, the contribution to g is **β₃ F(G) + β₉ D**. Fit these
 two nonnegative slopes jointly with the other inputs in each group.
 The same edge light can inform both terms. BP110 still receives one
 energy and one error per shower. The [refit and checks](../../../agents_record/2026-12-24-c0-separate-gap-depth.md)
@@ -229,17 +247,25 @@ All fields have prefix `ecal_c0_`. Use the energy and errors only for status 1.
 | `status` | 1 applied, 0 inactive, −1 no usable observation, −2 missing banks, −3 invalid readout, −4 no IP direction, −5 local energy ≤ 1 GeV |
 | `group` | Index in the table, or −1 |
 | `assigned_energy`, `local_energy`, `early_hcal_energy` | A, L and H in GeV |
-| `inputs[8]` | x1 through x8. Barrel slots [2] and [6] store F(G) and D respectively, with [7] zero. Endcap slots keep their previous meanings. |
+| `inputs[9]` | Nine doubles, x1 through x9. Slot [2] contains F(G) or G. Slots [6], [7] and [8] contain endcap depth mismatch, endcap shifted mean depth and barrel D, respectively. |
 | `energy` | C₀ in GeV |
 | `nominal_energy_error`, `energy_error` | σ₀ and σ_used in GeV |
 
 Use `charged_ecal_input_energy` for C. The original `ecal_c0_assigned_energy`
-field continues to contain A. Older tuples from the
-[December 21 installation](../../../agents_record/2026-12-21-bp-c0-installation.md)
-used L/A. Before the split, barrel slot [2] held F(G) + D and [6] was
-zero. Through `d78137b`, pure endcap x3 included all outermost rows.
-The schema alone cannot identify the fitted model. Check the
-production revision before applying coefficients to saved inputs.
+field continues to contain A. Check both the array length and production
+revision before reading older tuples.
+
+| Revision | Length | Barrel x3, x7 and x9 |
+|---|---:|---|
+| Through `98c7e46` | 8 | x3 held F(G) + D and x7 was zero. D cannot be recovered separately from that sum. |
+| `d78137b` through `af46feb` | 8 | x3 held F(G). For barrel groups only, move the saved x7 to x9 and zero x7 when converting to the nine-input layout. |
+| Current source | 9 | x3 holds F(G), x7 is zero and x9 holds D. |
+
+Endcap groups keep x7 and x8 in both layouts. Pad their old arrays with a
+zero x9. The [December 21 installation](../../../agents_record/2026-12-21-bp-c0-installation.md)
+used L/A. Through `d78137b`, pure endcap x3 included all outermost rows.
+Reindexing an old array cannot reproduce changes to the calibration itself.
+
 A negative status leaves the original observation routing in place.
 A missing charged observation still invokes the normal earlier-stage
 fallback. The response never creates a measurement from neutral energy alone.

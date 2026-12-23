@@ -265,9 +265,11 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
                 oneSided,
                 allRows - .5 * nextRow,
                 late,
-                barrel ? deficit : mismatch,
-                barrel ? 0. : .03 * (depth - 4.)};
+                barrel ? 0. : mismatch,
+                barrel ? 0. : .03 * (depth - 4.),
+                deficit};
   const auto& model = c0::response[out.group];
+  static_assert(std::size(c0::response[0].beta) == EcalC0{}.inputs.size() + 1);
   const double correction =
       std::inner_product(out.inputs.begin(), out.inputs.end(), model.beta + 1, model.beta[0]);
   out.energy = p.local * std::exp(std::clamp(correction, model.center - .15, model.center + .15));

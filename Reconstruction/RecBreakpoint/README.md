@@ -909,9 +909,11 @@ Without C₀ that flag identifies a native charged-plus-neutral sum. Either
 total has beam and ECAL mask 3, with one terminal energy observation.
 Use `charged_ecal_input_energy` for the charged reference C. The diagnostic
 `ecal_c0_assigned_energy` retains the native sum of charged and collected neutral energies.
-In barrel groups, `ecal_c0_inputs[2]` stores transformed edge sharing
-and `ecal_c0_inputs[6]` stores the depth deficit. Endcap groups store G
-directly in slot 2. Pure barrel and pure endcap showers use facing edges
+The nine entries of `ecal_c0_inputs` use zero-based indexing. Slot 2 stores
+F(G) for barrel groups and G for endcap groups. Slots 6 and 7 store endcap
+depth mismatch and shifted mean depth. Slot 8 stores the barrel depth
+deficit D. Inactive slots are zero. Older tuples have eight entries.
+Pure barrel and pure endcap showers use facing edges
 for G. Mixed showers retain all outermost rows. See the
 [geometry rule](docs/ecal-c0.md#which-edges-enter-g) and
 [tuple history](docs/ecal-c0.md#flat-tuple) before reusing saved inputs.
