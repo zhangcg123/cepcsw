@@ -75,7 +75,7 @@ The KF calorimeter entrance still defines the separate neutral window.
 
 Each electron enters one of eight groups. Use barrel if more than half of
 L is in the barrel. The L/C boundaries are 0.95, 0.975 and 1.0, with
-equality assigned to the upper bin. The fit has six slopes in each barrel
+equality assigned to the upper bin. The fit has seven slopes in each barrel
 group and eight in each endcap group, plus one intercept per group.
 
 For one electron the response is
@@ -90,10 +90,11 @@ after generator FSR plus its associated generator FSR photons once. That
 electron already carries the energy it will radiate as tracker eBrem.
 The response fit minimizes the robust residual in log energy jointly for
 all slopes and the intercept in each group. The center is the group's median
-training target. The frozen fit used 102,001 showers from 300 jobs with
-the earlier bar assignment. The new rectangle uses these same coefficients
-and scales. Truth enters the offline training and evaluation. Event
-processing uses only reconstructed inputs for the energy and its error.
+training target. The barrel refit uses the P–C rectangle and the geometry
+rule below on 82,007 barrel-group electrons from the original 300 training
+jobs. The four endcap groups retain their previous coefficients and error
+scales. Truth enters the offline training and evaluation. Event processing
+uses only reconstructed inputs for the energy and its error.
 
 The [implementation](../src/EcalC0Calibration.cpp) computes the following
 dimensionless inputs from 18 layers in nine crossed pairs. Rank modules and
@@ -106,11 +107,11 @@ Normalize light fractions by L.
 |---|---|
 | x1 | (E₁₆ + E₁₇ + H) / L, with no cap on either the last crossed pair or early HCAL fraction. |
 | x2 | ln(L/C), sensitive to differences between the local bar sum and charged cluster assignment. |
-| x3 | Barrel groups use −½ log(1 − min(0.99,2G)) + D. Endcap groups use G. See the boundary rule below. |
+| x3 | Barrel groups use F(G) = −½ log(1 − min(0.99,2G)). Endcap groups use G. |
 | x4 | Excess one-sided edge light, the sum of squared differences of the square roots of the two edge fractions. |
 | x5 | Sharing across segments at equal depth summed over all rows, less half the light in the inward neighbor row. |
 | x6 | Edge light in the final three crossed pairs. |
-| x7 | Endcap only. Opposing edge light shared across all depths minus the part coincident at the same depth. |
+| x7 | Barrel groups use the edge-weighted depth deficit D. Endcap groups use opposing edge light shared across all depths minus the part coincident at the same depth. |
 | x8 | Endcap only. 0.03 times the energy-weighted mean pair index (0–8) minus 0.12. |
 
 ### Which edges enter G?
@@ -136,11 +137,29 @@ and interior rows.
 
 Showers with any accepted endcap light keep the original grouping for G,
 with the leading index on one side and all remaining indices on the other.
-The depth deficit D and inputs x4 through x7 retain this original grouping
-for every shower. D compares each layer's full light with the mean of its
-two neighbors and weights positive deficits using that layer's edge light.
+The edge sums for x4 through x7 retain this original grouping.
 The [edge selection comparison](../../../agents_record/2026-12-24-c0-gap-geometry.md)
 records the checks with the original D.
+
+### How D differs from G
+
+G pools edge light across depths. D measures a dip within a single layer
+and then sums over the 18 layers. Let pᵢ be all selected light in layer i
+divided by L. Let aᵢ and bᵢ be the outermost-row light in the leading and
+remaining segments of that layer's view, each divided by L. Include the
+far edges here. At either end of the stack, repeat the end layer for
+the missing neighbor.
+
+```text
+dipᵢ = max(0, (pᵢ₋₁ + pᵢ₊₁)/2 − pᵢ)
+D    = Σᵢ dipᵢ (aᵢ + bᵢ) 2√(aᵢ bᵢ) / max(pᵢ, 10⁻⁶)²
+```
+
+In the barrel, the contribution to g is **β₃ F(G) + β₇ D**. Fit these
+two nonnegative slopes jointly with the other inputs in each group.
+The same edge light can inform both terms. BP110 still receives one
+energy and one error per shower. The [refit and checks](../../../agents_record/2026-12-24-c0-separate-gap-depth.md)
+compare this with forcing the two slopes to be equal.
 
 ## How large is the error after C₀?
 
@@ -166,13 +185,13 @@ factor allows BP to give a poorly assigned shower less weight.
 | Group | Region | L/C | k without neutral | k with neutral |
 |---:|---|---|---:|---:|
 | 0 | Endcap | < 0.95 | 1.303 | 1.525 |
-| 1 | Barrel | < 0.95 | 1.217 | 2.041 |
+| 1 | Barrel | < 0.95 | 1.216 | 2.066 |
 | 2 | Endcap | [0.95, 0.975) | 1.028 | 1.781 |
-| 3 | Barrel | [0.95, 0.975) | 1.287 | 2.826 |
+| 3 | Barrel | [0.95, 0.975) | 1.279 | 2.912 |
 | 4 | Endcap | [0.975, 1) | 3.479 | 2.751 |
-| 5 | Barrel | [0.975, 1) | 1.027 | 3.839 |
+| 5 | Barrel | [0.975, 1) | 1.025 | 3.825 |
 | 6 | Endcap | ≥ 1 | 9.289 | 1.757 |
-| 7 | Barrel | ≥ 1 | 13.580 | 2.048 |
+| 7 | Barrel | ≥ 1 | 13.474 | 2.044 |
 
 The [frozen parameters](../src/EcalC0Parameters.h) include the complete
 coefficients, error factors and TDR_o1_v01 endcap crystal extents. They
@@ -192,14 +211,16 @@ All fields have prefix `ecal_c0_`. Use the energy and errors only for status 1.
 | `status` | 1 applied, 0 inactive, −1 no usable observation, −2 missing banks, −3 invalid readout, −4 no IP direction, −5 local energy ≤ 1 GeV |
 | `group` | Index in the table, or −1 |
 | `assigned_energy`, `local_energy`, `early_hcal_energy` | A, L and H in GeV |
-| `inputs[8]` | x1 through x8, with zeros in unused barrel columns |
+| `inputs[8]` | x1 through x8. Barrel slots [2] and [6] store F(G) and D respectively, with [7] zero. Endcap slots keep their previous meanings. |
 | `energy` | C₀ in GeV |
 | `nominal_energy_error`, `energy_error` | σ₀ and σ_used in GeV |
 
 Use `charged_ecal_input_energy` for C. The original `ecal_c0_assigned_energy`
 field continues to contain A. Older tuples from the
 [December 21 installation](../../../agents_record/2026-12-21-bp-c0-installation.md)
-used L/A. The schema alone cannot identify the fitted model.
+used L/A. Before the split, barrel slot [2] held F(G) + D and [6] was
+zero. The schema alone cannot identify the fitted model. Check the
+production revision before applying coefficients to saved inputs.
 A negative status leaves the original observation routing in place.
 A missing charged observation still invokes the normal earlier-stage
 fallback. The response never creates a measurement from neutral energy alone.

@@ -80,15 +80,17 @@ int main() {
   close(first.inputs[0], .03);
   close(first.inputs[1], std::log(50. / 47.));
   close(first.inputs[2], .1740266579888399);
-  close(first.energy, 55.81290024008461);
-  close(first.nominalSigma, .6999869553568746);
-  close(first.sigma, 1.4334200462730067);
+  close(first.inputs[6], 0.);
+  close(first.inputs[7], 0.);
+  close(first.energy, 55.64161975302936);
+  close(first.nominalSigma, 0.6752768988001591);
+  close(first.sigma, 1.3800836888124333);
   // The neutral tag changes the error scale. Neutral energy is diagnostic only.
   NeutralLossCandidate empty;
   calibrateEcalC0({{t, charged, empty, second}}, &barrel, &endcap, pfos, ecal, &hcal);
   close(second.assigned, 47);
   close(second.energy, first.energy);
-  close(second.sigma, second.nominalSigma * 13.57985153401788);
+  close(second.sigma, second.nominalSigma * 13.47411962361257);
   // Two edge deposits at different depths give no same-layer dip. Only G can contribute.
   const auto edgeInput = [&](unsigned a, unsigned b) {
     Hits edges;
@@ -129,15 +131,28 @@ int main() {
   calibrateEcalC0({{t, charged, empty, second}}, &gaps, &endcap, pfos, ecal, &hcal);
   close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12. * 3.) / 16.));
 
-  // A neighbor's far edge contributes to D and x4, but leaves G zero.
-  Hits dip;
-  bar(dip, crystal(1, 0, 2, 7, 4), charged.position, 12);
-  bar(dip, crystal(1, 1, 2, 7, 0), charged.position, 6);
-  bar(dip, crystal(1, 1, 3, 7, 24), charged.position, 2);
-  bar(dip, crystal(2, 0, 2, 7, 4), charged.position, 12);
-  calibrateEcalC0({{t, charged, empty, second}}, &dip, &endcap, pfos, ecal, &hcal);
-  close(second.inputs[2], std::sqrt(3.) / 16.);
+  // Keep the 12, 8, 12 GeV depth dip fixed while moving the neighbor's
+  // light from its far edge to the facing edge. Only x3 may change.
+  const auto dip = [&](unsigned row) {
+    Hits hits;
+    bar(hits, crystal(1, 0, 2, 7, 4), charged.position, 12);
+    bar(hits, crystal(1, 1, 2, 7, 18), charged.position, 6);
+    bar(hits, crystal(1, 1, 3, 7, row), charged.position, 2);
+    bar(hits, crystal(2, 0, 2, 7, 4), charged.position, 12);
+    calibrateEcalC0({{t, charged, empty, second}}, &hits, &endcap, pfos, ecal, &hcal);
+    assert(second.status == EcalC0::Applied && second.group == 1);
+    close(second.inputs[6], std::sqrt(3.) / 16.);
+  };
+  dip(24);
+  close(second.energy, 36.50448779761314);
+  close(second.inputs[2], 0.);
   close(second.inputs[3], (8. - 2 * std::sqrt(12.)) / 32.);
+  const auto far = second;
+  dip(0);
+  close(second.energy, 38.24131093095784);
+  close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12.) / 32.));
+  for (std::size_t k = 0; k < second.inputs.size(); ++k)
+    if (k != 2) close(second.inputs[k], far.inputs[k]);
   // A positive endcap contribution keeps the original mixed-shower grouping.
   auto mixed = charged;
   mixed.position = {1181.7f, 1075.f, 3220};

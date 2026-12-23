@@ -225,7 +225,7 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
       }
     }
     const double g = std::sqrt(u * w);
-    // Only G changes. D and the other inputs retain their original edge sums.
+    // The facing-edge rule applies to G alone. D uses the original layer sums.
     sharing += p.hasEndcap ? g : std::sqrt(facing[0] * facing[1]) / p.local;
     mismatch += std::max(0., g - overlap);
     oneSided += std::max(0., u + w - 2 * g);
@@ -234,11 +234,11 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
   for (int j = 0; j < 9; ++j) depth += j * (layer(2 * j) + layer(2 * j + 1));
   out.inputs = {layer(16) + layer(17) + out.earlyHcal / p.local,
                 std::log(ratio),
-                barrel ? -.5 * std::log1p(-std::min(.99, 2 * sharing)) + deficit : sharing,
+                barrel ? -.5 * std::log1p(-std::min(.99, 2 * sharing)) : sharing,
                 oneSided,
                 allRows - .5 * nextRow,
                 late,
-                barrel ? 0. : mismatch,
+                barrel ? deficit : mismatch,
                 barrel ? 0. : .03 * (depth - 4.)};
   const auto& model = c0::response[out.group];
   const double correction =
