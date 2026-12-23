@@ -17,6 +17,9 @@ void bar(Hits& hits, unsigned id, edm4hep::Vector3f pos, float e) {
 void close(double a, double b) {
   assert(std::abs(a - b) < 1.e-9);
 }
+unsigned crystal(unsigned pair, unsigned view, unsigned m, unsigned s, unsigned row) {
+  return 20u | (m << 5) | (s << 10) | (pair << 14) | (view << 19) | (row << 25);
+}
 } // namespace
 
 int main() {
@@ -55,11 +58,10 @@ int main() {
     p.addToClusters(hc);
   }
   const auto add = [&](unsigned layer, unsigned view, unsigned m, unsigned row, float energy) {
-    bar(barrel, 20u | (m << 5) | (7u << 10) | (layer << 14) | (view << 19) | (row << 25), {1900, 0, 0},
-        energy);
+    bar(barrel, crystal(layer, view, m, 7, row), {1900, 0, 0}, energy);
   };
   add(1, 0, 2, 4, 13);
-  add(1, 1, 2, 0, 12);
+  add(1, 1, 2, 18, 12); // Last row of module 2 faces row zero of module 3.
   add(1, 1, 3, 0, 4);
   add(2, 1, 2, 1, 11);
   add(2, 0, 2, 2, 9.5f);
@@ -87,6 +89,55 @@ int main() {
   close(second.assigned, 47);
   close(second.energy, first.energy);
   close(second.sigma, second.nominalSigma * 13.57985153401788);
+  // Two edge deposits at different depths give no same-layer dip. Only G can contribute.
+  const auto edgeInput = [&](unsigned a, unsigned b) {
+    Hits edges;
+    bar(edges, a, charged.position, 6);
+    bar(edges, b, charged.position, 2);
+    calibrateEcalC0({{t, charged, empty, second}}, &edges, &endcap, pfos, ecal, &hcal);
+    assert(second.status == EcalC0::Applied);
+    return second.inputs[2];
+  };
+  const double shared = -.5 * std::log1p(-2 * std::sqrt(6. * 2.) / 8.);
+  const auto lastModule = crystal(9, 1, 31, 7, 20), firstModule = crystal(1, 1, 0, 7, 0);
+  close(edgeInput(lastModule, firstModule), shared);
+  close(edgeInput(firstModule, lastModule), shared);
+  close(edgeInput(lastModule, crystal(1, 1, 0, 8, 0)), 0);  // Different stave.
+  close(edgeInput(lastModule, crystal(1, 1, 0, 7, 18)), 0); // Wrong edge.
+  close(edgeInput(lastModule, crystal(1, 1, 1, 7, 0)), 0);  // Non-adjacent module.
+  close(edgeInput(crystal(1, 0, 3, 7, 23), crystal(9, 0, 3, 8, 0)), shared);
+  close(edgeInput(crystal(1, 0, 3, 7, 23), crystal(9, 0, 4, 8, 0)), 0);
+  close(edgeInput(crystal(1, 0, 3, 14, 23), crystal(9, 0, 3, 0, 0)), 0); // No z wrap.
+
+  // Pool both matched gaps in this view before taking the square root.
+  Hits gaps;
+  bar(gaps, crystal(1, 1, 2, 7, 0), charged.position, 6);
+  bar(gaps, crystal(2, 1, 1, 7, 24), charged.position, 2);
+  bar(gaps, crystal(3, 1, 2, 7, 20), charged.position, 4);
+  bar(gaps, crystal(4, 1, 3, 7, 0), charged.position, 1);
+  bar(gaps, crystal(5, 1, 4, 7, 0), charged.position, 1); // Unrelated module.
+  bar(gaps, crystal(6, 1, 2, 8, 0), charged.position, 2); // Unpaired leading edge.
+  calibrateEcalC0({{t, charged, empty, second}}, &gaps, &endcap, pfos, ecal, &hcal);
+  close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(10. * 3.) / 16.));
+
+  // Two first rows do not face each other. G vanishes, but the original D and x4 remain.
+  Hits dip;
+  bar(dip, crystal(1, 0, 2, 7, 4), charged.position, 12);
+  bar(dip, crystal(1, 1, 2, 7, 0), charged.position, 6);
+  bar(dip, crystal(1, 1, 3, 7, 0), charged.position, 2);
+  bar(dip, crystal(2, 0, 2, 7, 4), charged.position, 12);
+  calibrateEcalC0({{t, charged, empty, second}}, &dip, &endcap, pfos, ecal, &hcal);
+  close(second.inputs[2], std::sqrt(3.) / 16.);
+  close(second.inputs[3], (8. - 2 * std::sqrt(12.)) / 32.);
+  // A positive endcap contribution keeps the original mixed-shower grouping.
+  auto mixed = charged;
+  mixed.position = {1181.7f, 1075.f, 3220};
+  Hits cap;
+  bar(cap, 29u | (2u << 6) | (2u << 13) | (9u << 25), mixed.position, 2);
+  calibrateEcalC0({{t, mixed, empty, second}}, &gaps, &cap, pfos, ecal, &hcal);
+  close(second.local, 18.);
+  close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12. * 4.) / 18.));
+
   auto other = tracks.create();
   ip.phi = -2.35619449;
   ip.tanLambda = 3220.f / std::hypot(1181.7f, 1075.f);

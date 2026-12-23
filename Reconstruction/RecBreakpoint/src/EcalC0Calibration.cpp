@@ -27,6 +27,7 @@ struct Bar {
   double energy;
   int pair, view, edge;
   int segment[2];
+  bool firstRow;
 };
 struct Profile {
   Ray ip, center;
@@ -34,6 +35,7 @@ struct Profile {
   double phi = 0, halfPhi = 0, cot = 0, halfCot = 0;
   std::vector<Bar> bars;
   double local = 0, barrel = 0;
+  bool hasEndcap = false;
   // Assign the leading module and stave using both orientations.
   double segments[2][48]{};
   double layers[18]{};
@@ -115,10 +117,12 @@ bool collectBars(std::vector<Profile>& profiles, const edm4hep::CalorimeterHitCo
     const int m = barrel ? (id >> 5) & 31 : (id >> 6) & 127;
     const int s = barrel ? (id >> 10) & 15 : (id >> 13) & 127;
     int edge;
+    bool firstRow = false;
     if (barrel) {
       const int row = id >> 25, end = view ? last[m % 2][pair] : 23;
       if (row > end) return false;
       edge = std::min(row, end - row);
+      firstRow = row == 0;
     } else {
       if (m >= 11 || s >= 11) return false;
       const auto index = c0::spanByPair[c0::segment[m][s][view]][pair];
@@ -127,9 +131,10 @@ bool collectBars(std::vector<Profile>& profiles, const edm4hep::CalorimeterHitCo
       edge = index ? int(std::nearbyint(std::max(0., std::min(u - span.low, span.high - u)) / 15.2)) : 30;
     }
     const int shift = barrel ? 0 : 32;
-    owner->bars.push_back({energy, pair, view, edge, {m + shift, s + shift}});
+    owner->bars.push_back({energy, pair, view, edge, {m + shift, s + shift}, firstRow});
     owner->local += energy;
     if (barrel) owner->barrel += energy;
+    else owner->hasEndcap = true;
     owner->segments[0][m + shift] += energy;
     owner->segments[1][s + shift] += energy;
     owner->layers[2 * pair + view] += energy;
@@ -171,8 +176,33 @@ double earlyHcal(const C0Shower& shower, const edm4hep::ReconstructedParticleCol
   return 4. * sum;
 }
 
-// Rows zero and one are the outermost two crystal rows. In each view compare
-// the leading segment with the union of the others at each crossed pair.
+// Match the two ends of each barrel gap across all nine depths of this view.
+// View 0 crosses staves at fixed module. View 1 crosses modules at fixed stave.
+double facingSharing(const Profile& p, int view, int main) {
+  struct Gap { double leading = 0, adjacent = 0; };
+  Gap gaps[32][2]{}; // Other coordinate, then first/last edge of the leading segment.
+  for (const auto& bar : p.bars) {
+    if (bar.view != view || bar.edge != 0) continue;
+    const int segment = bar.segment[1 - view];
+    auto& edges = gaps[bar.segment[view]];
+    if (segment == main) {
+      edges[bar.firstRow].leading += bar.energy;
+    } else {
+      int neighbor = segment + (bar.firstRow ? -1 : 1);
+      if (view == 1) neighbor = (neighbor + 32) % 32;
+      if (neighbor == main) edges[!bar.firstRow].adjacent += bar.energy;
+    }
+  }
+  double u = 0, w = 0;
+  for (const auto& edges : gaps)
+    for (const auto& gap : edges)
+      if (gap.leading > 0 && gap.adjacent > 0) {
+        u += gap.leading;
+        w += gap.adjacent;
+      }
+  return std::sqrt(u * w) / p.local;
+}
+
 void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
   const bool barrel = p.barrel > .5 * p.local;
   const double ratio = p.local / charged;
@@ -208,7 +238,8 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
       }
     }
     const double g = std::sqrt(u * w);
-    sharing += g;
+    // Only G changes. D and the other inputs retain their original edge sums.
+    sharing += p.hasEndcap ? g : facingSharing(p, v, main);
     mismatch += std::max(0., g - overlap);
     oneSided += std::max(0., u + w - 2 * g);
   }
