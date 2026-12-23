@@ -102,29 +102,38 @@ int main() {
   const auto lastModule = crystal(9, 1, 31, 7, 20), firstModule = crystal(1, 1, 0, 7, 0);
   close(edgeInput(lastModule, firstModule), shared);
   close(edgeInput(firstModule, lastModule), shared);
-  close(edgeInput(lastModule, crystal(1, 1, 0, 8, 0)), 0);  // Different stave.
-  close(edgeInput(lastModule, crystal(1, 1, 0, 7, 18)), 0); // Wrong edge.
+  // The facing rows can have light at different staves or different modules.
+  close(edgeInput(lastModule, crystal(1, 1, 0, 8, 0)), shared);
+  close(edgeInput(lastModule, crystal(1, 1, 0, 7, 18)), 0); // Far edge.
   close(edgeInput(lastModule, crystal(1, 1, 1, 7, 0)), 0);  // Non-adjacent module.
   close(edgeInput(crystal(1, 0, 3, 7, 23), crystal(9, 0, 3, 8, 0)), shared);
-  close(edgeInput(crystal(1, 0, 3, 7, 23), crystal(9, 0, 4, 8, 0)), 0);
+  close(edgeInput(crystal(1, 0, 3, 7, 23), crystal(9, 0, 4, 8, 0)), shared);
+  close(edgeInput(crystal(1, 0, 3, 7, 23), crystal(9, 0, 3, 8, 23)), 0); // Far edge.
+  // The two gaps bordering the leading module feed the same view.
+  close(edgeInput(lastModule, crystal(1, 1, 30, 7, 18)), shared);
+  close(edgeInput(lastModule, crystal(1, 1, 30, 7, 0)), 0);
   close(edgeInput(crystal(1, 0, 3, 14, 23), crystal(9, 0, 3, 0, 0)), 0); // No z wrap.
+  // At the two ends of the barrel only the inward boundary has a neighbor.
+  close(edgeInput(crystal(1, 0, 3, 0, 0), crystal(9, 0, 3, 1, 0)), 0);
+  close(edgeInput(crystal(1, 0, 3, 14, 23), crystal(9, 0, 3, 13, 23)), 0);
+  close(edgeInput(crystal(1, 0, 3, 14, 0), crystal(9, 0, 3, 13, 23)), shared);
 
-  // Pool both matched gaps in this view before taking the square root.
+  // Pool all eligible rows in the view, including the last deposit on its own.
   Hits gaps;
   bar(gaps, crystal(1, 1, 2, 7, 0), charged.position, 6);
   bar(gaps, crystal(2, 1, 1, 7, 24), charged.position, 2);
   bar(gaps, crystal(3, 1, 2, 7, 20), charged.position, 4);
   bar(gaps, crystal(4, 1, 3, 7, 0), charged.position, 1);
   bar(gaps, crystal(5, 1, 4, 7, 0), charged.position, 1); // Unrelated module.
-  bar(gaps, crystal(6, 1, 2, 8, 0), charged.position, 2); // Unpaired leading edge.
+  bar(gaps, crystal(6, 1, 2, 8, 0), charged.position, 2);
   calibrateEcalC0({{t, charged, empty, second}}, &gaps, &endcap, pfos, ecal, &hcal);
-  close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(10. * 3.) / 16.));
+  close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12. * 3.) / 16.));
 
-  // Two first rows do not face each other. G vanishes, but the original D and x4 remain.
+  // A neighbor's far edge contributes to D and x4, but leaves G zero.
   Hits dip;
   bar(dip, crystal(1, 0, 2, 7, 4), charged.position, 12);
   bar(dip, crystal(1, 1, 2, 7, 0), charged.position, 6);
-  bar(dip, crystal(1, 1, 3, 7, 0), charged.position, 2);
+  bar(dip, crystal(1, 1, 3, 7, 24), charged.position, 2);
   bar(dip, crystal(2, 0, 2, 7, 4), charged.position, 12);
   calibrateEcalC0({{t, charged, empty, second}}, &dip, &endcap, pfos, ecal, &hcal);
   close(second.inputs[2], std::sqrt(3.) / 16.);

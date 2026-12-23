@@ -176,31 +176,15 @@ double earlyHcal(const C0Shower& shower, const edm4hep::ReconstructedParticleCol
   return 4. * sum;
 }
 
-// Match the two ends of each barrel gap across all nine depths of this view.
-// View 0 crosses staves at fixed module. View 1 crosses modules at fixed stave.
-double facingSharing(const Profile& p, int view, int main) {
-  struct Gap { double leading = 0, adjacent = 0; };
-  Gap gaps[32][2]{}; // Other coordinate, then first/last edge of the leading segment.
-  for (const auto& bar : p.bars) {
-    if (bar.view != view || bar.edge != 0) continue;
-    const int segment = bar.segment[1 - view];
-    auto& edges = gaps[bar.segment[view]];
-    if (segment == main) {
-      edges[bar.firstRow].leading += bar.energy;
-    } else {
-      int neighbor = segment + (bar.firstRow ? -1 : 1);
-      if (view == 1) neighbor = (neighbor + 32) % 32;
-      if (neighbor == main) edges[!bar.firstRow].adjacent += bar.energy;
-    }
-  }
-  double u = 0, w = 0;
-  for (const auto& edges : gaps)
-    for (const auto& gap : edges)
-      if (gap.leading > 0 && gap.adjacent > 0) {
-        u += gap.leading;
-        w += gap.adjacent;
-      }
-  return std::sqrt(u * w) / p.local;
+// An edge borders a leading barrel gap even when the row across it is dark.
+bool bordersLeadingGap(const Bar& bar, int main) {
+  const int segment = bar.segment[1 - bar.view];
+  int across = segment + (bar.firstRow ? -1 : 1);
+  if (bar.view == 1)
+    across = (across + 32) % 32; // Modules wrap in azimuth.
+  else if (across < 0 || across >= 15)
+    return false; // Outer z face of the barrel.
+  return segment == main || across == main;
 }
 
 void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
@@ -212,13 +196,16 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
   for (int v = 0; v < 2; ++v) {
     const auto& segments = p.segments[1 - v];
     const int main = std::max_element(std::begin(segments), std::end(segments)) - segments;
-    double edge[2][9]{}, total[2][9]{};
+    double edge[2][9]{}, total[2][9]{}, facing[2]{};
     for (const auto& bar : p.bars) {
       if (bar.view != v) continue;
       const int side = bar.segment[1 - v] != main;
       const double weight = bar.energy / p.local;
       total[side][bar.pair] += weight;
-      if (bar.edge == 0) edge[side][bar.pair] += weight;
+      if (bar.edge == 0) {
+        edge[side][bar.pair] += weight;
+        if (!p.hasEndcap && bordersLeadingGap(bar, main)) facing[side] += bar.energy;
+      }
       if (bar.edge == 1) nextRow += weight;
     }
     double u = 0, w = 0, overlap = 0;
@@ -239,7 +226,7 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
     }
     const double g = std::sqrt(u * w);
     // Only G changes. D and the other inputs retain their original edge sums.
-    sharing += p.hasEndcap ? g : facingSharing(p, v, main);
+    sharing += p.hasEndcap ? g : std::sqrt(facing[0] * facing[1]) / p.local;
     mismatch += std::max(0., g - overlap);
     oneSided += std::max(0., u + w - 2 * g);
   }

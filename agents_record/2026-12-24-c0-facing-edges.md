@@ -1,11 +1,12 @@
 # C₀ barrel edge sharing
 
-The [source rule for G](../Reconstruction/RecBreakpoint/docs/ecal-c0.md#which-edges-enter-g)
-requires both facing crystal rows at a shared physical gap to carry positive
-light somewhere in the nine layers of their view. Check this separately
-for each side of the leading index at fixed transverse index. Pool the
-accepted leading and neighboring energies within a view before taking
-its geometric mean. The azimuthal module index wraps from 31 to 0.
+The [later geometry rule](2026-12-24-c0-gap-geometry.md) supersedes this
+test. At `4010b0e`, G required positive light on each facing row at a
+shared physical gap somewhere in the nine layers of its view. The check
+ran separately on each side of the leading index at fixed transverse
+index. The algorithm pooled accepted leading and neighboring energies
+within a view before taking their geometric mean. The azimuthal module
+index wraps from 31 to 0.
 The z stave index ends at 14.
 
 Only G in x3 changes, and only for showers with all accepted bars in the

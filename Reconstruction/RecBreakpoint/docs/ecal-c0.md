@@ -115,30 +115,32 @@ Normalize light fractions by L.
 
 ### Which edges enter G?
 
-For a shower whose accepted bars are all in the barrel, require light on
-**both facing rows of the same physical gap**. The last row of one
-subassembly faces the first row of the next. Test each side of the leading
-index separately.
+For a barrel-only shower, use the cell ID to decide whether each selected
+edge bar borders a gap next to the leading stave or module. **Count its
+light even when the row across the gap is dark or outside the window.**
+The leading segment contributes both edges wherever a barrel neighbor
+exists. Each immediate neighbor contributes only its edge facing the
+leading segment. Exclude its far edge and more distant segments from G.
 
-| Orientation | Boundary | Index that must agree |
+| Orientation | Leading segment | Neighboring rows that count |
 |---|---|---|
-| View 0, even layers | Leading stave and its immediate neighbor along z. No wrap. | Module |
-| View 1, odd layers | Leading module and its immediate neighbor in azimuth. Modules 31 and 0 touch. | Stave |
+| View 0, even layers | Stave s, across modules | Last row of s−1 and first row of s+1. Staves 0 and 14 have one neighbor each. |
+| View 1, odd layers | Module m, across staves | Last row of m−1 and first row of m+1. Modules 31 and 0 touch. |
 
-Pool light across the nine layers in each orientation. Two facing rows
-can light up at different depths. Keep only gaps with positive energy on
-both sides. Sum each side over the retained gaps in that orientation, then
-divide by L to obtain the leading fraction u and the neighboring fraction w.
-Compute `G = sqrt(u0*w0) + sqrt(u1*w1)`. The full local sum L still includes
-unmatched edges and interior bars.
+Pool the leading and neighboring light separately across all nine layers
+of each orientation. Divide each sum by L to obtain u and w. Compute
+`G = sqrt(u0*w0) + sqrt(u1*w1)`. Individual deposits need no partner
+at the same gap or depth. If one pooled side is empty, the product for
+that orientation is zero. L includes all selected bars, even far edges
+and interior rows.
 
 Showers with any accepted endcap light keep the original grouping for G,
 with the leading index on one side and all remaining indices on the other.
 The depth deficit D and inputs x4 through x7 retain this original grouping
 for every shower. D compares each layer's full light with the mean of its
 two neighbors and weights positive deficits using that layer's edge light.
-The [facing-edge comparison](../../../agents_record/2026-12-24-c0-facing-edges.md)
-records the replay and the checks with the original D.
+The [edge selection comparison](../../../agents_record/2026-12-24-c0-gap-geometry.md)
+records the checks with the original D.
 
 ## How large is the error after C₀?
 
