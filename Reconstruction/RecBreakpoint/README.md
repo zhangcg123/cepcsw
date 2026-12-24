@@ -11,8 +11,8 @@ describes the current steering and flat branches.
 The [C₀ crystal-edge calibration](docs/ecal-c0.md) supplies one shower
 energy and one calibrated uncertainty to all four BP110 hypotheses. It
 corrects the local ECAL bar sum using the native pre-reclustering charged
-ECAL reference, shower shape and linked early HCAL light. Each group fits
-six base slopes using x1–x5 and either x6 (endcap) or x7 (barrel). The neutral tag
+ECAL reference, shower shape and linked early HCAL light. Endcap groups
+fit x1–x5. Barrel groups also fit the layer deficit D as x6. The neutral tag
 selects an error scale. Set `BP_C0_CALIBRATION=0` to use the native cluster
 observation. Regenerate cards that requested the retired depth correction.
 
@@ -910,14 +910,13 @@ Without C₀ that flag identifies a native charged-plus-neutral sum. Either
 total has beam and ECAL mask 3, with one terminal energy observation.
 Use `charged_ecal_input_energy` for the charged reference C. The diagnostic
 `ecal_c0_assigned_energy` retains the native sum of charged and collected neutral energies.
-The seven entries of `ecal_c0_inputs` store x1–x7 in order, from index 0
-through 6. The first five are leakage, log(L/C), facing-edge sharing,
-facing-edge imbalance and late edge light. Endcap groups use x6 for shifted
-mean depth. Barrel groups use x7 for depth deficit D. The other regional
-input is zero. Only x3 uses the interpolation weight `ecal_c0_mixed_weight`.
+The six entries of `ecal_c0_inputs` store x1–x6 in order, from index 0
+through 5. The first five are leakage, log(L/C), facing-edge sharing,
+facing-edge imbalance and late edge light. Index 5 holds the layer deficit D
+in barrel groups and zero in endcap groups.
+Only x3 uses the interpolation weight `ecal_c0_mixed_weight`.
 See the [geometry rule](docs/ecal-c0.md#which-edges-enter-g) and
-[tuple layout](docs/ecal-c0.md#flat-tuple) before reading older eight-
-or nine-element arrays.
+[tuple layout](docs/ecal-c0.md#reading-older-tuples) before reading older arrays.
 charged_ecal_effective_energy_mode reports the actual routed110 model;
 111 uses its separate measurements regardless. Historical111Sum and optional
 Sum110 files remain identifiable through the actual applied flags. Do not

@@ -24,16 +24,12 @@ unsigned crystal(unsigned pair, unsigned view, unsigned m, unsigned s, unsigned 
 } // namespace
 
 int main() {
-  static_assert(EcalC0{}.inputs.size() == 7);
+  static_assert(EcalC0{}.inputs.size() == 6);
   for (int group = 0; group < 8; ++group) {
     const auto& beta = c0::response[group].beta;
     assert(c0::response[group].mixedSlope >= 0. && c0::response[group].mixedOffset >= 0.);
     assert(beta[5] != 0.);
-    if (group % 2) {
-      assert(beta[6] == 0. && beta[7] > 0.);
-    } else {
-      assert(beta[6] != 0. && beta[7] == 0.);
-    }
+    assert(group % 2 ? beta[6] > 0. : beta[6] == 0.);
   }
   Hits barrel, endcap, hcalHits;
   edm4hep::TrackCollection tracks;
@@ -96,7 +92,6 @@ int main() {
   close(first.inputs[3], std::pow(std::sqrt(12.) - std::sqrt(4.5), 2) / 50.);
   close(first.inputs[4], .5 / 50.);
   close(first.inputs[5], 0.);
-  close(first.inputs[6], 0.);
   close(first.energy, 55.769723860316134);
   close(first.nominalSigma, 0.6937552226343638);
   close(first.sigma, 1.3235424769643778);
@@ -161,8 +156,7 @@ int main() {
     bar(hits, crystal(2, 0, 2, 7, 4), charged.position, 12);
     calibrateEcalC0({{t, charged, empty, second}}, &hits, &endcap, pfos, ecal, &hcal);
     assert(second.status == EcalC0::Applied && second.group == 1);
-    close(second.inputs[5], 0.);
-    close(second.inputs[6], std::sqrt(3.) / 16.);
+    close(second.inputs[5], std::sqrt(3.) / 16.);
   };
   dip(24);
   close(second.energy, 35.64718467165608);
@@ -187,14 +181,13 @@ int main() {
   close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12. * 3.) / 18.));
   close(second.inputs[5], 0.);
 
-  // An exact 16 + 16 GeV tie uses the endcap mean depth.
+  // An exact 16 + 16 GeV tie uses the endcap response, without the barrel deficit.
   bar(cap, 29u | (2u << 6) | (2u << 13) | (8u << 25), mixed.position, 14);
   calibrateEcalC0({{t, mixed, empty, second}}, &gaps, &cap, pfos, ecal, &hcal);
   assert(second.status == EcalC0::Applied && second.group == 0);
   close(second.mixedWeight, 1.);
   close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12. * 3.) / 32.));
-  close(second.inputs[5], .03 * (141. / 32. - 4.));
-  close(second.inputs[6], 0.);
+  close(second.inputs[5], 0.);
 
   // Different leading staves in the two regions. The reconstructed
   // x3 uses sqrt(1*4) + sqrt(4*1), never sqrt((1+4)*(4+1)).
@@ -256,12 +249,11 @@ int main() {
   assert(second.status == EcalC0::Applied && second.group == 4);
   close(first.local, 50);
   close(second.local, 50);
-  close(second.inputs[5], .03 * (.16 - 4));
-  close(second.inputs[6], 0.);
+  close(second.inputs[5], 0.);
   close(second.mixedWeight, 0.);
-  close(second.energy, 51.84343175176463);
-  close(second.nominalSigma, .16397121715177237);
-  close(second.sigma, .5598204814968093);
+  close(second.energy, 51.35016755423795);
+  close(second.nominalSigma, .12928386637568898);
+  close(second.sigma, .4353588434262818);
 
   // Aim P and C at two real endcap rows, at different depths. The first
   // deposit sets the leading index.
@@ -294,8 +286,7 @@ int main() {
     assert(second.status == EcalC0::Applied && second.group == 0);
     close(second.local, 8.);
     close(second.inputs[4], 2. / 8.);
-    close(second.inputs[5], .03 * (2. - 4.));
-    close(second.inputs[6], 0.);
+    close(second.inputs[5], 0.);
     return second.inputs[2];
   };
   const double endcapSharing = shared;

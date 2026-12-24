@@ -262,14 +262,11 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
       oneSided += difference * difference;
     }
   }
-  double depth = 0;
-  for (int j = 0; j < 9; ++j) depth += j * (layer(2 * j) + layer(2 * j + 1));
   out.inputs = {layer(16) + layer(17) + out.earlyHcal / p.local,
                 std::log(ratio),
                 -.5 * std::log1p(-std::min(.99, 2. * sharing / p.local)),
                 oneSided / p.local,
                 late,
-                barrel ? 0. : .03 * (depth - 4.),
                 deficit};
   const auto& model = c0::response[out.group];
   static_assert(std::size(c0::response[0].beta) == EcalC0{}.inputs.size() + 1);

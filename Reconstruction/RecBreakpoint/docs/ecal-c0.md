@@ -77,8 +77,9 @@ Each electron enters one of eight groups. Use barrel if more than half of
 L is in the barrel. The L/C boundaries are 0.95, 0.975 and 1.0, with
 equality assigned to the upper bin. This rule also selects the group for
 mixed showers. Exactly half barrel light selects an endcap group.
-Each group fits **six base slopes and an intercept**. Five inputs are
-common (x1–x5). Endcap groups also use x6 and barrel groups use x7.
+Each group fits an intercept and the five common inputs x1–x5.
+**Barrel groups** also fit a sixth slope for the layer deficit D.
+**Endcap groups** have five slopes. Their sixth input and coefficient are zero.
 Each group also has a transition slope a and offset bₘ for light shared
 between regions.
 
@@ -87,7 +88,7 @@ For one electron the response is
 ```text
 M  = 2 sqrt((L_barrel/L) (1 − L_barrel/L))
 g₃ = (1 − M) beta[3] x₃ + M (a x₃ + bₘ)
-g  = beta[0] + sum(j=1..7, j ≠ 3) beta[j] xⱼ + g₃
+g  = beta[0] + sum(j=1..6, j ≠ 3) beta[j] xⱼ + g₃
 C₀ = L exp(clip(g, center − 0.15, center + 0.15))
 ```
 
@@ -121,8 +122,7 @@ per layer. Normalize light fractions by L.
 | x3 | Both regions use F(G_local) = −½ log(1 − min(0.99,2G_local)). |
 | x4 | Imbalance of the two facing-edge energies used by x3, evaluated separately per region and view. |
 | x5 | Light on all outermost rows of the last three crossed pairs (layers 12–17), divided by L. |
-| x6 | Endcap groups only. 0.03 times the difference between the energy-weighted mean pair index (0–8) and 4. |
-| x7 | Barrel groups only. Edge-weighted depth deficit D. |
+| x6 | Barrel groups only. Edge-weighted layer deficit D. |
 
 ### Which edges enter G?
 
@@ -181,12 +181,12 @@ the base x3 term once. The x4 contribution remains β₄ x4 in every
 group, with its own fitted slope. Neither adds a KF measurement.
 
 Only x3 and x4 restrict the edge rows to shared boundaries. The late
-light x5 counts all outermost rows. The barrel deficit x7 uses the
+light x5 counts all outermost rows. The barrel deficit x6 uses the
 leading index of the whole shower and also includes far edges. The
 [barrel comparison](../../../agents_record/2026-12-24-c0-gap-geometry.md)
 records the checks with the original D.
 
-### Barrel depth deficit D (x7)
+### Barrel depth deficit D (x6)
 
 G pools edge light across depths. D measures a dip within a single layer
 and then sums over the 18 layers. Let pᵢ be all selected light in layer i
@@ -200,7 +200,7 @@ dipᵢ = max(0, (pᵢ₋₁ + pᵢ₊₁)/2 − pᵢ)
 D    = Σᵢ dipᵢ (aᵢ + bᵢ) 2√(aᵢ bᵢ) / max(pᵢ, 10⁻⁶)²
 ```
 
-In a pure barrel shower, x3 and x7 contribute **β₃ F(G_local) + β₇ D** to g. Fit these
+In a pure barrel shower, x3 and x6 contribute **β₃ F(G_local) + β₆ D** to g. Fit these
 two nonnegative slopes jointly with the other inputs in each group.
 The same edge light can inform both terms. BP110 still receives one
 energy and one error per shower. The [refit and checks](../../../agents_record/2026-12-24-c0-separate-gap-depth.md)
@@ -229,23 +229,23 @@ factor allows BP to give a poorly assigned shower less weight.
 
 | Group | Region | L/C | k without neutral | k with neutral |
 |---:|---|---|---:|---:|
-| 0 | Endcap | < 0.95 | 1.450 | 1.800 |
+| 0 | Endcap | < 0.95 | 1.433 | 1.697 |
 | 1 | Barrel | < 0.95 | 1.193 | 2.029 |
-| 2 | Endcap | [0.95, 0.975) | 1.044 | 1.782 |
+| 2 | Endcap | [0.95, 0.975) | 1.048 | 1.754 |
 | 3 | Barrel | [0.95, 0.975) | 1.276 | 2.881 |
-| 4 | Endcap | [0.975, 1) | 3.414 | 2.624 |
+| 4 | Endcap | [0.975, 1) | 3.367 | 2.608 |
 | 5 | Barrel | [0.975, 1) | 1.032 | 3.666 |
-| 6 | Endcap | ≥ 1 | 9.504 | 1.694 |
+| 6 | Endcap | ≥ 1 | 9.506 | 1.695 |
 | 7 | Barrel | ≥ 1 | 13.397 | 1.908 |
 
 On the 57,857 comparison electrons the effective width of (C₀ − T)/T
-was 0.6059%, with 67.39% within ±σ_used. For the 3,404 mixed showers
-the width was 0.7231% and coverage was 64.63%. The error scale is still
+was 0.6049%, with 67.37% within ±σ_used. For the 3,404 mixed showers
+the width was 0.7043% and coverage was 64.89%. The error scale is still
 conditional on group and neutral presence only. Mixed showers remain
 undercovered. These samples informed the choice of response model.
-The [six-slope refit](../../../agents_record/2026-12-24-c0-six-slopes.md)
-records the training snapshot and the cost of dropping the former
-all-row sharing and endcap depth-mismatch terms.
+The [six-input refit](../../../agents_record/2026-12-25-c0-no-mean-depth.md)
+records the training snapshot, the endcap refit and the comparison on
+77,135 electrons outside the fit.
 
 The [frozen parameters](../src/EcalC0Parameters.h) include the complete
 coefficients, error factors and TDR_o1_v01 endcap crystal extents. They
@@ -265,7 +265,7 @@ All fields have prefix `ecal_c0_`. Use the energy and errors only for status 1.
 | `status` | 1 applied, 0 inactive, −1 no usable observation, −2 missing banks, −3 invalid readout, −4 no IP direction, −5 local energy ≤ 1 GeV |
 | `group` | Index in the table, or −1 |
 | `assigned_energy`, `local_energy`, `early_hcal_energy` | A, L and H in GeV |
-| `inputs[7]` | Seven doubles in x1–x7 order. Index 4 holds late edge light, index 5 the endcap shifted mean depth and index 6 the barrel depth deficit D. The inactive regional input is zero. |
+| `inputs[6]` | Six doubles in x1–x6 order. Index 4 holds late edge light. Index 5 holds D in barrel groups and zero in endcap groups. |
 | `mixed_weight` | M in the x3 interpolation. Zero for a pure shower, one at an equal split, NaN if C₀ was unavailable. |
 | `energy` | C₀ in GeV |
 | `nominal_energy_error`, `energy_error` | σ₀ and σ_used in GeV |
@@ -276,9 +276,12 @@ field continues to contain A. Input xⱼ is stored at zero-based index
 
 ### Reading older tuples
 
-The [index migration](../../../agents_record/2026-12-24-c0-compact-indices.md)
-only removes the two zero columns from the six-slope fit at `5da32a1`.
-For an array from that revision use `old[..., [0, 1, 2, 3, 5, 7, 8]]`.
+For seven-element arrays from `f04770b`, select
+`old[..., [0, 1, 2, 3, 4, 6]]` to obtain the six current inputs.
+For nine-element arrays from `5da32a1`, select
+`old[..., [0, 1, 2, 3, 5, 8]]`.
+These selections align the inputs only. Recompute the endcap energy
+and uncertainty with the new coefficients and rerun BP for new track fits.
 Check each file's layout before combining samples. The following table uses
 the input names of each historical revision.
 
@@ -290,7 +293,8 @@ the input names of each historical revision.
 | `e46e0fc` | 9 | Both regions use F(G_local). The separate mixed weight is needed to reconstruct g₃. The x4 term still used all outermost rows. |
 | `8085ac6` | 9 | x3 and x4 share the regional facing edges. x5 and endcap x7 are still active. |
 | `5da32a1` | 9 | The former x5 and x7 are reserved zeros. The last three active terms are x6, x8 and x9. |
-| Current | 7 | The last three terms are now x5, x6 and x7, with their original coefficients. |
+| [`f04770b`](../../../agents_record/2026-12-24-c0-compact-indices.md) | 7 | x5 was late edge light, x6 was endcap mean pair depth and x7 was the barrel deficit D. |
+| Current | 6 | x1–x5 retain their definitions. x6 is the barrel deficit D. Endcap groups use the refitted five-input response. |
 
 The [December 21 installation](../../../agents_record/2026-12-21-bp-c0-installation.md)
 used L/A. Through `d78137b`, pure endcap x3 included all outermost rows.
