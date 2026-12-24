@@ -910,11 +910,13 @@ total has beam and ECAL mask 3, with one terminal energy observation.
 Use `charged_ecal_input_energy` for the charged reference C. The diagnostic
 `ecal_c0_assigned_energy` retains the native sum of charged and collected neutral energies.
 The nine entries of `ecal_c0_inputs` use zero-based indexing. Slot 2 stores
-F(G) for barrel groups and G for endcap groups. Slots 6 and 7 store endcap
+F(G_local) in both regions. The additional `ecal_c0_mixed_weight` stores
+the interpolation weight M needed to reproduce the x3 contribution.
+Slots 6 and 7 store endcap
 depth mismatch and shifted mean depth. Slot 8 stores the barrel depth
-deficit D. Inactive slots are zero. Older tuples have eight entries.
-Pure barrel and pure endcap showers use facing edges
-for G. Mixed showers retain all outermost rows. See the
+deficit D. Inactive slots are zero. Some older tuples have eight entries.
+For G, pair facing edges independently within the barrel and each endcap.
+The other shape inputs retain their original definitions. See the
 [geometry rule](docs/ecal-c0.md#which-edges-enter-g) and
 [tuple history](docs/ecal-c0.md#flat-tuple) before reusing saved inputs.
 charged_ecal_effective_energy_mode reports the actual routed110 model;

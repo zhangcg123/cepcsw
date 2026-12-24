@@ -360,6 +360,7 @@ StatusCode RecBreakpoint::initialize() {
   m_tree->Branch("ecal_c0_assigned_energy", &m_c0.assigned);
   m_tree->Branch("ecal_c0_local_energy", &m_c0.local);
   m_tree->Branch("ecal_c0_early_hcal_energy", &m_c0.earlyHcal);
+  m_tree->Branch("ecal_c0_mixed_weight", &m_c0.mixedWeight);
   const auto inputLeaf = "ecal_c0_inputs[" + std::to_string(m_c0.inputs.size()) + "]/D";
   m_tree->Branch("ecal_c0_inputs", m_c0.inputs.data(), inputLeaf.c_str());
   m_tree->Branch("ecal_c0_energy", &m_c0.energy);

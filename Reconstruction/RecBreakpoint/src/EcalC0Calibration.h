@@ -24,6 +24,7 @@ struct EcalC0 {
   static constexpr double missing = std::numeric_limits<double>::quiet_NaN();
   int status = Inactive, group = -1;
   double assigned = missing, local = missing, earlyHcal = missing;
+  double mixedWeight = missing;
   double energy = missing, nominalSigma = missing, sigma = missing;
   std::array<double, 9> inputs{}; // x7 and x8 are endcap-only. Barrel depth deficit D is x9.
 };

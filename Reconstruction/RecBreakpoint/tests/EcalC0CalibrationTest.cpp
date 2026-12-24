@@ -27,6 +27,7 @@ int main() {
   static_assert(EcalC0{}.inputs.size() == 9);
   for (int group = 0; group < 8; ++group) {
     const auto& beta = c0::response[group].beta;
+    assert(c0::response[group].mixedSlope >= 0. && c0::response[group].mixedOffset >= 0.);
     if (group % 2) {
       assert(beta[7] == 0. && beta[8] == 0. && beta[9] > 0.);
     } else {
@@ -86,6 +87,7 @@ int main() {
   close(first.assigned, 52);
   close(first.local, 50);
   close(first.earlyHcal, 1);
+  close(first.mixedWeight, 0.);
   // Frozen offline charged-reference fit on the same crystal pattern.
   close(first.inputs[0], .03);
   close(first.inputs[1], std::log(50. / 47.));
@@ -95,13 +97,13 @@ int main() {
   close(first.inputs[8], 0.);
   close(first.energy, 55.64161975302936);
   close(first.nominalSigma, 0.6752768988001591);
-  close(first.sigma, 1.3800836888124333);
+  close(first.sigma, 1.3157651947000455);
   // The neutral tag changes the error scale. Neutral energy is diagnostic only.
   NeutralLossCandidate empty;
   calibrateEcalC0({{t, charged, empty, second}}, &barrel, &endcap, pfos, ecal, &hcal);
   close(second.assigned, 47);
   close(second.energy, first.energy);
-  close(second.sigma, second.nominalSigma * 13.47411962361257);
+  close(second.sigma, second.nominalSigma * 13.266274201639579);
   // Two edge deposits at different depths give no same-layer dip. Only G can contribute.
   const auto edgeInput = [&](unsigned a, unsigned b) {
     Hits edges;
@@ -166,14 +168,16 @@ int main() {
   close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12.) / 32.));
   for (std::size_t k = 0; k < second.inputs.size(); ++k)
     if (k != 2) close(second.inputs[k], far.inputs[k]);
-  // A positive endcap contribution keeps the original mixed-shower grouping.
+  // The endcap light changes the normalization, but its single edge
+  // cannot supply a missing partner for a barrel edge.
   auto mixed = charged;
   mixed.position = {1181.7f, 1075.f, 3220};
   Hits cap;
   bar(cap, 29u | (2u << 6) | (2u << 13) | (9u << 25), mixed.position, 2);
   calibrateEcalC0({{t, mixed, empty, second}}, &gaps, &cap, pfos, ecal, &hcal);
   close(second.local, 18.);
-  close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12. * 4.) / 18.));
+  close(second.mixedWeight, 2. * std::sqrt(16. * 2.) / 18.);
+  close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12. * 3.) / 18.));
   close(second.inputs[6], 0.);
   close(second.inputs[7], 0.);
 
@@ -181,8 +185,41 @@ int main() {
   bar(cap, 29u | (2u << 6) | (2u << 13) | (8u << 25), mixed.position, 14);
   calibrateEcalC0({{t, mixed, empty, second}}, &gaps, &cap, pfos, ecal, &hcal);
   assert(second.status == EcalC0::Applied && second.group == 0);
+  close(second.mixedWeight, 1.);
+  close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12. * 3.) / 32.));
   close(second.inputs[7], .03 * (141. / 32. - 4.));
   close(second.inputs[8], 0.);
+
+  // Different leading staves in the two regions. The reconstructed
+  // x3 uses sqrt(1*4) + sqrt(4*1), never sqrt((1+4)*(4+1)).
+  Hits jointBarrel, jointEndcap;
+  bar(jointBarrel, crystal(1, 0, 2, 7, 23), charged.position, 1);
+  bar(jointBarrel, crystal(2, 0, 2, 8, 0), charged.position, 4);
+  bar(jointBarrel, crystal(3, 0, 2, 7, 3), charged.position, 10);
+  bar(jointEndcap, 29u | (1u << 5) | (8u << 6) | (8u << 13) | (1u << 25),
+      {1184.3f, 1075.f, 3220}, 4);
+  bar(jointEndcap, 29u | (1u << 5) | (8u << 6) | (9u << 13) | (1u << 25),
+      {1217.1f, 1075.f, 3220}, 1);
+  const auto checkBlend = [&](double total, int group) {
+    mixed.energy = 1.075 * total; // Keep both test responses inside the clipping limits.
+    calibrateEcalC0({{t, mixed, empty, second}}, &jointBarrel, &jointEndcap, pfos, ecal, &hcal);
+    assert(second.status == EcalC0::Applied && second.group == group);
+    close(second.local, total);
+    const double m = 2. * std::sqrt(15. * (total - 15.)) / total;
+    const double u = -.5 * std::log1p(-8. / total);
+    close(second.mixedWeight, m);
+    close(second.inputs[2], u);
+    const auto& model = c0::response[group];
+    double g = model.beta[0] + (1. - m) * model.beta[3] * u + m * (model.mixedSlope * u + model.mixedOffset);
+    for (std::size_t i = 0; i < second.inputs.size(); ++i)
+      if (i != 2) g += model.beta[i + 1] * second.inputs[i];
+    assert(std::abs(g - model.center) < .15);
+    close(second.energy, total * std::exp(g));
+  };
+  checkBlend(20., 1);
+  bar(jointEndcap, 29u | (1u << 5) | (8u << 6) | (8u << 13) | (3u << 25),
+      {1075.f, 1075.f, 3220}, 10);
+  checkBlend(30., 0);
 
   auto other = tracks.create();
   ip.phi = -2.35619449;
@@ -206,9 +243,10 @@ int main() {
   close(second.inputs[4], -.2);
   close(second.inputs[7], .03 * (.16 - 4));
   close(second.inputs[8], 0.);
-  close(second.energy, 50.85496934696842);
-  close(second.nominalSigma, .12437878305944224);
-  close(second.sigma, .4327634642137451);
+  close(second.mixedWeight, 0.);
+  close(second.energy, 50.92529463111109);
+  close(second.nominalSigma, .1244647525477956);
+  close(second.sigma, .42908543734340293);
 
   // Aim P and C at two real endcap rows, at different depths. The first
   // deposit sets the leading index. The all-edge mismatch must stay fixed.
@@ -244,7 +282,7 @@ int main() {
     close(second.inputs[8], 0.);
     return second.inputs[2];
   };
-  const double endcapSharing = std::sqrt(12.) / 8.;
+  const double endcapSharing = shared;
   for (int sign : {-1, 1}) {
     close(endcapGap(0, {1, 1, true}, {1, 2, false}, sign), endcapSharing);
     close(endcapGap(0, {1, 1, true}, {1, 2, true}, sign), 0.); // Far edge.
