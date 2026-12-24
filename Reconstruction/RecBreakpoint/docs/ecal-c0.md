@@ -97,8 +97,9 @@ electron already carries the energy it will radiate as tracker eBrem.
 The response fit minimizes the robust residual in log energy jointly for
 all slopes and the intercept in each group. The center is the group's median
 training target. Fit the base coefficients on 102,001 electrons from 300
-training jobs. This first fit uses the common logarithm, facing edges for
-pure showers and the historical pooled outermost rows for mixed showers.
+training jobs. Both fitting stages use the regional facing edges for x₄.
+For x₃ the first fit uses the common logarithm, facing edges for pure
+showers and the historical pooled outermost rows for mixed showers.
 Freeze the base fit, recompute x₃ with regional facing edges, then use
 the 6,046 mixed training electrons to fit the transition in each group.
 Subtract the fixed terms and (1 − M) beta[3] x₃ from log(T/L). Regress
@@ -119,7 +120,7 @@ Normalize light fractions by L.
 | x1 | (E₁₆ + E₁₇ + H) / L, with no cap on either the last crossed pair or early HCAL fraction. |
 | x2 | ln(L/C), sensitive to differences between the local bar sum and charged cluster assignment. |
 | x3 | Both regions use F(G_local) = −½ log(1 − min(0.99,2G_local)). |
-| x4 | Excess one-sided edge light, the sum of squared differences of the square roots of the two edge fractions. |
+| x4 | Imbalance of the two facing-edge energies used by x3, evaluated separately per region and view. |
 | x5 | Sharing across segments at equal depth summed over all rows, less half the light in the inward neighbor row. |
 | x6 | Edge light in the final three crossed pairs. |
 | x7 | Endcap groups only. Depth mismatch between the edge-light profiles on the two sides. |
@@ -128,7 +129,7 @@ Normalize light fractions by L.
 
 ### Which edges enter G?
 
-For x3, determine the leading indices independently in the barrel and
+For x3 and x4, determine the leading indices independently in the barrel and
 each endcap. Every shower uses the same facing-edge rule. Light in a
 barrel row cannot supply the opposite side of an endcap gap.
 
@@ -136,7 +137,7 @@ Find each leading index independently by summing all selected bars with
 that index, over both views and all depths. The lower index wins a tie.
 For each leading segment, include both edges wherever an active neighbor
 exists. Each immediate neighbor contributes only its edge facing the
-leading segment. Exclude its far edge and more distant segments from G.
+leading segment. Exclude its far edge and more distant segments from both inputs.
 **Count each selected bar once even when the opposite row is dark or
 outside the window.**
 
@@ -156,20 +157,34 @@ Requiring equal transverse indices would discard eight valid faces.
 The [endcap check](../../../agents_record/2026-12-24-c0-endcap-facing-edges.md)
 compares both geometries and records the limits of the span approximation.
 
-For each region r and view v, sum the leading-edge light Aᵣᵥ and
-neighboring-edge light Bᵣᵥ across all nine depths. Compute
-`G_local = sum(r,v) sqrt(Aᵣᵥ Bᵣᵥ) / L`. Individual deposits need no
-partner at the same gap or depth. If one side is empty its product is
-zero. Divide once by L, which includes all selected bars.
+For each region r and view v, sum the leading segment's eligible edge
+energies Aᵣᵥ and its neighbors' facing edge energies Bᵣᵥ in GeV. These
+sums pool both neighboring gaps and all nine depths. The subscripted Aᵣᵥ
+denotes edge light. The tuple variable A = C + N denotes the full cluster
+sum. Individual deposits need no partner at the same gap or depth.
+
+```text
+G_local = Σᵣᵥ √(Aᵣᵥ Bᵣᵥ) / L
+x3      = −½ log(1 − min(0.99, 2 G_local))
+x4      = Σᵣᵥ (√Aᵣᵥ − √Bᵣᵥ)² / L
+```
+
+Equal light on both sides gives the largest sharing for fixed edge
+energy and zero imbalance. When only one side lights up, that region
+and view contribute zero to G_local and their full edge energy divided
+by L to x4. Opposite imbalances in separate regions or views cannot
+cancel. The identity `2 G_local + x4 = Σᵣᵥ (Aᵣᵥ + Bᵣᵥ) / L` holds
+before applying the logarithm. L includes every selected local bar.
 
 M measures the balance of **all** local barrel and endcap light. It is
 zero for a pure shower and one at an equal split. The transition can
 change the slope of the gap correction and supply a nonzero offset even
 when no internal gap has light on both sides. The interpolation replaces
-the base x3 term once. It supplies no additional KF measurement.
+the base x3 term once. The x4 contribution remains β₄ x4 in every
+group, with its own fitted slope. Neither adds a KF measurement.
 
-The edge sums used by x4–x7 and x9 keep the shower-wide leading index
-and all outermost rows. The [barrel comparison](../../../agents_record/2026-12-24-c0-gap-geometry.md)
+The segment and depth inputs x5–x7 and x9 keep their original definitions
+and shower-wide leading index. The [barrel comparison](../../../agents_record/2026-12-24-c0-gap-geometry.md)
 records the checks with the original D.
 
 ### Endcap depth mismatch (x7)
@@ -201,7 +216,7 @@ dipᵢ = max(0, (pᵢ₋₁ + pᵢ₊₁)/2 − pᵢ)
 D    = Σᵢ dipᵢ (aᵢ + bᵢ) 2√(aᵢ bᵢ) / max(pᵢ, 10⁻⁶)²
 ```
 
-In a pure barrel shower, the contribution to g is **β₃ F(G_local) + β₉ D**. Fit these
+In a pure barrel shower, x3 and x9 contribute **β₃ F(G_local) + β₉ D** to g. Fit these
 two nonnegative slopes jointly with the other inputs in each group.
 The same edge light can inform both terms. BP110 still receives one
 energy and one error per shower. The [refit and checks](../../../agents_record/2026-12-24-c0-separate-gap-depth.md)
@@ -230,20 +245,22 @@ factor allows BP to give a poorly assigned shower less weight.
 
 | Group | Region | L/C | k without neutral | k with neutral |
 |---:|---|---|---:|---:|
-| 0 | Endcap | < 0.95 | 1.342 | 1.580 |
-| 1 | Barrel | < 0.95 | 1.212 | 2.066 |
-| 2 | Endcap | [0.95, 0.975) | 1.023 | 1.713 |
-| 3 | Barrel | [0.95, 0.975) | 1.254 | 2.918 |
-| 4 | Endcap | [0.975, 1) | 3.447 | 2.754 |
-| 5 | Barrel | [0.975, 1) | 1.024 | 3.655 |
-| 6 | Endcap | ≥ 1 | 9.308 | 1.718 |
-| 7 | Barrel | ≥ 1 | 13.266 | 1.948 |
+| 0 | Endcap | < 0.95 | 1.337 | 1.605 |
+| 1 | Barrel | < 0.95 | 1.200 | 2.015 |
+| 2 | Endcap | [0.95, 0.975) | 1.023 | 1.719 |
+| 3 | Barrel | [0.95, 0.975) | 1.242 | 2.854 |
+| 4 | Endcap | [0.975, 1) | 3.489 | 2.768 |
+| 5 | Barrel | [0.975, 1) | 1.024 | 3.664 |
+| 6 | Endcap | ≥ 1 | 9.379 | 1.694 |
+| 7 | Barrel | ≥ 1 | 13.270 | 1.944 |
 
 On the 57,857 comparison electrons the effective width of (C₀ − T)/T
-was 0.5963%, with 67.47% within ±σ_used. For the 3,404 mixed showers
-the width was 0.7486% and coverage was 63.07%. The error scale is still
+was 0.5937%, with 67.43% within ±σ_used. For the 3,404 mixed showers
+the width was 0.7416% and coverage was 62.98%. The error scale is still
 conditional on group and neutral presence only. Mixed showers remain
 undercovered. These samples informed the choice of response model.
+The [facing-edge refit](../../../agents_record/2026-12-24-c0-facing-imbalance.md)
+records the training snapshot, comparison and checks.
 
 The [frozen parameters](../src/EcalC0Parameters.h) include the complete
 coefficients, error factors and TDR_o1_v01 endcap crystal extents. They
@@ -263,7 +280,7 @@ All fields have prefix `ecal_c0_`. Use the energy and errors only for status 1.
 | `status` | 1 applied, 0 inactive, −1 no usable observation, −2 missing banks, −3 invalid readout, −4 no IP direction, −5 local energy ≤ 1 GeV |
 | `group` | Index in the table, or −1 |
 | `assigned_energy`, `local_energy`, `early_hcal_energy` | A, L and H in GeV |
-| `inputs[9]` | Nine doubles, x1 through x9. Slot [2] contains F(G_local). Slots [6], [7] and [8] contain endcap depth mismatch, endcap shifted mean depth and barrel D, respectively. |
+| `inputs[9]` | Nine doubles, x1 through x9. Slots [2] and [3] contain F(G_local) and facing-edge imbalance. Slots [6], [7] and [8] contain endcap depth mismatch, endcap shifted mean depth and barrel D, respectively. |
 | `mixed_weight` | M in the x3 interpolation. Zero for a pure shower, one at an equal split, NaN if C₀ was unavailable. |
 | `energy` | C₀ in GeV |
 | `nominal_energy_error`, `energy_error` | σ₀ and σ_used in GeV |
@@ -272,12 +289,13 @@ Use `charged_ecal_input_energy` for C. The original `ecal_c0_assigned_energy`
 field continues to contain A. Check both the array length and production
 revision before reading older tuples.
 
-| Revision | Length | Barrel x3, x7 and x9 |
+| Revision | Length | Input definitions |
 |---|---:|---|
 | Through `98c7e46` | 8 | x3 held F(G) + D and x7 was zero. D cannot be recovered separately from that sum. |
 | `d78137b` through `af46feb` | 8 | x3 held F(G). For barrel groups only, move the saved x7 to x9 and zero x7 when converting to the nine-input layout. |
 | `3825ad4` | 9 | Barrel x3 held F(G) and endcap x3 held G. Mixed showers used pooled outermost rows. |
-| With `ecal_c0_mixed_weight` | 9 | Both regions use F(G_local). The separate weight is needed to reconstruct g₃. |
+| `e46e0fc` | 9 | Both regions use F(G_local). The separate mixed weight is needed to reconstruct g₃. The x4 term still used all outermost rows. |
+| After `e46e0fc` | 9 | x3 and x4 share the regional facing edges. Recompute x4 from the bars before using the refitted coefficients. |
 
 Endcap groups keep x7 and x8 in both layouts. Pad their old arrays with a
 zero x9. The [December 21 installation](../../../agents_record/2026-12-21-bp-c0-installation.md)

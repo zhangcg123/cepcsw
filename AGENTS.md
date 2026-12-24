@@ -456,11 +456,11 @@ The [standalone solver record](agents_record/2026-12-10-standalone-breakpoint-so
 documents the current output layout and its regression checks. The
 [BP110 tuple migration check](agents_record/2026-12-01-bp110-hypothesis-tuple-schema.md)
 documents the four named hypothesis scores and their per-track validity.
-The default installation selected by `setup.sh` contains RecBreakpoint
-`7c1c942`, which uses the charged-plus-neutral reference. The
-[December 24 source](agents_record/2026-12-24-bp-c0-charged-reference.md)
-uses a charged ECAL reference, uncapped leakage and a single projected
-bar window. It has been tested in isolation. All BP110 hypotheses use
+The default installation selected by `setup.sh` includes the December 24
+[charged ECAL reference](agents_record/2026-12-24-bp-c0-charged-reference.md),
+uncapped leakage and a single projected bar window. C₀ sharing x₃ and
+imbalance x₄ use the [same regional facing edges](agents_record/2026-12-24-c0-facing-imbalance.md).
+Only x₃ has a mixed-shower interpolation. All BP110 hypotheses use
 the same [C₀ shower energy and calibrated error](Reconstruction/RecBreakpoint/docs/ecal-c0.md)
 for eligible pre-reclustering ECAL observations.
 Early linked HCAL light indicates leakage. No HCAL energy is added.

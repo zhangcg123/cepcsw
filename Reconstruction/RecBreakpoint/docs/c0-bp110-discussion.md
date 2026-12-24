@@ -1,10 +1,11 @@
 # How C₀ and BP110 work together
 
 This discussion and its numerical example follow the December 21 installation.
-The [current C₀ source](ecal-c0.md) uses the charged reference, uncapped
-leakage and a single bar window. The KF and RTS equations below still apply.
+The [current C₀ installation](ecal-c0.md) uses the charged reference, uncapped
+leakage and a single bar window. Sharing and imbalance now use the same
+facing edges. The KF and RTS equations below still apply.
 
-**Reading guide.** Sections 1–5 describe the installed fit. Sections 6–7
+**Reading guide.** Sections 1–5 describe the December 21 fit. Sections 6–7
 explain the experimental FSR treatment. Sections 8–9 follow two electrons
 from the same event. Sections 10–12 separate the later analysis, measured
 performance and next tests. All energies and momenta use GeV with c = 1.

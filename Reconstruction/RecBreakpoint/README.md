@@ -912,10 +912,11 @@ Use `charged_ecal_input_energy` for the charged reference C. The diagnostic
 The nine entries of `ecal_c0_inputs` use zero-based indexing. Slot 2 stores
 F(G_local) in both regions. The additional `ecal_c0_mixed_weight` stores
 the interpolation weight M needed to reproduce the x3 contribution.
-Slots 6 and 7 store endcap
+Slot 3 stores the imbalance x4 of those same facing edges. Only x3 has
+a mixed-shower interpolation. Slots 6 and 7 store endcap
 depth mismatch and shifted mean depth. Slot 8 stores the barrel depth
 deficit D. Inactive slots are zero. Some older tuples have eight entries.
-For G, pair facing edges independently within the barrel and each endcap.
+For G and x4, sum facing-edge energies independently within the barrel and each endcap.
 The other shape inputs retain their original definitions. See the
 [geometry rule](docs/ecal-c0.md#which-edges-enter-g) and
 [tuple history](docs/ecal-c0.md#flat-tuple) before reusing saved inputs.

@@ -229,8 +229,8 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
   for (int v = 0; v < 2; ++v) {
     const auto& segments = p.segments[1 - v];
     const int main = std::max_element(std::begin(segments), std::end(segments)) - segments;
-    // Only x3 ranks the segments within each region. Other inputs use
-    // the original shower-wide leading index and all outermost rows.
+    // Sharing and imbalance use the same facing rows and regional leaders.
+    // The depth observables retain the shower-wide leading index.
     int leading[3] = {int(std::max_element(segments, segments + endcapOffset) - segments)};
     for (int r = 1; r <= 2; ++r) {
       const auto& weights = p.endcapSegments[r - 1][1 - v];
@@ -266,17 +266,19 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
         deficit += (left + right) * loss * 2. * std::sqrt(left * right) / (norm * norm);
       }
     }
-    const double g = std::sqrt(u * w);
-    for (const auto& region : facing) sharing += std::sqrt(region[0] * region[1]);
-    mismatch += std::max(0., g - overlap);
-    oneSided += std::max(0., u + w - 2 * g);
+    for (const auto& region : facing) {
+      sharing += std::sqrt(region[0] * region[1]);
+      const double difference = std::sqrt(region[0]) - std::sqrt(region[1]);
+      oneSided += difference * difference;
+    }
+    mismatch += std::max(0., std::sqrt(u * w) - overlap);
   }
   double depth = 0;
   for (int j = 0; j < 9; ++j) depth += j * (layer(2 * j) + layer(2 * j + 1));
   out.inputs = {layer(16) + layer(17) + out.earlyHcal / p.local,
                 std::log(ratio),
                 -.5 * std::log1p(-std::min(.99, 2. * sharing / p.local)),
-                oneSided,
+                oneSided / p.local,
                 allRows - .5 * nextRow,
                 late,
                 barrel ? 0. : mismatch,

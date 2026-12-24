@@ -92,19 +92,20 @@ int main() {
   close(first.inputs[0], .03);
   close(first.inputs[1], std::log(50. / 47.));
   close(first.inputs[2], .1740266579888399);
+  close(first.inputs[3], std::pow(std::sqrt(12.) - std::sqrt(4.5), 2) / 50.);
   close(first.inputs[6], 0.);
   close(first.inputs[7], 0.);
   close(first.inputs[8], 0.);
-  close(first.energy, 55.64161975302936);
-  close(first.nominalSigma, 0.6752768988001591);
-  close(first.sigma, 1.3157651947000455);
+  close(first.energy, 55.656477640073255);
+  close(first.nominalSigma, 0.6774191813421689);
+  close(first.sigma, 1.3168314669595296);
   // The neutral tag changes the error scale. Neutral energy is diagnostic only.
   NeutralLossCandidate empty;
   calibrateEcalC0({{t, charged, empty, second}}, &barrel, &endcap, pfos, ecal, &hcal);
   close(second.assigned, 47);
   close(second.energy, first.energy);
-  close(second.sigma, second.nominalSigma * 13.266274201639579);
-  // Two edge deposits at different depths give no same-layer dip. Only G can contribute.
+  close(second.sigma, second.nominalSigma * 13.269515148598177);
+  // Both edge inputs pool different depths, even without a same-layer dip.
   const auto edgeInput = [&](unsigned a, unsigned b) {
     Hits edges;
     bar(edges, a, charged.position, 6);
@@ -114,12 +115,15 @@ int main() {
     return second.inputs[2];
   };
   const double shared = -.5 * std::log1p(-2 * std::sqrt(6. * 2.) / 8.);
+  const double imbalance = 1. - 2 * std::sqrt(6. * 2.) / 8.;
   const auto lastModule = crystal(9, 1, 31, 7, 20), firstModule = crystal(1, 1, 0, 7, 0);
   close(edgeInput(lastModule, firstModule), shared);
+  close(second.inputs[3], imbalance);
   close(edgeInput(firstModule, lastModule), shared);
   // The facing rows can have light at different staves or different modules.
   close(edgeInput(lastModule, crystal(1, 1, 0, 8, 0)), shared);
   close(edgeInput(lastModule, crystal(1, 1, 0, 7, 18)), 0); // Far edge.
+  close(second.inputs[3], 6. / 8.); // A physical edge still counts when the facing row is dark.
   close(edgeInput(lastModule, crystal(1, 1, 1, 7, 0)), 0);  // Non-adjacent module.
   close(edgeInput(crystal(1, 0, 3, 7, 23), crystal(9, 0, 3, 8, 0)), shared);
   close(edgeInput(crystal(1, 0, 3, 7, 23), crystal(9, 0, 4, 8, 0)), shared);
@@ -128,6 +132,7 @@ int main() {
   close(edgeInput(lastModule, crystal(1, 1, 30, 7, 18)), shared);
   close(edgeInput(lastModule, crystal(1, 1, 30, 7, 0)), 0);
   close(edgeInput(crystal(1, 0, 3, 14, 23), crystal(9, 0, 3, 0, 0)), 0); // No z wrap.
+  close(second.inputs[3], 0.);
   // At the two ends of the barrel only the inward boundary has a neighbor.
   close(edgeInput(crystal(1, 0, 3, 0, 0), crystal(9, 0, 3, 1, 0)), 0);
   close(edgeInput(crystal(1, 0, 3, 14, 23), crystal(9, 0, 3, 13, 23)), 0);
@@ -143,9 +148,10 @@ int main() {
   bar(gaps, crystal(6, 1, 2, 8, 0), charged.position, 2);
   calibrateEcalC0({{t, charged, empty, second}}, &gaps, &endcap, pfos, ecal, &hcal);
   close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12. * 3.) / 16.));
+  close(second.inputs[3], 3. / 16.);
 
   // Keep the 12, 8, 12 GeV depth dip fixed while moving the neighbor's
-  // light from its far edge to the facing edge. Only x3 may change.
+  // light from its far edge to the facing edge. Only x3 and x4 change.
   const auto dip = [&](unsigned row) {
     Hits hits;
     bar(hits, crystal(1, 0, 2, 7, 4), charged.position, 12);
@@ -159,15 +165,16 @@ int main() {
     close(second.inputs[8], std::sqrt(3.) / 16.);
   };
   dip(24);
-  close(second.energy, 36.50448779761314);
+  close(second.energy, 36.00660257016793);
   close(second.inputs[2], 0.);
-  close(second.inputs[3], (8. - 2 * std::sqrt(12.)) / 32.);
+  close(second.inputs[3], 6. / 32.);
   const auto far = second;
   dip(0);
-  close(second.energy, 38.24131093095784);
+  close(second.energy, 38.225814930088085);
   close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12.) / 32.));
+  close(second.inputs[3], (8. - 2 * std::sqrt(12.)) / 32.);
   for (std::size_t k = 0; k < second.inputs.size(); ++k)
-    if (k != 2) close(second.inputs[k], far.inputs[k]);
+    if (k != 2 && k != 3) close(second.inputs[k], far.inputs[k]);
   // The endcap light changes the normalization, but its single edge
   // cannot supply a missing partner for a barrel edge.
   auto mixed = charged;
@@ -209,6 +216,7 @@ int main() {
     const double u = -.5 * std::log1p(-8. / total);
     close(second.mixedWeight, m);
     close(second.inputs[2], u);
+    close(second.inputs[3], 2. / total); // Opposite imbalances in separate regions cannot cancel.
     const auto& model = c0::response[group];
     double g = model.beta[0] + (1. - m) * model.beta[3] * u + m * (model.mixedSlope * u + model.mixedOffset);
     for (std::size_t i = 0; i < second.inputs.size(); ++i)
@@ -244,9 +252,9 @@ int main() {
   close(second.inputs[7], .03 * (.16 - 4));
   close(second.inputs[8], 0.);
   close(second.mixedWeight, 0.);
-  close(second.energy, 50.92529463111109);
-  close(second.nominalSigma, .1244647525477956);
-  close(second.sigma, .42908543734340293);
+  close(second.energy, 50.91416454792164);
+  close(second.nominalSigma, .12445115047872302);
+  close(second.sigma, .4342100197425038);
 
   // Aim P and C at two real endcap rows, at different depths. The first
   // deposit sets the leading index. The all-edge mismatch must stay fixed.
@@ -285,7 +293,9 @@ int main() {
   const double endcapSharing = shared;
   for (int sign : {-1, 1}) {
     close(endcapGap(0, {1, 1, true}, {1, 2, false}, sign), endcapSharing);
+    close(second.inputs[3], imbalance);
     close(endcapGap(0, {1, 1, true}, {1, 2, true}, sign), 0.); // Far edge.
+    close(second.inputs[3], 6. / 8.);
     close(endcapGap(1, {1, 1, true}, {3, 1, false}, sign), 0.); // Two parts away.
     // At the central opening, the physical neighbor can be offset by one
     // transverse index. Check all eight offset faces in both orientations.
