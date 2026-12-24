@@ -268,9 +268,7 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
                 std::log(ratio),
                 -.5 * std::log1p(-std::min(.99, 2. * sharing / p.local)),
                 oneSided / p.local,
-                0., // Reserved x5 slot in ecal_c0_inputs.
                 late,
-                0., // Reserved x7 slot.
                 barrel ? 0. : .03 * (depth - 4.),
                 deficit};
   const auto& model = c0::response[out.group];

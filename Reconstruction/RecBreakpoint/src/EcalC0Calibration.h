@@ -26,7 +26,7 @@ struct EcalC0 {
   double assigned = missing, local = missing, earlyHcal = missing;
   double mixedWeight = missing;
   double energy = missing, nominalSigma = missing, sigma = missing;
-  std::array<double, 9> inputs{}; // x5 and x7 stay zero. x8 is endcap-only and x9 is barrel-only.
+  std::array<double, 7> inputs{}; // x1–x5 are common, x6 is endcap-only and x7 is barrel-only.
 };
 
 struct C0Shower {

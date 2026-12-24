@@ -3,8 +3,9 @@
 This discussion and its numerical example follow the December 21 installation.
 The [current C₀ installation](ecal-c0.md) uses the charged reference, uncapped
 leakage and a single bar window. Sharing and imbalance now use the same
-facing edges. The current fit uses six base slopes per group and reserves
-the former x5 and x7 slots. The KF and RTS equations below still apply.
+facing edges. Each group uses five common inputs and one regional input
+from the [seven-element array](ecal-c0.md#flat-tuple). The KF and RTS
+equations below still apply.
 
 **Reading guide.** Sections 1–5 describe the December 21 fit. Sections 6–7
 explain the experimental FSR treatment. Sections 8–9 follow two electrons
