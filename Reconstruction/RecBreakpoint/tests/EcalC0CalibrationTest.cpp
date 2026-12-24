@@ -28,10 +28,11 @@ int main() {
   for (int group = 0; group < 8; ++group) {
     const auto& beta = c0::response[group].beta;
     assert(c0::response[group].mixedSlope >= 0. && c0::response[group].mixedOffset >= 0.);
+    assert(beta[5] == 0. && beta[7] == 0.);
     if (group % 2) {
-      assert(beta[7] == 0. && beta[8] == 0. && beta[9] > 0.);
+      assert(beta[8] == 0. && beta[9] > 0.);
     } else {
-      assert(beta[7] > 0. && beta[8] != 0. && beta[9] == 0.);
+      assert(beta[8] != 0. && beta[9] == 0.);
     }
   }
   Hits barrel, endcap, hcalHits;
@@ -93,18 +94,20 @@ int main() {
   close(first.inputs[1], std::log(50. / 47.));
   close(first.inputs[2], .1740266579888399);
   close(first.inputs[3], std::pow(std::sqrt(12.) - std::sqrt(4.5), 2) / 50.);
+  close(first.inputs[4], 0.);
+  close(first.inputs[5], .5 / 50.);
   close(first.inputs[6], 0.);
   close(first.inputs[7], 0.);
   close(first.inputs[8], 0.);
-  close(first.energy, 55.656477640073255);
-  close(first.nominalSigma, 0.6774191813421689);
-  close(first.sigma, 1.3168314669595296);
+  close(first.energy, 55.769723860316134);
+  close(first.nominalSigma, 0.6937552226343638);
+  close(first.sigma, 1.3235424769643778);
   // The neutral tag changes the error scale. Neutral energy is diagnostic only.
   NeutralLossCandidate empty;
   calibrateEcalC0({{t, charged, empty, second}}, &barrel, &endcap, pfos, ecal, &hcal);
   close(second.assigned, 47);
   close(second.energy, first.energy);
-  close(second.sigma, second.nominalSigma * 13.269515148598177);
+  close(second.sigma, second.nominalSigma * 13.39682011576168);
   // Both edge inputs pool different depths, even without a same-layer dip.
   const auto edgeInput = [&](unsigned a, unsigned b) {
     Hits edges;
@@ -165,12 +168,12 @@ int main() {
     close(second.inputs[8], std::sqrt(3.) / 16.);
   };
   dip(24);
-  close(second.energy, 36.00660257016793);
+  close(second.energy, 35.64718467165608);
   close(second.inputs[2], 0.);
   close(second.inputs[3], 6. / 32.);
   const auto far = second;
   dip(0);
-  close(second.energy, 38.225814930088085);
+  close(second.energy, 37.97835615357806);
   close(second.inputs[2], -.5 * std::log1p(-2 * std::sqrt(12.) / 32.));
   close(second.inputs[3], (8. - 2 * std::sqrt(12.)) / 32.);
   for (std::size_t k = 0; k < second.inputs.size(); ++k)
@@ -188,7 +191,7 @@ int main() {
   close(second.inputs[6], 0.);
   close(second.inputs[7], 0.);
 
-  // An exact 16 + 16 GeV tie uses the endcap depth terms.
+  // An exact 16 + 16 GeV tie uses the endcap mean depth.
   bar(cap, 29u | (2u << 6) | (2u << 13) | (8u << 25), mixed.position, 14);
   calibrateEcalC0({{t, mixed, empty, second}}, &gaps, &cap, pfos, ecal, &hcal);
   assert(second.status == EcalC0::Applied && second.group == 0);
@@ -207,12 +210,13 @@ int main() {
       {1184.3f, 1075.f, 3220}, 4);
   bar(jointEndcap, 29u | (1u << 5) | (8u << 6) | (9u << 13) | (1u << 25),
       {1217.1f, 1075.f, 3220}, 1);
-  const auto checkBlend = [&](double total, int group) {
-    mixed.energy = 1.075 * total; // Keep both test responses inside the clipping limits.
+  const auto checkBlend = [&](double barrelLight, double endcapLight, int group, bool clipped) {
+    const double total = barrelLight + endcapLight;
+    mixed.energy = 1.075 * total;
     calibrateEcalC0({{t, mixed, empty, second}}, &jointBarrel, &jointEndcap, pfos, ecal, &hcal);
     assert(second.status == EcalC0::Applied && second.group == group);
     close(second.local, total);
-    const double m = 2. * std::sqrt(15. * (total - 15.)) / total;
+    const double m = 2. * std::sqrt(barrelLight * endcapLight) / total;
     const double u = -.5 * std::log1p(-8. / total);
     close(second.mixedWeight, m);
     close(second.inputs[2], u);
@@ -221,13 +225,21 @@ int main() {
     double g = model.beta[0] + (1. - m) * model.beta[3] * u + m * (model.mixedSlope * u + model.mixedOffset);
     for (std::size_t i = 0; i < second.inputs.size(); ++i)
       if (i != 2) g += model.beta[i + 1] * second.inputs[i];
-    assert(std::abs(g - model.center) < .15);
-    close(second.energy, total * std::exp(g));
+    if (clipped) {
+      assert(g > model.center + .15);
+      close(second.energy, total * std::exp(model.center + .15));
+    } else {
+      assert(std::abs(g - model.center) < .15);
+      close(second.energy, total * std::exp(g));
+    }
   };
-  checkBlend(20., 1);
+  checkBlend(15., 5., 1, true);
+  // Dilute the gap light so both regional fits also test the unclipped interpolation.
+  bar(jointBarrel, crystal(4, 0, 2, 7, 3), charged.position, 5);
+  checkBlend(20., 5., 1, false);
   bar(jointEndcap, 29u | (1u << 5) | (8u << 6) | (8u << 13) | (3u << 25),
-      {1075.f, 1075.f, 3220}, 10);
-  checkBlend(30., 0);
+      {1075.f, 1075.f, 3220}, 15);
+  checkBlend(20., 20., 0, false);
 
   auto other = tracks.create();
   ip.phi = -2.35619449;
@@ -248,16 +260,17 @@ int main() {
   assert(second.status == EcalC0::Applied && second.group == 4);
   close(first.local, 50);
   close(second.local, 50);
-  close(second.inputs[4], -.2);
+  close(second.inputs[4], 0.);
+  close(second.inputs[6], 0.);
   close(second.inputs[7], .03 * (.16 - 4));
   close(second.inputs[8], 0.);
   close(second.mixedWeight, 0.);
-  close(second.energy, 50.91416454792164);
-  close(second.nominalSigma, .12445115047872302);
-  close(second.sigma, .4342100197425038);
+  close(second.energy, 51.84343175176463);
+  close(second.nominalSigma, .16397121715177237);
+  close(second.sigma, .5598204814968093);
 
   // Aim P and C at two real endcap rows, at different depths. The first
-  // deposit sets the leading index. The all-edge mismatch must stay fixed.
+  // deposit sets the leading index. The retired x7 slot must remain zero.
   struct Face { unsigned part, stave; bool high; };
   const auto endcapGap = [&](unsigned view, Face a, Face b, int sign = 1) {
     Hits edges, noBarrel;
@@ -286,7 +299,8 @@ int main() {
     calibrateEcalC0({{axis, cluster, empty, second}}, &noBarrel, &edges, pfos, ecal, &hcal);
     assert(second.status == EcalC0::Applied && second.group == 0);
     close(second.local, 8.);
-    close(second.inputs[6], std::sqrt(12.) / 8.);
+    close(second.inputs[6], 0.);
+    close(second.inputs[5], 2. / 8.);
     close(second.inputs[8], 0.);
     return second.inputs[2];
   };

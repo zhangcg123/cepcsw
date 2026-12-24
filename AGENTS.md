@@ -460,7 +460,9 @@ The default installation selected by `setup.sh` includes the December 24
 [charged ECAL reference](agents_record/2026-12-24-bp-c0-charged-reference.md),
 uncapped leakage and a single projected bar window. C₀ sharing x₃ and
 imbalance x₄ use the [same regional facing edges](agents_record/2026-12-24-c0-facing-imbalance.md).
-Only x₃ has a mixed-shower interpolation. All BP110 hypotheses use
+Only x₃ has a mixed-shower interpolation. The [six-slope fit](agents_record/2026-12-24-c0-six-slopes.md)
+retains x₆ and barrel x₉, reserves x₅ and x₇ as zeros, and refits the 16
+uncertainty scales. All BP110 hypotheses use
 the same [C₀ shower energy and calibrated error](Reconstruction/RecBreakpoint/docs/ecal-c0.md)
 for eligible pre-reclustering ECAL observations.
 Early linked HCAL light indicates leakage. No HCAL energy is added.

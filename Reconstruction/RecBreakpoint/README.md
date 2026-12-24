@@ -11,7 +11,8 @@ describes the current steering and flat branches.
 The [C₀ crystal-edge calibration](docs/ecal-c0.md) supplies one shower
 energy and one calibrated uncertainty to all four BP110 hypotheses. It
 corrects the local ECAL bar sum using the native pre-reclustering charged
-ECAL reference, shower shape and linked early HCAL light. The neutral tag
+ECAL reference, shower shape and linked early HCAL light. Each group fits
+six base slopes. The tuple keeps x5 and x7 as reserved zeros. The neutral tag
 selects an error scale. Set `BP_C0_CALIBRATION=0` to use the native cluster
 observation. Regenerate cards that requested the retired depth correction.
 

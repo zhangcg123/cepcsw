@@ -33,7 +33,7 @@ Ray direction(edm4hep::Vector3f p) {
 
 struct Bar {
   double energy;
-  int pair, view, edge;
+  int pair, view;
   int segment[2];
   bool firstRow;
   int region; // 0 barrel, 1 negative endcap, 2 positive endcap.
@@ -42,7 +42,7 @@ struct Profile {
   Ray ip, center;
   // Barrel midpoint and half-span per unit radius, in (phi, z/r).
   double phi = 0, halfPhi = 0, cot = 0, halfCot = 0;
-  std::vector<Bar> bars;
+  std::vector<Bar> edgeBars;
   double local = 0, barrel = 0;
   // Assign the leading module and stave using both orientations.
   double segments[2][48]{};
@@ -125,24 +125,24 @@ bool collectBars(std::vector<Profile>& profiles, const edm4hep::CalorimeterHitCo
     if (!owner) continue;
     const int m = barrel ? (id >> 5) & 31 : (id >> 6) & 127;
     const int s = barrel ? (id >> 10) & 15 : (id >> 13) & 127;
-    int edge;
+    bool atEdge;
     bool firstRow = false;
     if (barrel) {
       const int row = id >> 25, end = view ? last[m % 2][pair] : 23;
       if (row > end) return false;
-      edge = std::min(row, end - row);
+      atEdge = row == 0 || row == end;
       firstRow = row == 0;
     } else {
       if (m >= endcapSize || s >= endcapSize) return false;
       const auto span = endcapSpan(m, s, view, pair);
       const double u = view ? pos.y : pos.x;
       const double low = u - span.low, high = span.high - u;
-      edge = span.low < span.high ? int(std::nearbyint(std::max(0., std::min(low, high)) / 15.2)) : 30;
+      atEdge = span.low < span.high && std::nearbyint(std::max(0., std::min(low, high)) / 15.2) == 0.;
       firstRow = low <= high;
     }
     const int shift = barrel ? 0 : endcapOffset;
     const int region = barrel ? 0 : 1 + ((id >> 5) & 1);
-    owner->bars.push_back({energy, pair, view, edge, {m + shift, s + shift}, firstRow, region});
+    if (atEdge) owner->edgeBars.push_back({energy, pair, view, {m + shift, s + shift}, firstRow, region});
     owner->local += energy;
     if (barrel) {
       owner->barrel += energy;
@@ -225,7 +225,7 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
   const double ratio = p.local / charged;
   out.group = 2 * ((ratio >= .95) + (ratio >= .975) + (ratio >= 1.)) + int(barrel);
   const auto layer = [&](int i) { return p.layers[std::clamp(i, 0, 17)] / p.local; };
-  double sharing = 0, mismatch = 0, oneSided = 0, nextRow = 0, allRows = 0, late = 0, deficit = 0;
+  double sharing = 0, oneSided = 0, late = 0, deficit = 0;
   for (int v = 0; v < 2; ++v) {
     const auto& segments = p.segments[1 - v];
     const int main = std::max_element(std::begin(segments), std::end(segments)) - segments;
@@ -236,27 +236,17 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
       const auto& weights = p.endcapSegments[r - 1][1 - v];
       leading[r] = endcapOffset + (std::max_element(std::begin(weights), std::end(weights)) - weights);
     }
-    double edge[2][9]{}, total[2][9]{}, facing[3][2]{};
-    for (const auto& bar : p.bars) {
+    double edge[2][9]{}, facing[3][2]{};
+    for (const auto& bar : p.edgeBars) {
       if (bar.view != v) continue;
       const int side = bar.segment[1 - v] != main;
-      const double weight = bar.energy / p.local;
-      total[side][bar.pair] += weight;
-      if (bar.edge == 0) {
-        edge[side][bar.pair] += weight;
-        const int local = leading[bar.region];
-        if (bordersLeadingGap(bar, local))
-          facing[bar.region][bar.segment[1 - v] != local] += bar.energy;
-      }
-      if (bar.edge == 1) nextRow += weight;
+      edge[side][bar.pair] += bar.energy / p.local;
+      const int local = leading[bar.region];
+      if (bordersLeadingGap(bar, local))
+        facing[bar.region][bar.segment[1 - v] != local] += bar.energy;
     }
-    double u = 0, w = 0, overlap = 0;
     for (int j = 0; j < 9; ++j) {
       const double a = edge[0][j], b = edge[1][j];
-      u += a;
-      w += b;
-      overlap += std::sqrt(a * b);
-      allRows += std::sqrt(total[0][j] * total[1][j]);
       if (j >= 6) late += a + b;
       if (barrel) {
         const int i = 2 * j + v;
@@ -271,7 +261,6 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
       const double difference = std::sqrt(region[0]) - std::sqrt(region[1]);
       oneSided += difference * difference;
     }
-    mismatch += std::max(0., std::sqrt(u * w) - overlap);
   }
   double depth = 0;
   for (int j = 0; j < 9; ++j) depth += j * (layer(2 * j) + layer(2 * j + 1));
@@ -279,9 +268,9 @@ void evaluate(const Profile& p, EcalC0& out, double charged, bool hasNeutral) {
                 std::log(ratio),
                 -.5 * std::log1p(-std::min(.99, 2. * sharing / p.local)),
                 oneSided / p.local,
-                allRows - .5 * nextRow,
+                0., // Reserved x5 slot in ecal_c0_inputs.
                 late,
-                barrel ? 0. : mismatch,
+                0., // Reserved x7 slot.
                 barrel ? 0. : .03 * (depth - 4.),
                 deficit};
   const auto& model = c0::response[out.group];
